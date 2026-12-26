@@ -63,7 +63,7 @@ test('every product subset runs with billing off and with Stripe', () => {
       for (const id of products)
         assert.equal(services['configure-identity'].environment[id.toUpperCase() + '_REDIRECT_URIS'],
           ids.includes(id) ? JSON.stringify([input.instances[id].origin + '/auth/callback']) : undefined);
-      assert.doesNotMatch(JSON.stringify(files), /jagveer\.com|jagveerllc-build|stripe-mock|start-dev|dev-password/);
+      assert.doesNotMatch(JSON.stringify(files), /jagveer\.com|pkg\.dev|stripe-mock|start-dev|dev-password/);
     }
   }
 });
