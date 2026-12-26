@@ -121,6 +121,7 @@ public static class ServiceRegistration
         services.AddScoped<ServingEntitlementService>();
         services.AddScoped<ServingLossFeed>();
         services.AddScoped<OperatorAccess>();
+        services.AddScoped<Moderators>();
         services.AddScoped<ModerationEmails>();
         services.AddScoped<AppEmailQueue>();
         services.AddScoped<Handles>();

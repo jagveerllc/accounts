@@ -17,9 +17,10 @@ namespace Accounts.Application.Moderation;
 public sealed record CaseAuthorDto(string WorkspaceId, string Name, WorkspaceKind Kind, string Slug);
 
 /// <summary>A reported item in the moderators' list. <paramref name="Summary"/> is its title, or how its text starts.</summary>
+/// <param name="Urgent">True while it waits and someone called it unsafe, illegal or malware, or reports hid it.</param>
 /// <param name="Product">The catalog's product key, or <c>accounts</c> for a profile, which belongs to every app.</param>
 public sealed record CaseSummaryDto(
-    string Id, string Product, string Kind, string? Summary, CaseState State, bool Hidden, int Reports, DateTime OpenedAt,
+    string Id, string Product, string Kind, string? Summary, CaseState State, bool Hidden, bool Urgent, int Reports, DateTime OpenedAt,
     DateTime? ClosedAt, CaseAuthorDto Author);
 
 public sealed record CaseReportDto(
@@ -33,17 +34,18 @@ public sealed record CaseDecisionDto(
 
 /// <summary>Everything a moderator needs to decide. The texts and pictures come from people: show them as text and images only.</summary>
 /// <param name="Version">Which copy of the item this is. A decision names it.</param>
-/// <param name="CanDecide">False for the moderator's own content, and that of a Team they are in.</param>
+/// <param name="Own">True for the moderator's own content, and that of a Team they are in.</param>
+/// <param name="CanDecide">False for their own while another moderator could decide (<see cref="Moderators"/>).</param>
 /// <param name="AuthorHidden">True when the author is suspended.</param>
 /// <param name="OtherCases">The author's other cases, newest first.</param>
 public sealed record CaseDto(
     string Id, string Product, string Kind, string ItemId, string Version, string? Url, string? Title, string? Text, string? Context,
-    IReadOnlyList<ReportedImage> Images, CaseState State, bool Hidden, DateTime OpenedAt, DateTime? ClosedAt, bool CanDecide,
+    IReadOnlyList<ReportedImage> Images, CaseState State, bool Hidden, bool Urgent, DateTime OpenedAt, DateTime? ClosedAt, bool Own, bool CanDecide,
     CaseAuthorDto Author, bool AuthorHidden, IReadOnlyList<CaseReportDto> Reports, IReadOnlyList<CaseDecisionDto> Decisions,
     IReadOnlyList<CaseSummaryDto> OtherCases);
 
 /// <summary>
-/// The moderators' list: cases that wait (open and appealed), the longest waiting first, or with
+/// The moderators' list: cases that wait (open and appealed), the urgent ones and then the longest waiting first, or with
 /// <paramref name="Closed"/> the decided ones, newest first.
 /// </summary>
 public sealed record ListCasesQuery(string Sub, bool Closed, string? Cursor, int? Limit) : IRequest<ListPage<CaseSummaryDto>>;
@@ -52,7 +54,8 @@ public sealed record GetCaseQuery(string Sub, string AccountId, string CaseId) :
 
 /// <summary>
 /// A moderator hides the item or shows it, with a reason the author reads. The same call answers an appeal. Nobody
-/// decides about their own content or that of a Team they are in, and an operator's account can't be hidden.
+/// decides about their own content or that of a Team they are in while another moderator could, and an operator's account
+/// can't be hidden.
 /// </summary>
 /// <param name="Version">The copy the moderator looked at (<see cref="CaseDto.Version"/>). When a newer one was reported since, they look again.</param>
 public sealed record DecideCaseCommand(string Sub, string AccountId, string CaseId, string? Version, bool? Hidden, string Reason) : IRequest<CaseDto>;
@@ -80,7 +83,7 @@ public sealed class DecideProfileCommandValidator : AbstractValidator<DecideProf
 }
 
 public sealed class ModerationCaseHandlers(
-    IAccountsDbContext db, OperatorAccess operators, ModerationEmails emails, TimeProvider time) :
+    IAccountsDbContext db, OperatorAccess operators, Moderators moderators, ModerationEmails emails, TimeProvider time) :
     IRequestHandler<ListCasesQuery, ListPage<CaseSummaryDto>>,
     IRequestHandler<GetCaseQuery, CaseDto>,
     IRequestHandler<DecideCaseCommand, CaseDto>,
@@ -89,18 +92,19 @@ public sealed class ModerationCaseHandlers(
     private const int SummaryLength = 200;
     private const int OtherCases = 20;
 
-    private static readonly ListOrder<ReportCase> LongestWaiting = ListOrder<ReportCase>.By(c => c.OpenedAt).ThenBy(c => c.Id);
+    private static readonly ListOrder<ReportCase> Waiting =
+        ListOrder<ReportCase>.By(c => c.UrgentAt ?? DateTime.MaxValue).ThenBy(c => c.OpenedAt).ThenBy(c => c.Id);
     private static readonly ListOrder<ReportCase> NewestDecision =
         ListOrder<ReportCase>.ByDescending(c => c.ClosedAt!.Value).ThenByDescending(c => c.Id);
 
     /// <summary>What a list needs of a case: not the whole text, nor the pictures.</summary>
     private sealed record CaseRow(
-        string Id, string Product, string Kind, string? Summary, CaseState State, bool Hidden, int Reports, DateTime OpenedAt,
+        string Id, string Product, string Kind, string? Summary, CaseState State, bool Hidden, bool Urgent, int Reports, DateTime OpenedAt,
         DateTime? ClosedAt, string AuthorWorkspaceId);
 
     private static readonly Expression<Func<ReportCase, CaseRow>> Row = c => new CaseRow(
         c.Id, c.Product, c.Kind, c.Title ?? (c.Text == null ? null : c.Text.Substring(0, SummaryLength)), c.State, c.Hidden,
-        c.Reports.Count, c.OpenedAt, c.ClosedAt, c.AuthorWorkspaceId);
+        c.UrgentAt != null, c.Reports.Count, c.OpenedAt, c.ClosedAt, c.AuthorWorkspaceId);
 
     public async Task<ListPage<CaseSummaryDto>> Handle(ListCasesQuery request, CancellationToken cancellationToken)
     {
@@ -108,7 +112,7 @@ public sealed class ModerationCaseHandlers(
         var cases = db.ReportCases.AsNoTracking();
         var (order, rows) = request.Closed
             ? (NewestDecision, cases.Where(c => c.State == CaseState.Closed && c.ClosedAt != null))
-            : (LongestWaiting, cases.Where(c => c.State != CaseState.Closed));
+            : (Waiting, cases.Where(c => c.State != CaseState.Closed));
         var page = await order.PageAsync(rows, Row, request.Cursor, request.Limit, cancellationToken);
         return page.With(await SummariesAsync(page.Items, cancellationToken));
     }
@@ -155,7 +159,7 @@ public sealed class ModerationCaseHandlers(
     {
         var members = await db.Members.AsNoTracking().Where(m => m.WorkspaceId == item.AuthorWorkspaceId)
             .Join(db.Accounts, m => m.AccountId, a => a.Id, (m, a) => new { m.AccountId, a.Sub }).ToListAsync(cancellationToken);
-        if (members.Any(m => m.AccountId == moderatorId))
+        if (members.Any(m => m.AccountId == moderatorId) && await moderators.AnyOutsideAsync(item.AuthorWorkspaceId, cancellationToken))
             throw DomainException.Forbidden("own-content", "You can't decide about your own content or your team's.");
         if (hidden && item.Kind == ReportCase.ProfileKind && members.Count == 1 && operators.IsOperator(members[0].Sub))
             throw DomainException.Conflict("operator-account", "An operator's account can't be suspended.");
@@ -185,7 +189,8 @@ public sealed class ModerationCaseHandlers(
             .ToListAsync(cancellationToken), cancellationToken);
         return new CaseDto(
             item.Id, item.Product, item.Kind, item.ItemId, item.Version, item.Url, item.Title, item.Text, item.Context, images, item.State,
-            item.Hidden, item.OpenedAt, item.ClosedAt, !own, authors[item.AuthorWorkspaceId], authorHidden,
+            item.Hidden, item.UrgentAt is not null, item.OpenedAt, item.ClosedAt, own,
+            !own || !await moderators.AnyOutsideAsync(item.AuthorWorkspaceId, cancellationToken), authors[item.AuthorWorkspaceId], authorHidden,
             item.Reports.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).Select(r => new CaseReportDto(
                 r.Id, names[r.ReporterAccountId], r.Product, r.Category, r.Reason, r.CreatedAt, r.DecidedAt is null)).ToList(),
             item.Decisions.OrderByDescending(d => d.Id).Select(d => new CaseDecisionDto(
@@ -198,7 +203,7 @@ public sealed class ModerationCaseHandlers(
     {
         var authors = await AuthorsAsync(rows.Select(r => r.AuthorWorkspaceId).Distinct().ToList(), cancellationToken);
         return rows.Select(r => new CaseSummaryDto(
-            r.Id, r.Product, r.Kind, r.Summary, r.State, r.Hidden, r.Reports, r.OpenedAt, r.ClosedAt,
+            r.Id, r.Product, r.Kind, r.Summary, r.State, r.Hidden, r.Urgent, r.Reports, r.OpenedAt, r.ClosedAt,
             authors[r.AuthorWorkspaceId])).ToList();
     }
 

@@ -22,6 +22,8 @@ export interface CaseSummary {
   summary: string | null;
   state: 'open' | 'appealed' | 'closed';
   hidden: boolean;
+  /** Someone called it unsafe, illegal or malware, or reports hid it, and nobody has decided since. */
+  urgent: boolean;
   reports: number;
   openedAt: string;
   closedAt: string | null;
@@ -60,7 +62,9 @@ export interface ModerationCase extends Omit<CaseSummary, 'reports' | 'summary'>
   text: string | null;
   context: string | null;
   images: { type: string; data: string }[];
-  /** False for the moderator's own content and their Teams'. */
+  /** The moderator's own content, or their Team's. */
+  own: boolean;
+  /** False for their own while another moderator could decide. */
   canDecide: boolean;
   /** The author is suspended. */
   authorHidden: boolean;

@@ -18,7 +18,8 @@ import { LoadingComponent } from '@/shared/loading';
         <div>
           <h1 class="page-title">Reports</h1>
           <p class="page-subtitle">
-            What people reported in the apps. Three people hide an item until you decide.
+            What people reported in the apps, urgent ones first. Three people hide an item until you
+            decide.
           </p>
         </div>
         <div class="segmented" role="group" aria-label="Which reports">
@@ -59,6 +60,9 @@ import { LoadingComponent } from '@/shared/loading';
                   }}</time>
                 </p>
               </div>
+              @if (c.urgent) {
+                <span class="badge badge-danger">Urgent</span>
+              }
               @if (c.state === 'appealed') {
                 <span class="badge badge-warning">Appealed</span>
               }

@@ -1,5 +1,5 @@
 import { HttpTestingController } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideTestApi, provideStubAuth, StubAuthProvider } from '@jagveer/platform/testing';
@@ -12,12 +12,16 @@ const admissions = '/api/operator/admissions';
 const grants = '/api/operator/grants';
 const workspace = 'ws_01hxv7a6gqg66cvge3w2n3y48b';
 
-async function setup(operator = true) {
+async function setup(operator = true, query: Record<string, string> = {}) {
   TestBed.configureTestingModule({
     imports: [OperatorPage],
     providers: [
       provideTestApi(),
       provideRouter([]),
+      {
+        provide: ActivatedRoute,
+        useValue: { snapshot: { queryParamMap: convertToParamMap(query) } },
+      },
       provideStubAuth(new StubAuthProvider().signIn()),
       provideTestAppConfig(),
       { provide: WorkspaceStore, useValue: { me: signal({ ...testMe(), operator }) } },
@@ -49,6 +53,12 @@ it('does not request private lists without the instance operator flag', async ()
   page.admit('allow');
   expect(page.proposal()).toBeNull();
   http.expectNone((r) => r.url.startsWith('/api/operator'));
+});
+
+it('starts with the workspace that a report links to', async () => {
+  const { fixture } = await setup(true, { workspace });
+  const field = fixture.nativeElement.querySelector('#workspace-id') as HTMLInputElement;
+  expect(field.value).toBe(workspace);
 });
 
 it('requires a reason and explicit confirmation and preserves the command on uncertain writes', async () => {

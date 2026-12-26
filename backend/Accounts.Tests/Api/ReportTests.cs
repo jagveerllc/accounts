@@ -26,7 +26,8 @@ public sealed class ReportTests
     {
         ["App:ProductLinks:caxadia:AppUrl"] = "https://app.caxadia.test",
         ["App:ProductLinks:ayrport:AppUrl"] = "https://app.ayrport.test/",
-        ["Operator:Subjects:0"] = "sub-mod"
+        ["Operator:Subjects:0"] = "sub-mod",
+        ["Operator:Subjects:1"] = "sub-mod2"
     };
 
     private static AccountsApiFactory Factory() => new(Settings, AccountsApiFactory.FreeMemberLimit(10));
@@ -81,6 +82,9 @@ public sealed class ReportTests
         version ??= (await mod.Client.GetJsonAsync($"/api/moderation/cases/{caseId}")).Str("version");
         return await mod.Client.PutJsonAsync($"/api/moderation/cases/{caseId}", new { version, hidden, reason }, expected);
     }
+
+    private static Task<int> RemindAsync(AccountsApiFactory factory) =>
+        factory.WithScopeAsync(sp => sp.GetRequiredService<IMediator>().Send(new RemindModeratorsCommand()));
 
     [Fact]
     public async Task Three_people_hide_a_post_and_a_moderator_shows_it_again()
@@ -181,7 +185,7 @@ public sealed class ReportTests
     public async Task A_teams_owners_and_admins_see_its_decisions_and_no_member_moderates_them()
     {
         await using var factory = Factory();
-        var people = await PeopleAsync(factory, "Ada", "Bob");
+        var people = await PeopleAsync(factory, "Ada", "Bob", "Mod2");
         var (author, mod, ada, bob) = (people[0], people[1], people[2], people[3]);
         var team = (await author.CreateTeamAsync("Acme", "acme")).Str("id");
         await author.AddMemberAsync(team, ada);
@@ -403,9 +407,88 @@ public sealed class ReportTests
     public async Task A_moderator_isnt_told_about_reports_only_someone_else_can_decide()
     {
         await using var factory = Factory();
-        var people = await PeopleAsync(factory);
+        var people = await PeopleAsync(factory, "Mod2");
         await ReportAsync(Caxadia(factory), people[0], Post(people[1]));
-        (await factory.WithScopeAsync(sp => sp.GetRequiredService<IMediator>().Send(new RemindModeratorsCommand()))).Should().Be(0);
+        (await RemindAsync(factory)).Should().Be(1, "only the other moderator is");
+        (await factory.WithScopeAsync(sp => sp.GetRequiredService<AccountsDbContext>().NotificationEmails
+            .Join(sp.GetRequiredService<AccountsDbContext>().Accounts, e => e.AccountId, a => a.Id, (_, a) => a.Sub).ToListAsync()))
+            .Should().Equal(people[2].Sub);
+    }
+
+    [Fact]
+    public async Task The_only_moderator_decides_about_their_own_content_too_or_three_people_could_take_it_away_for_good()
+    {
+        await using var factory = Factory();
+        var people = await PeopleAsync(factory, "Ada", "Bob", "Cy");
+        var mod = people[1];
+        var app = Ayrport(factory);
+        var title = new { kind = "title", id = "t1", version = "1.0", author = new { sub = mod.Sub }, url = "https://app.ayrport.test/t/1", title = "Game" };
+        foreach (var person in people[2..])
+            await ReportAsync(app, person, title);
+        (await RemindAsync(factory)).Should().Be(1);
+
+        var id = await OnlyCaseAsync(mod);
+        var opened = await mod.Client.GetJsonAsync("/api/moderation/cases/" + id);
+        (opened.GetProperty("hidden").GetBoolean(), opened.GetProperty("own").GetBoolean(), opened.GetProperty("canDecide").GetBoolean())
+            .Should().Be((true, true, true));
+        await DecideAsync(mod, id, hidden: false, "Nothing is wrong with it");
+        (await EventsAsync(app))[^1].GetProperty("hidden").GetBoolean().Should().BeFalse();
+
+        // Reports on their profile can be answered too, but not with a suspension.
+        await ReportAsync(app, people[2], Profile(await PersonalAsync(mod), "ayrport"));
+        var profile = await OnlyCaseAsync(mod);
+        (await DecideAsync(mod, profile, hidden: true, expected: HttpStatusCode.Conflict)).Code().Should().Be("operator-account");
+        await DecideAsync(mod, profile, hidden: false);
+    }
+
+    [Fact]
+    public async Task What_is_urgent_comes_first_and_moderators_hear_of_it_within_the_hour()
+    {
+        var sender = new RecordingEmailSender();
+        await using var factory = new AccountsApiFactory(Settings, services =>
+        {
+            AccountsApiFactory.FreeMemberLimit(10)(services);
+            services.AddSingleton<IEmailSender>(sender);
+        });
+        var people = await PeopleAsync(factory, "Ada", "Bob", "Cy");
+        var (author, mod) = (people[0], people[1]);
+        var app = Caxadia(factory);
+        async Task<string[]> ToldAsync()
+        {
+            sender.AppEmails.Clear();
+            await RemindAsync(factory);
+            await factory.WithScopeAsync(sp => sp.GetRequiredService<IMediator>().Send(new SendNotificationEmailsCommand()));
+            return sender.AppEmails.Where(e => e.To == mod.Email).Select(e => e.Content.Subject).ToArray();
+        }
+        async Task<(string, bool)[]> WaitingAsync() =>
+            (await ItemsAsync(mod, "/api/moderation/cases")).Select(c => (c.Str("summary").Split(' ')[^1], c.GetProperty("urgent").GetBoolean())).ToArray();
+
+        await ReportAsync(app, people[2], Post(author, "spam"));
+        (await ToldAsync()).Should().Equal("A report is waiting for you");
+        factory.Time.Advance(TimeSpan.FromMinutes(61));
+        await ReportAsync(app, people[2], Post(author, "more-spam"));
+        (await ToldAsync()).Should().BeEmpty("it can wait until tomorrow");
+
+        await ReportAsync(app, people[2], Post(author, "illegal"), category: "illegal");
+        (await ToldAsync()).Should().Equal("3 reports are waiting for you, 1 urgent");
+        factory.Time.Advance(TimeSpan.FromMinutes(5));
+        foreach (var person in people[2..])
+            await ReportAsync(app, person, Post(author, "three"));
+        (await ToldAsync()).Should().BeEmpty("they heard five minutes ago");
+        factory.Time.Advance(TimeSpan.FromMinutes(60));
+        (await ToldAsync()).Should().Equal("4 reports are waiting for you, 2 urgent");
+        (await ToldAsync()).Should().BeEmpty();
+        (await WaitingAsync()).Should().Equal(("illegal", true), ("three", true), ("spam", false), ("more-spam", false));
+        var first = await mod.Client.GetJsonAsync("/api/moderation/cases?limit=1");
+        (await mod.Client.GetJsonAsync("/api/moderation/cases?limit=2&cursor=" + first.Str("nextCursor"))).GetProperty("items").EnumerateArray()
+            .Select(c => c.GetProperty("urgent").GetBoolean()).Should().Equal(true, false);
+
+        // A decision ends it. The same people can't make the same copy urgent again.
+        var id = (await ItemsAsync(mod, "/api/moderation/cases"))[0].Str("id");
+        await mod.SignedInAt(factory.Time.GetUtcNow()).PutJsonAsync($"/api/moderation/cases/{id}",
+            new { version = "1", hidden = false, reason = "It isn't" }, HttpStatusCode.OK);
+        await ReportAsync(app, people[3], Post(author, "illegal"), category: "illegal");
+        (await WaitingAsync()).Should().Equal(("three", true), ("spam", false), ("more-spam", false), ("illegal", false));
     }
 
     [Fact]
@@ -487,9 +570,17 @@ public sealed class ReportTests
         (await database.ScalarAsync("SELECT count(*) FROM \"Reports\"")).Should().Be(15);
         (await database.ScalarAsync("SELECT count(*) FROM \"ReportImages\"")).Should().Be(3);
 
-        var waiting = await ItemsAsync(mod, "/api/moderation/cases");
+        await ReportAsync(app, people[2], Post(author, "d"));
+        await ReportAsync(app, people[2], Post(author, "e"));
+        (await RemindAsync(factory)).Should().Be(1);
+        (await RemindAsync(factory)).Should().Be(0);
+        var pages = new List<JsonElement>();
+        for (var cursor = ""; cursor is not null; cursor = pages[^1].GetProperty("nextCursor").GetString())
+            pages.Add(await mod.Client.GetJsonAsync("/api/moderation/cases?limit=2&cursor=" + cursor));
+        var waiting = pages.SelectMany(p => p.GetProperty("items").EnumerateArray()).ToArray();
+        waiting.Select(c => c.GetProperty("urgent").GetBoolean()).Should().Equal(true, true, true, false, false);
         await Task.WhenAll(waiting.Select(c => DecideAsync(mod, c.Str("id"), hidden: false)));
-        (await ItemsAsync(author, "/api/decisions")).Should().HaveCount(6);
+        (await ItemsAsync(author, "/api/decisions")).Should().HaveCount(6, "nobody told the author about the other two");
         (await ItemsAsync(mod, "/api/moderation/cases?closed=true&limit=2")).Should().HaveCount(2);
         (await author.Client.GetJsonAsync("/api/account/export")).GetProperty("contentDecisions").GetArrayLength().Should().Be(6);
         var last = (await EventsAsync(app))[^1].GetProperty("id").GetInt64();

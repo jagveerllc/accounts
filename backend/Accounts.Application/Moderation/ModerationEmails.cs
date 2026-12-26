@@ -73,43 +73,56 @@ public sealed class ModerationEmails(IAccountsDbContext db, AppEmailQueue emails
 }
 
 /// <summary>
-/// Emails each moderator once a day while reports or appeals wait that they can decide on. Run with the maintenance, so the
-/// first one of a day comes soon after the report.
+/// Emails each moderator once a day while reports or appeals wait that they can decide on, and again within an hour when one
+/// became urgent since (<see cref="ReportCase.UrgentAt"/>). Run with the maintenance, so the first one of a day comes soon
+/// after the report.
 /// </summary>
 /// <returns>How many emails were queued.</returns>
 public sealed record RemindModeratorsCommand : IRequest<int>;
 
 public sealed class RemindModeratorsCommandHandler(
-    IAccountsDbContext db, IOptions<OperatorOptions> operators, IOptions<AppOptions> app, TimeProvider time)
+    IAccountsDbContext db, Moderators moderators, IOptions<AppOptions> app, TimeProvider time)
     : IRequestHandler<RemindModeratorsCommand, int>
 {
     public async Task<int> Handle(RemindModeratorsCommand request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        var subjects = operators.Value.Subjects;
-        var waiting = await db.Accounts.Where(a => subjects.Contains(a.Sub) && a.DeletedAt == null)
-            .Select(a => new
-            {
-                a.Id,
-                Count = db.ReportCases.Count(c => c.State != CaseState.Closed &&
-                                                  !db.Members.Any(m => m.WorkspaceId == c.AuthorWorkspaceId && m.AccountId == a.Id))
-            })
-            .Where(m => m.Count > 0).ToListAsync(cancellationToken);
         var queued = 0;
-        foreach (var moderator in waiting)
+        foreach (var moderatorId in await moderators.All.Select(a => a.Id).ToListAsync(cancellationToken))
         {
-            var key = $"reports-waiting:{now:yyyy-MM-dd}:{moderator.Id}";
+            var waiting = await moderators.CasesFor(moderatorId).Where(c => c.State != CaseState.Closed).GroupBy(_ => 1)
+                .Select(all => new { Count = all.Count(), Urgent = all.Count(c => c.UrgentAt != null), LastUrgent = all.Max(c => c.UrgentAt) })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (waiting is null)
+                continue;
+            var told = await db.NotificationEmails
+                .Where(e => e.Product == ReportCase.EveryProduct && e.AccountId == moderatorId && e.IdempotencyKey!.StartsWith(KeyPrefix))
+                .MaxAsync(e => (DateTime?)e.CreatedAt, cancellationToken);
+            if (told?.Date == now.Date && !(waiting.LastUrgent > told))
+                continue;
+            // One an hour at most, also when two servers do this at once.
+            var key = $"{KeyPrefix}{now:yyyy-MM-ddTHH}:{moderatorId}";
             if (await db.NotificationEmails.AnyAsync(e => e.Product == ReportCase.EveryProduct && e.IdempotencyKey == key, cancellationToken))
                 continue;
-            var content = new AppEmailContent(
-                moderator.Count == 1 ? "A report is waiting for you" : $"{moderator.Count} reports are waiting for you",
-                "You get this at most once a day, while something waits.", null,
+            var content = new AppEmailContent(Subject(waiting.Count, waiting.Urgent),
+                "You get this at most once a day while something waits, and at most once an hour when something urgent comes in: " +
+                "what someone called unsafe, illegal or malware, and what several reports have hidden.", null,
                 new AppEmailAction("Open the reports", app.Value.BuildUrl("/moderation")));
             db.NotificationEmails.Add(NotificationEmail.FromApp(
-                NotificationKind.AppNotice, ReportCase.EveryProduct, moderator.Id, key, JsonSerializer.Serialize(content), now));
+                NotificationKind.AppNotice, ReportCase.EveryProduct, moderatorId, key, JsonSerializer.Serialize(content), now));
             queued++;
         }
         await db.SaveChangesAsync(cancellationToken);
         return queued;
     }
+
+    private const string KeyPrefix = "reports-waiting:";
+
+    private static string Subject(int count, int urgent) => (count, urgent) switch
+    {
+        (1, 0) => "A report is waiting for you",
+        (1, _) => "An urgent report is waiting for you",
+        (_, 0) => $"{count} reports are waiting for you",
+        _ => $"{count} reports are waiting for you, {urgent} urgent"
+    };
 }

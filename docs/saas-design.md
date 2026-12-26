@@ -404,13 +404,17 @@ moderation of its own: it sends a report with a copy of the item, reads the deci
 - **One case per item, for good.** A new report opens it again, and so does an appeal. A moderator decides one thing,
   hidden or shown, with a reason. There is no separate dismissal, restore or answer to an appeal.
 - **The author is a workspace**: a person's Personal workspace or a Team. Decisions, emails and appeals go to its Owners
-  and Admins. Nobody reports or decides about the content of a workspace they are in.
+  and Admins. Nobody reports the content of a workspace they are in, and nobody decides about it while another moderator
+  could. An installation with one moderator has nobody else, so they decide: otherwise three people could hide what they
+  published for good.
 - **Three different people** hide an item until a moderator has looked. Reports on a version that a moderator left visible
   don't count, so the same people can't hide it again. Whole people, Teams and agents always wait for a moderator.
 - **A decision names the version** the moderator looked at. When somebody reported a newer one meanwhile, they look again.
 - **Parts of a profile** can also be taken away: a handle, the name, picture, bio or links (12.19).
 - **Suspending** someone is hiding their `profile`, the one kind of item every app hears about. What they published is
-  hidden everywhere and they can't publish more. Their private work and their plan stay. An operator can't be suspended.
+  hidden everywhere and they can't publish more. Their private work, what they shared with named people, and their plan stay. To
+  stop an app for them completely, an operator suspends it for their workspace on `/operator`, which the case links to. An operator
+  can't be suspended.
 - **Appeals**: the author can ask once for another look at a moderator's decision, within 30 days. The answer is final.
 - **What the author learns**: that their item was hidden or is visible again, and why, by email and on "Decisions about
   your content" (`/decisions`). Never who reported it, how many did or what they wrote. A report that leads to nothing
@@ -419,7 +423,9 @@ moderation of its own: it sends a report with a copy of the item, reads the deci
   It counts as a message about them, so they can turn it off. It has no reason, no name and nothing of the item. Hiding by
   itself after three reports sends nothing, and neither does the answer to an appeal.
 - **Moderators** are the operators (`Operator:Subjects`), on `/moderation`. While something waits that they may decide
-  on, each gets at most one email a day.
+  on, each gets one email a day.
+- **Urgent** is what someone reported as unsafe, illegal or malware, and what reports have hidden. It is first in the list, and
+  moderators get another email when it comes in, at most one an hour. A version that a moderator left visible isn't urgent again.
 - **Kept**: the copy, its pictures and the reports, until 90 days after the case closed. The case and its decisions stay
   without them. A deleted account takes its reports and the cases about its content with it, and a deleted Team its cases.
 
