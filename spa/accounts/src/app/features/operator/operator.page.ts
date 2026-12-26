@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '@/core/auth';
 import { firstValueFrom } from 'rxjs';
 import { errorMessage, problemCode } from '@jagveer/platform/http';
@@ -306,7 +306,8 @@ export class OperatorPage {
   readonly message = this.requests.message;
   subject = '';
   admissionReason = '';
-  workspace = '';
+  /** A report's page links here with the workspace of who published the item. */
+  workspace = inject(ActivatedRoute).snapshot.queryParamMap.get('workspace') ?? '';
   product = '';
   action: GrantChange['action'] = 'grant';
   profile = '';

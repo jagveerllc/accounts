@@ -101,6 +101,12 @@ public sealed class ReportCase
 
     public DateTime? ClosedAt { get; private set; }
 
+    /// <summary>
+    /// Since when it can't wait for its turn, or null: someone called it unsafe, illegal or malware, or reports hid it. A
+    /// decision ends that.
+    /// </summary>
+    public DateTime? UrgentAt { get; private set; }
+
     /// <summary>Changes with every mutation (the concurrency token), so two reports can't both be the third.</summary>
     public uint Revision { get; private set; }
 
@@ -176,6 +182,8 @@ public sealed class ReportCase
         var left = _decisions.Where(d => d.ModeratorAccountId is not null && !d.Hidden).Select(d => d.Version).ToHashSet(StringComparer.Ordinal);
         var hide = !Hidden && Kind is not (ProfileKind or AgentKind) &&
                    _reports.Count(r => r.DecidedAt is null && !left.Contains(r.Version)) >= PeopleToHide;
+        if (hide || (category is ReportCategory.Unsafe or ReportCategory.Illegal or ReportCategory.Malware && !left.Contains(Version)))
+            UrgentAt ??= now;
         return (report, hide ? Record(hidden: true, reason: null, moderatorAccountId: null, now) : null);
     }
 
@@ -188,6 +196,7 @@ public sealed class ReportCase
             report.Decided(now);
         State = CaseState.Closed;
         ClosedAt = now;
+        UrgentAt = null;
         return Record(hidden, Clip(reason, ReportDecision.ReasonMaxLength), moderatorAccountId, now);
     }
 

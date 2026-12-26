@@ -17,6 +17,7 @@ const summary = (id: string, over: Partial<CaseSummary> = {}): CaseSummary => ({
   summary: 'Falling sand',
   state: 'open',
   hidden: true,
+  urgent: false,
   reports: 3,
   openedAt: '2026-10-15T12:00:00Z',
   closedAt: null,
@@ -32,6 +33,7 @@ const detail = (over: Partial<ModerationCase> = {}): ModerationCase => ({
   version: 'v1',
   state: 'open',
   hidden: true,
+  urgent: true,
   openedAt: '2026-10-15T12:00:00Z',
   closedAt: null,
   author: { workspaceId: 'ws_1', name: 'Ada', kind: 'personal', slug: 'ada' },
@@ -40,6 +42,7 @@ const detail = (over: Partial<ModerationCase> = {}): ModerationCase => ({
   text: '<img src=x> **bold**',
   context: null,
   images: [{ type: 'image/png', data: 'AAAA' }],
+  own: false,
   canDecide: true,
   authorHidden: false,
   reports: [
@@ -115,13 +118,15 @@ afterEach(() => TestBed.inject(HttpTestingController).verify());
 describe('CasesPage', () => {
   it('lists what waits a page at a time, and what was decided', async () => {
     const { el, http, settle, click } = open(CasesPage);
-    http
-      .expectOne('/api/moderation/cases?closed=false')
-      .flush({ items: [summary('cas_1', { state: 'appealed' })], nextCursor: '1.cas_1' });
+    http.expectOne('/api/moderation/cases?closed=false').flush({
+      items: [summary('cas_1', { state: 'appealed', urgent: true })],
+      nextCursor: '1.cas_1',
+    });
     await settle();
     expect(el.textContent).toContain('Falling sand');
     expect(el.textContent).toContain('Chaox simulation by Ada · 3 reports');
     expect(el.querySelector('.badge-warning')!.textContent).toBe('Appealed');
+    expect(el.querySelector('.badge-danger')!.textContent).toBe('Urgent');
 
     await click('Load more');
     http.expectOne('/api/moderation/cases?closed=false&cursor=1.cas_1').flush({
@@ -131,6 +136,7 @@ describe('CasesPage', () => {
       nextCursor: null,
     });
     await settle();
+    expect(el.querySelectorAll('.badge-danger').length).toBe(1);
     expect([...el.querySelectorAll('li a')].map((a) => a.textContent)).toEqual([
       'Falling sand',
       'Profile',
@@ -219,6 +225,9 @@ describe('CasePage', () => {
     await settle();
     noProfile(http);
     await settle();
+    expect(el.querySelector('a[href^="/operator"]')!.getAttribute('href')).toBe(
+      '/operator?workspace=ws_1'
+    );
     await type('#reason', 'Spam everywhere');
     await click('Suspend Ada');
     const request = http.expectOne('/api/moderation/profiles/ws_1');
@@ -284,6 +293,7 @@ describe('CasePage', () => {
     const { el, http, settle } = open(CasePage, { id: 'cas_1' });
     http.expectOne('/api/moderation/cases/cas_1').flush(
       detail({
+        own: true,
         canDecide: false,
         url: null,
         title: null,
@@ -297,6 +307,21 @@ describe('CasePage', () => {
     expect(buttons(el)).toEqual([]);
     expect(el.textContent).toContain('The copy was deleted.');
     expect(el.textContent).toContain('Another moderator decides.');
+  });
+
+  it('leaves their own content to another moderator, and to them when there is none', async () => {
+    const { fixture, el, http, settle } = open(CasePage, { id: 'cas_1' });
+    http.expectOne('/api/moderation/cases/cas_1').flush(detail({ own: true, canDecide: false }));
+    await settle();
+    expect(el.textContent).toContain('Another moderator decides.');
+    expect(buttons(el)).toEqual([]);
+
+    fixture.componentRef.setInput('id', 'cas_2');
+    fixture.detectChanges();
+    http.expectOne('/api/moderation/cases/cas_2').flush(detail({ id: 'cas_2', own: true }));
+    await settle();
+    expect(el.textContent).toContain('there is no other moderator');
+    expect(buttons(el)).toEqual(['Show it again', 'Keep it hidden']);
   });
 
   it('shows only the case in the address', async () => {
@@ -315,7 +340,9 @@ describe('CasePage', () => {
     expect(el.textContent).not.toContain('Falling sand');
     [...el.querySelectorAll('button')].find((b) => b.textContent!.includes('Try again'))!.click();
     await settle();
-    http.expectOne('/api/moderation/cases/cas_2').flush(detail({ id: 'cas_2', canDecide: false }));
+    http
+      .expectOne('/api/moderation/cases/cas_2')
+      .flush(detail({ id: 'cas_2', own: true, canDecide: false }));
     await settle();
     expect(el.textContent).toContain('Falling sand');
   });

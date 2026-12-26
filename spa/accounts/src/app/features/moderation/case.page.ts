@@ -53,6 +53,9 @@ import { ClearProfileSection } from './clear-profile.section';
             </p>
           </div>
           <div class="flex gap-2">
+            @if (c.urgent) {
+              <span class="badge badge-danger">Urgent</span>
+            }
             @if (c.state === 'appealed') {
               <span class="badge badge-warning">Appealed</span>
             }
@@ -147,6 +150,11 @@ import { ClearProfileSection } from './clear-profile.section';
         <section class="card mt-6" aria-labelledby="decide-title">
           <h2 class="section-title" id="decide-title">Decide</h2>
           @if (c.canDecide) {
+            @if (c.own) {
+              <p class="hint mt-3">
+                This is yours or your team's. You decide because there is no other moderator.
+              </p>
+            }
             <fieldset class="mt-3" [disabled]="busy()">
               <div class="field">
                 <label class="label" for="reason">Reason</label>
@@ -184,28 +192,40 @@ import { ClearProfileSection } from './clear-profile.section';
                     Keep the suspension
                   </button>
                 }
-                <button
-                  type="button"
-                  class="btn btn-danger-subtle"
-                  (click)="suspend(!c.authorHidden)"
-                >
-                  {{ c.authorHidden ? 'End the suspension of ' : 'Suspend ' }}{{ c.author.name }}
-                </button>
+                @if (!c.own) {
+                  <button
+                    type="button"
+                    class="btn btn-danger-subtle"
+                    (click)="suspend(!c.authorHidden)"
+                  >
+                    {{ c.authorHidden ? 'End the suspension of ' : 'Suspend ' }}{{ c.author.name }}
+                  </button>
+                }
               </div>
-              <p class="hint mt-3">
-                {{
-                  c.authorHidden
-                    ? 'Suspended: everything they published is hidden in every app.'
-                    : 'Suspending hides everything they published in every app, and they can’t publish more. Their private work stays theirs.'
-                }}
-              </p>
+              @if (!c.own) {
+                <p class="hint mt-3">
+                  {{
+                    c.authorHidden
+                      ? 'Suspended: everything they published is hidden in every app.'
+                      : 'Suspending hides everything they published in every app, and they can’t publish more.'
+                  }}
+                  Their private work, and what they shared with named people, stays open. To stop an
+                  app for them completely, use
+                  <a
+                    class="link"
+                    routerLink="/operator"
+                    [queryParams]="{ workspace: c.author.workspaceId }"
+                    >Instance access</a
+                  >.
+                </p>
+              }
             </fieldset>
           } @else {
             <p class="hint">This is yours or your team's. Another moderator decides.</p>
           }
         </section>
 
-        @if (c.canDecide) {
+        @if (!c.own) {
           <app-clear-profile [profileId]="c.kind === 'agent' ? c.itemId : c.author.workspaceId" />
         }
 

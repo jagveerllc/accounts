@@ -4,6 +4,16 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.31.0 (unreleased)
+
+- **Urgent reports come first.** What someone calls unsafe, illegal or malware, and what several reports have hidden, is at the top of the
+  moderators' list, and they get an email within the hour instead of the next day ([saas-design.md 12.18](docs/saas-design.md#1218-reports-and-moderation)).
+- **A single moderator can answer reports about their own content.** Until now three people could hide it for good, because nobody else
+  was there to decide, and no email said so. With a second moderator the other one decides, as before.
+- A report's page says what a suspended person can still do, and links to where an operator stops an app for them completely.
+- The migration `UrgentReports` adds a column.
+- The self-hosting guide's table of fields had two versions of one row.
+
 ## 0.30.1 (2026-12-26)
 
 - The repository has a contributing guide, a security page and a code of conduct, and its notice says who the authors are. The guides and

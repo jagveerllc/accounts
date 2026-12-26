@@ -28,12 +28,8 @@ as seven different catalogs.
 | `links` | Your home, support, privacy, terms and source code pages. The licence asks for the source of what you run. |
 | `images`, `releases` | The registry, and the digest of every image. Tags aren't enough. |
 | `smtp`, `mail` | How Accounts and Keycloak send email. The apps send theirs through Accounts. |
-<<<<<<< HEAD
-| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
-=======
 | `bugReports` | The address that gets what people write in "Report a bug", from every app. Without it nobody sees that. |
-| `billing` | `none` puts every workspace on Free. `stripe` sells plans ([billing.md](billing.md)). |
->>>>>>> e4e5b1c (feat: bug reports of every app and of the account center go to one address)
+| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
 | `connectors` | Lets people connect assistants ([connectors.md](connectors.md)). |
 | `admission`, `invited`, `approved` | Who gets an account: `open`, `invite`, `approval` or `closed`. |
 | `operators` | The people who run the installation, by their Keycloak user ID. Everything but `open` needs one. |
