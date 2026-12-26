@@ -91,6 +91,7 @@ test('three Ayrports and Arxtic have one issuer, digest locks and a bundle of na
   assert.equal(files['identity.values.json'].image.digest, digests.keycloak);
   assert.equal(files['accounts.values.json'].config.links.source, input.links.source);
   assert.equal(api.environment.Links__Source, input.links.source);
+  assert.equal(files['research.values.json'].config.links.source, undefined);
 });
 
 for (const product of products) test(product + ' paired deployments have disjoint credentials and data bindings', () => {

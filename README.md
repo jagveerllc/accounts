@@ -1,107 +1,79 @@
-# Jagveer Accounts
+# Accounts
 
-The self-hostable control plane and account center for Arxtic, Biostox, Caxadia,
-Ayrport, Chaox and Xygnal. People manage their profile, Personal workspace, Teams,
-invitations, usage and billing here. The API also provisions accounts from
-Keycloak and supplies the products with workspace access and plan information.
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-Accounts is licensed under [AGPL-3.0-only](LICENSE). See the [source offer and distribution notes](NOTICE) before deploying a modified version.
+Accounts is where people sign in and manage their profile, teams, plans and usage for a family of open-source apps. Every
+installation of these apps needs one, and one can serve all of them:
 
-This guide follows `main`. See the [changelog](CHANGELOG.md) for changes
-since the last tagged release.
+| App | What it is |
+|---|---|
+| [Arxtic](https://github.com/jagveerllc/arxtic) | Documents in which parts keep themselves current ([open](https://app.arxtic.ai)) |
+| [Ayrport](https://github.com/jagveerllc/ayrport) | Games, stories, poems, graphics and music to publish and play ([open](https://app.ayrport.com)) |
+| [Biostox](https://github.com/jagveerllc/biostox) | What is studied, funded and announced in biotechnology ([open](https://app.biostox.ai)) |
+| [Caxadia](https://github.com/jagveerllc/caxadia) | A social network that communities run themselves ([open](https://app.caxadia.com)) |
+| [Chaox](https://github.com/jagveerllc/chaox) | Simulations in plain Python ([open](https://app.chaox.io)) |
+| [Xygnal](https://github.com/jagveerllc/xygnal) | Finding the people who need what you built ([open](https://app.xygnal.ai)) |
 
-To run Accounts and the apps yourself, see [Self-hosting](docs/self-hosting.md). If you have an account and want to join a team,
-change a plan or download your data, see [Use your account](docs/account-guide.md).
+![The Members page of a team in Accounts: a form to invite somebody, and three people with their roles.](.github/screenshot.webp)
 
-## Run the account center
+## What it does
 
-The shared `@jagveer/*` and `Jagveer.Platform.*` packages come from a private registry until
-they are published. `cloudbuild/packages.py` gets the locked versions. Run it in a fresh checkout
-and again when its npm login has expired (an hour). The top of the script lists the settings it needs.
+- **One sign-in** for every app, with [Keycloak](identity/README.md) and a page in each app's look.
+- **Workspaces**: a personal one for everybody, and teams with owners, admins, members and viewers, invited by email or a link.
+- **Plans and payments** with Stripe, if you want to charge ([billing](docs/billing.md)). Without it everyone is on the free plan,
+  and you set its limits.
+- **Usage** of all apps in one place, with included amounts, credit, alerts and a spend limit.
+- **Safety**: one queue for what people report, and who gets into which app ([instances](docs/instances.md)).
+- **Assistants**: ChatGPT, Claude, Gemini and others connect to an app here, with the permissions a person chooses
+  ([connections](docs/connectors.md)).
+- **People's own data**: they can download it, and delete their account in every app at once.
 
-With Docker and Compose v2, run this from the repository root.
+## How it fits together
 
-```bash
-python3 -I cloudbuild/packages.py
-NPMRC="$HOME/.npmrc" docker compose up -d --build --wait
+```mermaid
+flowchart LR
+  people([People]) --> center[Account center<br>Angular]
+  people --> apps[The apps]
+  center & apps -- sign in --> keycloak[Keycloak]
+  center --> api[API and workers<br>.NET]
+  apps -- plans, usage --> api
+  api --> keycloak
+  api & keycloak --> db[(PostgreSQL)]
+  api -. optional .-> stripe([Stripe])
 ```
 
-Open <http://localhost:8300> and sign in as `alice@example.com` with
-`dev-password-alice`. Create a Team, invite a member and review the
-workspace’s Members, Usage and Billing pages. **Your account** is where you
-manage notifications, download your account data and review the impact of
-deleting your account. Alice also runs the installation: her account menu has
-**Instance access** and **Reports**.
+## Run it on your computer
 
-If a session expires during checkout, **Sign in** resumes the same account
-center page. Configure the [app links and allowed
-origins](docs/configuration.md#app) per environment.
+You need Docker with Compose v2.
 
-| Local service | Default address or port |
-|---|---|
-| Account center | <http://localhost:8300> |
-| Keycloak development realm | <http://localhost:8380> |
-| API readiness | <http://localhost:8301/health/ready> |
-| PostgreSQL | `localhost:15433` |
-| Stripe mock | `localhost:12111` |
+```bash
+git clone https://github.com/jagveerllc/accounts.git
+cd accounts
+docker compose up -d --build --wait    # builds everything from source, so the first time takes a while
+```
 
-This stack uses local demo credentials, logs email and calls stripe-mock.
-It needs no Stripe account. For a simulated purchase that changes the plan,
-use the [hosted development stack](dev/README.md). To stop the standalone services while
-keeping the database volume, run `docker compose down`.
+Open <http://localhost:8300> and sign in as `alice@example.com` with the password `dev-password-alice`. Choose a handle,
+create a team and look at its Members, Usage and Billing pages. Nothing is charged and no email is sent.
 
-## Choose a development setup
+`docker compose down` stops it and keeps the data. To run it with one of the apps, follow that app's README. To run all of
+them, or to work on the code, see the [development stack](dev/README.md).
 
-- **Accounts on the host.** With the .NET 10 SDK and Node.js 22.22.3 or later in
-  the 22.x series, start the dependencies with
-  `docker compose up -d --wait postgres keycloak stripe-mock`. Run
-  `dotnet run --project backend/Accounts.Api` in one terminal and
-  `(cd spa/accounts && npm ci && npm start)` in another. Open
-  <http://localhost:4200>. The web app proxies API requests to port 5280.
-- **Multiple apps.** The [hosted Compose stack](stack/compose.saas.yaml) runs the
-  shared realm with local URLs, the control plane and the product checkouts.
-  From `dev/`, run `make up` and `make seed`. Use
-  `APPS="chaox ayrport"` to run only some of the apps and
-  `DEV_APP=accounts` to develop the account center on the host.
-- **Identity only.** Follow the [realm guide](identity/README.md) to work
-  on the Keycloak image, themes, clients and realm configuration.
+## Read on
 
-Run `./test.sh` for backend and frontend tests. The [development commands](CLAUDE.md#commands)
-cover opt-in PostgreSQL and Stripe mock tests and packaging, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change.
-The [hosted end-to-end suite](e2e/README.md) drives real sign-in, Team access,
-AI usage, publishing, plan changes and deletion across every app.
+- [Self-hosting](docs/self-hosting.md): Accounts and the apps you choose, from one file, on Kubernetes or a single server.
+  [Every setting](docs/configuration.md).
+- [Use your account](docs/account-guide.md), for the people who sign in.
+- [What the service promises](docs/saas-design.md), [how it is built](docs/architecture.md) and its [API](docs/api.md).
+- [Agents](docs/agents.md) as members of a team, and [selling single works](docs/marketplace.md), which is off at first.
+- [Changelog](CHANGELOG.md): what changed in each release. [Upgrade](docs/self-hosting.md#upgrade) says how to take one.
+- [Contributing](CONTRIBUTING.md): the development setup, the tests and how to send a change.
+- [Security](SECURITY.md): how to report a vulnerability in private. Fixes go into the latest release.
 
-## CI and releases
+## License
 
-CI and publishing run on Google Cloud Build, not on GitHub Actions. The triggers pass the registry, the reports
-bucket and the source connection; the configs never name them. There are no pull-request builds.
+Accounts is free software under the [GNU Affero General Public License, version 3 only](LICENSE) ([NOTICE](NOTICE)). You may run
+it, change it and charge for it. If people use your changed version over a network, offer them its source code: the
+**Source code** link in the footer is there for that ([setting](docs/configuration.md#your-installation)). The parts it shares with the apps
+are in [packages](https://github.com/jagveerllc/packages), under the same license.
 
-| Event | Config | What it does |
-|---|---|---|
-| Push to `main` | [`ci.yaml`](cloudbuild/ci.yaml) | Backend tests with PostgreSQL and stripe-mock (results in the reports bucket), the SPA's lint, type check and tests, the images of [`images.txt`](cloudbuild/images.txt), both charts, the shell scripts, no secrets in the files or the history, the compose files and `dev/`'s tooling, the compose smoke test in headless Chrome, and Keycloak with the realm applied and its smoke tests. Every revision must pass its own checks. |
-| Push to `main` | [`publish.yaml`](cloudbuild/publish.yaml) | `accounts-backend`, `accounts-frontend` and `accounts-keycloak` tagged `sha-<sha7>` for staging, and `main` unless a newer push is building |
-| Tag `vX.Y.Z` on `main` | [`release.yaml`](cloudbuild/release.yaml) | The three images as `X.Y.Z`, `X.Y` and `latest`, then the `accounts` and `identity` charts as `X.Y.Z` |
-| Tag `vX.Y.Z-rc.1` on `main` | [`release.yaml`](cloudbuild/release.yaml) | The same at `X.Y.Z-rc.1`, without moving `X.Y` or `latest` |
-| By hand | [`e2e.yaml`](cloudbuild/e2e.yaml) | The [hosted end-to-end suite](e2e/README.md) against the app repositories |
-
-`lib.sh`, `publish.yaml`, `release.yaml` and `release-aliases.py` are copies of the shared packages' repository, as are the
-digests of all images: change them there.
-
-Images are `linux/amd64` only. There are no GitHub Releases: notes stay in the [changelog](CHANGELOG.md), and a tag on
-a commit that isn't on `main` fails the release build.
-
-## Reference
-
-- [Use your account](docs/account-guide.md): teams, plans, payments, email and your data, for the people who sign in.
-- [Self-hosting](docs/self-hosting.md): installing Accounts and the apps from one file.
-- [Configuration](docs/configuration.md): every setting, the [chart](charts/accounts) and what the realm must provide.
-- [Instances and app access](docs/instances.md): several copies of one app, and who gets into each.
-- [Billing](docs/billing.md): Stripe setup, prices, the customer portal, webhooks and renewals.
-- [Creator sales](docs/marketplace.md): the optional marketplace, off by default.
-- [Assistant connections](docs/connectors.md): how ChatGPT, Claude, Gemini and others connect to an app.
-- [API](docs/api.md): the account center's routes, the internal APIs for the apps, the claim and every error code.
-- [Platform design](docs/saas-design.md): the words we use, roles, seats, plans, usage and the life of an account.
-- [Architecture](docs/architecture.md): how the code is built, for people changing it.
-- [Agents](docs/agents.md): an app's agents as members of a Team.
-- [Identity](identity/README.md): the sign-in pages, clients and realm.
-- [Local development](dev/README.md) and the [end-to-end test](e2e/README.md) of all the apps together.
+The name and the logo aren't covered by the license. [TRADEMARKS.md](TRADEMARKS.md) says how you may use them.

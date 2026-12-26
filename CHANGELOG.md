@@ -4,6 +4,13 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## Unreleased
+
+- **Source code** in the footer leads to the source of exactly the release that runs. If you host Accounts with changed code, set
+  `Links:source` to yours ([settings](docs/configuration.md)).
+- [TRADEMARKS.md](TRADEMARKS.md) says how the names and logos may be used.
+- `links.source` in an installation file is only for changed code, and for Accounts alone. Apps link to their own release.
+
 ## 0.30.1 (2026-12-26)
 
 - The repository has a contributing guide, a security page and a code of conduct, and its notice says who the authors are. The guides and

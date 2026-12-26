@@ -1,54 +1,31 @@
-# Accounts source and licensing
+Accounts
+Copyright (C) 2026 The Accounts Authors
+SPDX-License-Identifier: AGPL-3.0-only
 
-Copyright (c) 2026 Jagveer Technologies LLC.
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, version 3 of the License only. The "or any later
+version" option of section 14 of the license does not apply.
 
-The Accounts application, its identity configuration and charts are available
-under the GNU Affero General Public License version 3 only, in LICENSE
-(`AGPL-3.0-only`). External dependencies keep their own licenses. This includes
-Keycloak and the SecLists password list, whose license is
-`identity/password-blacklists/LICENSE.SecLists` in the repository.
-Keep their notices when redistributing images. The license grants no trademark
-rights. Configure your own sender, support, branding and policy links.
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License in the
+LICENSE file for more details.
 
-## Offering source to users
+The names and logos aren't part of that license (section 7(e)). They are
+trademarks of Jagveer Technologies LLC, and TRADEMARKS.md says how they may
+be used.
 
-For a modified deployment, give every network user a prominent, free link
-to the complete corresponding source for that running version, including
-modifications and scripts required to build and install it. Configure
-`App:SourceUrl` with a public URL for the matching release. A private repository
-link or a moving branch head cannot serve as a public release archive. Check
-download access while signed out. Keep credentials, production data and
-site-specific secrets outside the source.
+"The Accounts Authors" are Jagveer Technologies LLC, which started this
+project, and the people and organizations who have contributed to it since;
+the repository's history records who they are.
 
-Publishing an image requires a matching reviewed source release, third-party
-notices and a recorded source revision for each artifact. The build project's
-existing registries and hosted deployment credentials remain private.
+If people use a version that you changed over a network, offer them its
+complete source, with the scripts that build and install it. Set
+Links:Source to its address: the footer of the account center links to it.
 
-Pair the Accounts and Identity source with the exact AGPL-3.0-only source
-revision of `jagveerllc/packages` used for the bundled shared libraries, build
-tools and charts. Run `packages/tools/sources.py` against the reviewed
-checkouts and include both archives and their checksums in the source offer.
-The Accounts archive alone omits the shared source.
-
-## Prepare a private review archive
-
-Use a clean Linux checkout with Node 22, Git and tar. Supply the full approved
-commit ID that matches the image revision labels. Write to a new directory
-outside the checkout. These commands do not publish a release.
-
-```sh
-node scripts/source-archive.mjs "$APPROVED_COMMIT" ../release-review
-(cd ../release-review && sha256sum -c SHA256SUMS)
-```
-
-The archive includes every tracked file from the commit and no Git history.
-The helper rejects a dirty tree, unresolved submodules and some classes of
-sensitive files. A clean tree can still contain confidential material. Review
-the entire archive, run the secret scan, confirm redistributed third-party
-licenses and match artifacts, sources and build instructions before release.
-Any additional corresponding source for locally modified dependencies must
-also accompany the release. The archive does not replace those checks.
-
-The runtime images contain the license and this notice under
-`/usr/share/doc/accounts`. Identity has an independent Docker build context.
-Keep its license and notice byte-identical to the root copies.
+What this project uses keeps its own license, and the images carry the
+notices. That includes Keycloak and the SecLists password list, whose license
+is identity/password-blacklists/LICENSE.SecLists. The shared packages are
+built from https://github.com/jagveerllc/packages, under this license. In the
+images, the license and this notice are in /usr/share/doc/accounts.

@@ -25,15 +25,11 @@ as seven different catalogs.
 |---|---|
 | `installationId` | Names this installation in Stripe. Never change it. |
 | `accountOrigin`, `identityOrigin` | The HTTPS addresses of Accounts and of sign-in. |
-| `links` | Your home, support, privacy, terms and source code pages. The licence asks for the source of what you run. |
+| `links` | Your home, support, privacy and terms pages. `source` is only for code you changed ([below](#offer-the-source)). |
 | `images`, `releases` | The registry, and the digest of every image. Tags aren't enough. |
 | `smtp`, `mail` | How Accounts and Keycloak send email. The apps send theirs through Accounts. |
-<<<<<<< HEAD
-| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
-=======
 | `bugReports` | The address that gets what people write in "Report a bug", from every app. Without it nobody sees that. |
-| `billing` | `none` puts every workspace on Free. `stripe` sells plans ([billing.md](billing.md)). |
->>>>>>> e4e5b1c (feat: bug reports of every app and of the account center go to one address)
+| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
 | `connectors` | Lets people connect assistants ([connectors.md](connectors.md)). |
 | `admission`, `invited`, `approved` | Who gets an account: `open`, `invite`, `approval` or `closed`. |
 | `operators` | The people who run the installation, by their Keycloak user ID. Everything but `open` needs one. |
@@ -48,6 +44,17 @@ else, even after the app moved or was renamed. Running a product once? Use the p
 (`navigation`, where a page is the last part of its address), switches (`features`, from
 [capabilities.json](../deploy/capabilities.json)), storage and what is specific to a product. An app that isn't `open`
 isn't listed and shows nothing to people who aren't signed in.
+
+## Offer the source
+
+The license asks you to offer everyone who uses your installation the source of what it runs. Every page's footer does
+that: its **Source code** link leads to the release in our repositories. If you changed the code, link yours instead, with
+`links.source` for Accounts and `config.links.source` for an app. When your repository isn't public, pack the commit you
+built and put the archive at that address:
+
+```sh
+node scripts/source-archive.mjs "$(git rev-parse HEAD)" ../operator/source-1
+```
 
 ## Check and render
 

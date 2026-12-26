@@ -33,7 +33,8 @@ These sections are the same in Accounts and every app. In the chart they are `co
 | `Instance:InvitedSubjects`, `Instance:ApprovedSubjects` | `[]` | People (`sub`) let in with `invite` and `approval` before any operator decides. |
 | `Instance:Name`, `:Description` | `Jagveer account` | What the account center calls itself. Emails have their own sender name (`Email:FromName`). |
 | `Instance:DefaultLocale`, `:SupportedLocales`, `:TimeZone` | the browser's | How dates and numbers are written. |
-| `Links:{key}` | | Your pages, in the footer: `home`, `about`, `contact`, `support`, `documentation`, `terms`, `privacy`, `communityGuidelines` and `source` (the licence asks for the source of what you run). HTTPS or a path on this host. |
+| `Links:{key}` | | Your pages, in the footer: `home`, `about`, `contact`, `support`, `documentation`, `terms`, `privacy`, `communityGuidelines` and `source`. HTTPS or a path on this host. |
+| `Links:source` | this project's repository, at the running version | Where people get the source code of what you run. If you changed the code, set it to where yours is, because the license asks for it. `{ref}` in a link becomes the tag of the running release, such as `v1.2.0`, the commit of a build between releases, or `main` for a build without a version. `none` shows no link |
 | `Branding:Logo`, `:Favicon`, `:SocialImage` | the Jagveer logo | Paths on this host. |
 | `Branding:AccentColor`, `:Theme`, `:AllowUserTheme`, `:FontFamily`, `:Tagline` | | `#rrggbb`; `dark`, `light` or `system`; `false` hides the theme picker; `system`, `sans`, `serif` or `mono`; one line of text. |
 | `Navigation:LandingPage`, `:ShowWorkspaceSwitcher`, `:ShowPoweredBy`, `:CustomLinks` | | The workspace page people start on (`overview`, `members`, `usage`, `billing` or `settings`), menus to leave out, and more footer links (`Label`, `Url`). |

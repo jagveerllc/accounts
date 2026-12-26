@@ -7,8 +7,8 @@ catalog of apps and plans, billing (Stripe), the usage ledger, email, reports, a
 claim. The account center is its UI. Every app needs it: Arxtic, Ayrport, Biostox, Caxadia, Chaox and Xygnal.
 
 Read [docs/architecture.md](docs/architecture.md) before changing the backend and
-[docs/saas-design.md](docs/saas-design.md) for what the service promises. The README's
-[Reference](README.md#reference) lists the other guides.
+[docs/saas-design.md](docs/saas-design.md) for what the service promises. The [README](README.md#read-on)
+lists the other guides.
 
 ## Layout
 
@@ -84,7 +84,7 @@ make -C dev up DEV_APP=arxtic && make -C dev seed    # every app, one of them on
 - Shared code is in `jagveerllc/packages`: design, Angular and .NET packages, and the originals of the build scripts, lint
   rules and image digests that are copied here. Change it there. Its `CLAUDE.md` and `docs/standards.md` say what belongs
   there and how to upgrade.
-- CI is Cloud Build ([README](README.md#ci-and-releases)). A new check goes into `checks.sh` under `cb_check`. Scripts that
+- CI is Cloud Build ([CONTRIBUTING.md](CONTRIBUTING.md#ci-and-releases)). A new check goes into `checks.sh` under `cb_check`. Scripts that
   call a published port run through `cb_host_run`.
 - Treat every app the same. A difference belongs in the catalog, not in code that names an app.
 

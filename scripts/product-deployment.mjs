@@ -36,13 +36,15 @@ function deployment(input, app) {
 function productValues(input, app, target) {
   const { productId, origin, storage, gameDomain } = app;
   const ayrport = productId === 'ayrport';
+  const { source: _, ...links } = input.links;
   // Accounts applies these from its catalog: who gets in, what is for sale and who runs the instance.
   const { operator, commerce, instance: { admission, invitedSubjects, approvedSubjects, ...instance }, ...own } = app.config;
   const config = {
     ...own, instance, environment: 'Production', publicUrl: origin,
     accounts: { url: input.accountOrigin, apiUrl: 'http://accounts-api.accounts.svc.cluster.local:8080',
       issuer: input.identityOrigin + '/realms/jagveer' },
-    links: { ...input.links, ...own.links },
+    // `links.source` is Accounts' own. An app links to its release, unless its `config` names changed code.
+    links: { ...links, ...own.links },
     commerce: { resources: commerce.resources },
     // They judge appeals, so they can open what a moderator hid.
     ...(ayrport && { operator: { subjects: [...new Set([...input.operators, ...operator?.subjects ?? []])] } }),
