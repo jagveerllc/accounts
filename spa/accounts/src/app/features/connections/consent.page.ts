@@ -200,10 +200,11 @@ export class ConsentPage {
   private readonly enabled = inject(APP_CONFIG).settings.connectors;
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  /** The request's secret comes after the hash, which the browser sends to no server. */
   private readonly ticket = toSignal(
-    inject(ActivatedRoute).queryParamMap.pipe(
-      map((params) => {
-        const ids = params.getAll('request');
+    inject(ActivatedRoute).fragment.pipe(
+      map((fragment) => {
+        const ids = new URLSearchParams(fragment ?? '').getAll('request');
         return ids.length === 1 && /^[A-Za-z0-9_-]{1,256}$/.test(ids[0]) ? ids[0] : null;
       })
     )

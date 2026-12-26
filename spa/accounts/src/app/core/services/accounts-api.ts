@@ -85,17 +85,18 @@ export class AccountsApi {
     );
   }
 
-  connectionRequest(ticket: string): Observable<ConnectionRequest> {
-    return this.http.get<ConnectionRequest>(`/api/oauth/requests/${enc(ticket)}`, this.silent);
+  /** Opens an assistant's request. Its secret goes in the body, because servers log addresses. */
+  connectionRequest(request: string): Observable<ConnectionRequest> {
+    return this.http.post<ConnectionRequest>('/api/oauth/requests/open', { request }, this.silent);
   }
 
   decideConnection(
-    ticket: string,
+    request: string,
     decision: ConnectionDecision
   ): Observable<{ redirectUrl: string }> {
     return this.http.post<{ redirectUrl: string }>(
-      `/api/oauth/requests/${enc(ticket)}`,
-      decision,
+      '/api/oauth/requests/decide',
+      { request, ...decision },
       this.silent
     );
   }

@@ -197,7 +197,7 @@ public class MetricsTests
             Value(metrics, $"accounts_rate_limit_rejections_total{{policy=\"{policy}\"}}").Should().Be(0);
         policies[RateLimits.Assistants].Should().BeEquivalentTo("/api/oauth/register", "/api/oauth/token", "/api/oauth/revoke");
         policies[RateLimits.Introspection].Should().Equal("/v1/oauth/introspect");
-        policies[RateLimits.Writes].Should().Contain("/api/oauth/requests/{id}");
+        policies[RateLimits.Writes].Should().Contain(["/api/oauth/requests/open", "/api/oauth/requests/decide"]);
     }
 
     [Fact]
@@ -208,12 +208,17 @@ public class MetricsTests
         (await s.PostEventAsync(payload, signature)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await s.PostEventAsync(payload, signature)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await s.PostEventAsync(payload, "t=1,v1=00")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // The limit is in bytes, also for a body that doesn't say its length: these are half as many characters as bytes.
+        var large = new string('é', (BillingEndpoints.MaxWebhookBytes / 2) + 1);
+        foreach (var chunked in new[] { false, true })
+            (await s.PostEventAsync(large, signature, chunked)).StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
 
         var metrics = await ScrapeAsync(s.Factory);
 
         Value(metrics, "accounts_stripe_webhooks_total{outcome=\"ignored\"}").Should().Be(1);
         Value(metrics, "accounts_stripe_webhooks_total{outcome=\"duplicate\"}").Should().Be(1);
         Value(metrics, "accounts_stripe_webhooks_total{outcome=\"invalid-signature\"}").Should().Be(1);
+        Value(metrics, "accounts_stripe_webhooks_total{outcome=\"too-large\"}").Should().Be(2);
     }
 
     [Fact]

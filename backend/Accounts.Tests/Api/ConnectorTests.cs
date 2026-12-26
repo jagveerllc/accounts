@@ -91,16 +91,31 @@ public sealed class ConnectorTests
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
         var url = response.Headers.Location!;
         url.GetLeftPart(UriPartial.Path).Should().Be(AccountsApiFactory.PublicUrl + "/connect/consent");
-        var ticket = QueryHelpers.ParseQuery(url.Query)["request"].ToString();
-        ticket.Should().HaveLength(43);
-        return Api + "/requests/" + ticket;
+        return Request(url);
     }
+
+    /// <summary>The request's secret, which is in the fragment: a browser sends that to no server.</summary>
+    private static string Request(Uri consent)
+    {
+        consent.Query.Should().BeEmpty();
+        var ticket = QueryHelpers.ParseQuery(consent.Fragment[1..])["request"].ToString();
+        ticket.Should().HaveLength(43);
+        return ticket;
+    }
+
+    private static Task<JsonElement> Open(TestUser user, string? request, HttpStatusCode expected = HttpStatusCode.OK) =>
+        user.Client.PostJsonAsync(Api + "/requests/open", new { request }, expected);
+
+    private static Task<JsonElement> Approve(TestUser user, string request, string? workspaceId, string[] scopes, HttpStatusCode expected) =>
+        user.Client.PostJsonAsync(Api + "/requests/decide", new { request, approve = true, workspaceId, scopes }, expected);
+
+    private static Task<JsonElement> Deny(TestUser user, string? request, HttpStatusCode expected) =>
+        user.Client.PostJsonAsync(Api + "/requests/decide", new { request, approve = false }, expected);
 
     private static async Task<string> Decide(TestUser user, string ticket, string workspaceId, string scope,
         string redirect = Claude)
     {
-        var result = await user.Client.PostJsonAsync(ticket,
-            new { approve = true, workspaceId, scopes = scope.Split(' ') }, HttpStatusCode.OK);
+        var result = await Approve(user, ticket, workspaceId, scope.Split(' '), HttpStatusCode.OK);
         var url = new Uri(result.Str("redirectUrl"));
         url.GetLeftPart(UriPartial.Path).Should().Be(redirect);
         var parameters = QueryHelpers.ParseQuery(url.Query);
@@ -113,7 +128,7 @@ public sealed class ConnectorTests
         string scope = Offline, string? workspace = null)
     {
         var path = await Ticket(browser, client, scope);
-        var preview = await user.Client.GetJsonAsync(path);
+        var preview = await Open(user, path);
         return await Decide(user, path, workspace ?? preview.GetProperty("workspaces")[0].Str("id"), scope);
     }
 
@@ -188,21 +203,6 @@ public sealed class ConnectorTests
     }
 
     // Leave Content-Length unset and split the payload across writes, including the last byte.
-    private sealed class StreamingContent(byte[] bytes) : HttpContent
-    {
-        protected override bool TryComputeLength(out long length)
-        {
-            length = 0;
-            return false;
-        }
-
-        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
-        {
-            await stream.WriteAsync(bytes.AsMemory(0, bytes.Length - 1));
-            await stream.WriteAsync(bytes.AsMemory(bytes.Length - 1));
-        }
-    }
-
     [Theory]
     [InlineData("/register", false)]
     [InlineData("/register", true)]
@@ -320,7 +320,7 @@ public sealed class ConnectorTests
         foreach (var extra in new[] { "&resource=" + Biostox, "&redirect_uri=" + redirect, "&state=again" })
             (await browser.GetAsync(authorize + extra)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var ticket = await Ticket(browser, client, scope, Arxtic, redirect, "&resource=" + Arxtic);
-        var preview = await user.Client.GetJsonAsync(ticket);
+        var preview = await Open(user, ticket);
         preview.Str("clientName").Should().Be("Desktop client");
         preview.Str("redirectUri").Should().Be(redirect);
         preview.Str("redirectHost").Should().Be(host);
@@ -369,7 +369,7 @@ public sealed class ConnectorTests
         var client = registered.Str("client_id");
 
         var ticket = await Ticket(browser, client, scope, resource, redirect);
-        var preview = await user.Client.GetJsonAsync(ticket);
+        var preview = await Open(user, ticket);
         preview.Str("clientName").Should().Be("ChatGPT");
         preview.Str("redirectHost").Should().Be("chatgpt.com");
         preview.Str("redirectUri").Should().Be(redirect);
@@ -484,8 +484,8 @@ public sealed class ConnectorTests
         var scopes = (await browser.GetJsonAsync(Metadata)).GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString());
         var ask = Authorize(client, string.Join(' ', scopes), redirect: redirect);
         var sent = await browser.GetAsync(ask.Replace("&resource=" + Uri.EscapeDataString(Chaox), "", StringComparison.Ordinal));
-        var ticket = Api + "/requests/" + QueryHelpers.ParseQuery(sent.Headers.Location!.Query)["request"];
-        var preview = await user.Client.GetJsonAsync(ticket);
+        var ticket = Request(sent.Headers.Location!);
+        var preview = await Open(user, ticket);
         preview.Str("clientName").Should().Be("Gemini");
         preview.Str("redirectUri").Should().Be(redirect);
         preview.Str("resource").Should().Be(Ayrport);
@@ -556,7 +556,7 @@ public sealed class ConnectorTests
         var client = await Register(browser);
         var scopes = product + ".read offline_access";
         var ticket = await Ticket(browser, client, scopes, resource);
-        await user.Client.GetJsonAsync(ticket);
+        await Open(user, ticket);
         var code = await Decide(user, ticket, workspace, scopes);
         var issued = await Exchange(browser, client, code, resource: resource);
         var refresh = issued.Str("refresh_token");
@@ -591,11 +591,11 @@ public sealed class ConnectorTests
                  })
         {
             var ticket = await Ticket(browser, client, scopes, resource);
-            var preview = await user.Client.GetJsonAsync(ticket);
+            var preview = await Open(user, ticket);
             var workspace = preview.GetProperty("workspaces")[0];
             workspace.GetProperty("allowedScopes").EnumerateArray().Select(s => s.GetString()).Should()
                 .Equal(resource == Ayrport ? new[] { "ayrport.read" } : Array.Empty<string>());
-            await user.Client.PostJsonAsync(ticket, new { approve = true, workspaceId = workspace.Str("id"), scopes = scopes.Split(' ') },
+            await Approve(user, ticket, workspace.Str("id"), scopes.Split(' '),
                 HttpStatusCode.BadRequest);
             if (resource == Ayrport)
                 await Exchange(browser, client, await Decide(user, ticket, workspace.Str("id"), "ayrport.read"), resource: Ayrport);
@@ -633,7 +633,7 @@ public sealed class ConnectorTests
         var browser = Browser(app);
         var client = await Register(browser, Chat);
         var ticket = await Ticket(browser, client, requested, resource, Chat);
-        await member.Client.GetJsonAsync(ticket);
+        await Open(member, ticket);
         var code = await Decide(member, ticket, team, requested, Chat);
         var tokens = await Exchange(browser, client, code, resource: resource, redirect: Chat);
         var req = new { product, resource, token = tokens.Str("access_token") };
@@ -658,10 +658,10 @@ public sealed class ConnectorTests
         (await service.PostJsonAsync(Inspect, req, HttpStatusCode.OK)).Str("scope").Should().Be(requested);
         await owner.Client.PatchJsonAsync(memberRoute, new { role = "viewer" }, HttpStatusCode.OK);
         ticket = await Ticket(browser, client, requested, resource, Chat);
-        var preview = await member.Client.GetJsonAsync(ticket);
+        var preview = await Open(member, ticket);
         var workspace = preview.GetProperty("workspaces").EnumerateArray().Single(w => w.Str("id") == team);
         workspace.GetProperty("allowedScopes").EnumerateArray().Select(s => s.GetString()).Should().Equal(viewer.Split(' '));
-        await member.Client.PostJsonAsync(ticket, new { approve = true, workspaceId = team, scopes = requested.Split(' ') },
+        await Approve(member, ticket, team, requested.Split(' '),
             HttpStatusCode.BadRequest);
         code = await Decide(member, ticket, team, viewer, Chat);
         tokens = await Exchange(browser, client, code, resource: resource, redirect: Chat);
@@ -677,26 +677,30 @@ public sealed class ConnectorTests
         var other = new TestUser(app, "Bob");
         var client = await Register(browser);
         var ticket = await Ticket(browser, client, Offline + " offline_access");
-        var deny = new { approve = false };
-        await user.Client.PostJsonAsync(ticket, deny, HttpStatusCode.NotFound);
-        (await browser.GetAsync(ticket)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        var preview = await user.Client.GetJsonAsync(ticket);
+        await Deny(user, ticket, HttpStatusCode.NotFound);
+        await browser.PostJsonAsync(Api + "/requests/open", new { request = ticket }, HttpStatusCode.Unauthorized);
+        foreach (var unknown in new[] { null, "", "short", ticket + "a", new string('a', 43) })
+        {
+            await Open(user, unknown, HttpStatusCode.NotFound);
+            await Deny(user, unknown, HttpStatusCode.NotFound);
+        }
+        var preview = await Open(user, ticket);
         preview.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal(Offline.Split(' '));
         preview.Str("redirectUri").Should().Be(Claude);
         preview.Str("redirectHost").Should().Be("claude.ai");
-        await other.Client.GetJsonAsync(ticket, HttpStatusCode.NotFound);
-        await other.Client.PostJsonAsync(ticket, deny, HttpStatusCode.NotFound);
+        await Open(other, ticket, HttpStatusCode.NotFound);
+        await Deny(other, ticket, HttpStatusCode.NotFound);
         var workspaceId = preview.GetProperty("workspaces")[0].Str("id");
         foreach (var extra in new[] { "chaox.source", "chaox.run", "caxadia.post" })
-            await user.Client.PostJsonAsync(ticket, new { approve = true, workspaceId, scopes = new[] { "chaox.read", extra } }, HttpStatusCode.BadRequest);
-        var denial = await user.Client.PostJsonAsync(ticket, deny, HttpStatusCode.OK);
+            await Approve(user, ticket, workspaceId, new[] { "chaox.read", extra }, HttpStatusCode.BadRequest);
+        var denial = await Deny(user, ticket, HttpStatusCode.OK);
         denial.Str("redirectUrl").Should().StartWith(Claude + "?error=access_denied&").And.Contain("&iss=");
-        await user.Client.GetJsonAsync(ticket, HttpStatusCode.NotFound);
+        await Open(user, ticket, HttpStatusCode.NotFound);
 
         ticket = await Ticket(browser, client);
-        await user.Client.GetJsonAsync(ticket);
+        await Open(user, ticket);
         app.Time.Advance(TimeSpan.FromMinutes(10));
-        await user.Client.PostJsonAsync(ticket, deny, HttpStatusCode.NotFound);
+        await Deny(user, ticket, HttpStatusCode.NotFound);
         var code = await Code(user, browser, client);
         app.Time.Advance(TimeSpan.FromSeconds(61));
         await Exchange(browser, client, code, HttpStatusCode.BadRequest);
@@ -846,10 +850,10 @@ public sealed class ConnectorTests
         var refreshed = await Refresh(browser, client, tokens.Str("refresh_token"), HttpStatusCode.OK);
         refreshed.Str("scope").Should().Be(Offline, "the grant keeps what was approved");
         var path = await Ticket(browser, client);
-        var preview = await member.Client.GetJsonAsync(path);
+        var preview = await Open(member, path);
         var ws = preview.GetProperty("workspaces").EnumerateArray().Single(w => w.Str("id") == team);
         ws.GetProperty("allowedScopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("chaox.read", "offline_access");
-        await member.Client.PostJsonAsync(path, new { approve = true, workspaceId = team, scopes = Offline.Split(' ') }, HttpStatusCode.BadRequest);
+        await Approve(member, path, team, Offline.Split(' '), HttpStatusCode.BadRequest);
         var read = await Exchange(browser, client, await Decide(member, path, team, "chaox.read"));
         read.TryGetProperty("refresh_token", out _).Should().BeFalse();
         (await Active(service, read.Str("access_token"))).Should().BeTrue();
@@ -871,15 +875,15 @@ public sealed class ConnectorTests
         var client = await Register(browser, Chat);
         const string requested = "caxadia.read caxadia.drafts caxadia.post offline_access";
         var ticket = await Ticket(browser, client, requested, Caxadia, Chat);
-        var preview = await user.Client.GetJsonAsync(ticket);
+        var preview = await Open(user, ticket);
         var workspaces = preview.GetProperty("workspaces").EnumerateArray().ToList();
         var personal = workspaces.Single(w => w.Str("kind") == "personal");
         personal.GetProperty("allowedScopes").EnumerateArray().Select(s => s.GetString()).Should().Equal(requested.Split(' '));
         workspaces.Single(w => w.Str("id") == team).GetProperty("allowedScopes").EnumerateArray()
             .Select(s => s.GetString()).Should().Equal("caxadia.read", "offline_access");
-        await user.Client.PostJsonAsync(ticket, new { approve = true, workspaceId = team, scopes = requested.Split(' ') }, HttpStatusCode.BadRequest);
+        await Approve(user, ticket, team, requested.Split(' '), HttpStatusCode.BadRequest);
         var code = await Decide(user, ticket, personal.Str("id"), "caxadia.read caxadia.post", Chat);
-        await user.Client.PostJsonAsync(ticket, new { approve = false }, HttpStatusCode.NotFound);
+        await Deny(user, ticket, HttpStatusCode.NotFound);
         var tokens = await Exchange(browser, client, code, resource: Caxadia, redirect: Chat);
         var token = tokens.Str("access_token");
         tokens.TryGetProperty("refresh_token", out _).Should().BeFalse();
@@ -972,7 +976,7 @@ public sealed class ConnectorTests
         const string redirect = Relay + Connection, scopes = "ayrport.read offline_access";
         const string client = "jg_gemini_" + Connection;
         var ticket = await Ticket(browser, client, scopes, Ayrport, redirect);
-        var workspace = (await user.Client.GetJsonAsync(ticket)).GetProperty("workspaces")[0].Str("id");
+        var workspace = (await Open(user, ticket)).GetProperty("workspaces")[0].Str("id");
         var issued = await Exchange(browser, client, await Decide(user, ticket, workspace, scopes, redirect), resource: Ayrport, redirect: redirect);
         await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Refresh(browser, client, issued.Str("refresh_token"))));
         var pair = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Refresh(browser, client, issued.Str("refresh_token"))));

@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
@@ -52,12 +52,14 @@ function request(product: ConnectionProduct = 'chaox'): ConnectionRequest {
   };
 }
 
-const endpoint = '/api/oauth/requests/Ticket_1';
+const open = '/api/oauth/requests/open';
+const decide = '/api/oauth/requests/decide';
 
-function setup(ticket: string | string[] = 'Ticket_1', enabled = true) {
-  const query = new BehaviorSubject(
-    convertToParamMap({ request: ticket, redirect_uri: 'https://wrong.example' })
-  );
+function setup(
+  hash: string | null = 'request=Ticket_1&redirect_uri=https://wrong.example',
+  enabled = true
+) {
+  const fragment = new BehaviorSubject(hash);
   const auth = new StubAuthProvider().signIn({ sub: 'one' });
   TestBed.configureTestingModule({
     providers: [
@@ -65,7 +67,7 @@ function setup(ticket: string | string[] = 'Ticket_1', enabled = true) {
       provideTestApi(),
       provideTestAppConfig({ connectors: enabled, products: [] }),
       provideStubAuth(auth),
-      { provide: ActivatedRoute, useValue: { queryParamMap: query } },
+      { provide: ActivatedRoute, useValue: { fragment } },
     ],
   });
   const http = TestBed.inject(HttpTestingController);
@@ -73,7 +75,9 @@ function setup(ticket: string | string[] = 'Ticket_1', enabled = true) {
   const el: HTMLElement = fixture.nativeElement;
   fixture.detectChanges();
   const load = (preview: ConnectionRequest) => {
-    http.expectOne({ method: 'GET', url: endpoint }).flush(preview);
+    const sent = http.expectOne({ method: 'POST', url: open });
+    expect(sent.request.body).toEqual({ request: 'Ticket_1' });
+    sent.flush(preview);
     fixture.detectChanges();
   };
   const select = (id: string) => {
@@ -88,7 +92,7 @@ function setup(ticket: string | string[] = 'Ticket_1', enabled = true) {
   };
   const checked = () =>
     [...el.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.value);
-  return { http, fixture, el, query, auth, load, select, check, checked };
+  return { http, fixture, el, fragment, auth, load, select, check, checked };
 }
 
 describe('ConsentPage', () => {
@@ -109,10 +113,13 @@ describe('ConsentPage', () => {
   });
 
   it('does not load requests from ambiguous or invalid tickets', () => {
-    const { el, http, query, fixture } = setup(['one', 'two']);
+    const { el, http, fragment, fixture } = setup('request=one&request=two');
     expect(el.textContent).toContain('invalid or expired');
-    query.next(convertToParamMap({ request: '..' }));
-    fixture.detectChanges();
+    for (const hash of ['request=..', 'request=', 'one', '', null]) {
+      fragment.next(hash);
+      fixture.detectChanges();
+      expect(el.textContent).toContain('invalid or expired');
+    }
     expect(el.querySelector('select')).toBeNull();
     http.expectNone(() => true);
   });
@@ -129,7 +136,7 @@ describe('ConsentPage', () => {
   });
 
   it('hides consent on unconfigured servers', () => {
-    const { el } = setup('Ticket_1', false);
+    const { el } = setup(undefined, false);
     expect(el.textContent).toContain('unavailable on this server');
   });
 
@@ -153,7 +160,7 @@ describe('ConsentPage', () => {
     expect(el.textContent).toContain('Access lasts 10 minutes.');
     check('ayrport.write');
     const decision = fixture.componentInstance.decide(true);
-    const post = http.expectOne(endpoint);
+    const post = http.expectOne(decide);
     expect(post.request.body.scopes).toEqual(['ayrport.read', 'ayrport.write']);
     post.flush({ redirectUrl: 'http://127.0.0.1:51790/callback?code=wrongport' });
     await decision;
@@ -168,7 +175,7 @@ describe('ConsentPage', () => {
     expect(checked()).toEqual(['offline_access']);
     check('arxtic.suggest');
     const decision = fixture.componentInstance.decide(true);
-    const post = http.expectOne(endpoint);
+    const post = http.expectOne(decide);
     expect(post.request.body.scopes).toEqual(['arxtic.read', 'arxtic.suggest', 'offline_access']);
     post.flush({}, { status: 400, statusText: 'Bad request' });
     await decision;
@@ -208,8 +215,9 @@ describe('ConsentPage', () => {
     expect(checked()).toEqual(['offline_access']);
     submit.click();
     submit.click();
-    const post = http.expectOne({ url: endpoint, method: 'POST' });
+    const post = http.expectOne({ url: decide, method: 'POST' });
     expect(post.request.body).toEqual({
+      request: 'Ticket_1',
       approve: true,
       workspaceId: 'a',
       scopes: ['chaox.read', 'offline_access'],
@@ -231,14 +239,14 @@ describe('ConsentPage', () => {
     expect(el.querySelectorAll('input')).toHaveLength(2);
     check('chaox.write');
     const submit = fixture.componentInstance.decide(true);
-    const post = http.expectOne(endpoint);
+    const post = http.expectOne(decide);
     expect(post.request.body.scopes).toEqual(['chaox.read', 'chaox.write']);
     post.flush({}, { status: 400, statusText: 'Bad request' });
     await submit;
   });
 
   it('requires explicit consent to post as a Team and clears it on identity or ticket change', async () => {
-    const { fixture, query, auth, load, check, checked, select, http, el } = setup();
+    const { fixture, fragment, auth, load, check, checked, select, http, el } = setup();
     load(request('caxadia'));
     select('a');
     expect(checked()).toEqual(['offline_access']);
@@ -252,14 +260,14 @@ describe('ConsentPage', () => {
     expect(checked()).toEqual(['offline_access']);
     check('caxadia.post');
     const submit = fixture.componentInstance.decide(true);
-    const post = http.expectOne(endpoint);
+    const post = http.expectOne(decide);
     expect(post.request.body.scopes).toEqual(['caxadia.read', 'caxadia.post', 'offline_access']);
-    query.next(convertToParamMap({ request: 'next' }));
+    fragment.next('request=next');
     fixture.detectChanges();
     post.flush({ redirectUrl: 'https://wrong.example' });
     await submit;
     expect(fixture.componentInstance.error()).toBe('');
-    http.expectOne('/api/oauth/requests/next').flush({}, { status: 404, statusText: 'Expired' });
+    http.expectOne(open).flush({}, { status: 404, statusText: 'Expired' });
     fixture.detectChanges();
     expect(el.textContent).toContain('invalid or expired');
     expect(el.querySelector('button')).toBeNull();
@@ -281,8 +289,8 @@ describe('ConsentPage', () => {
     const { fixture, http, load } = setup();
     load({ ...request(), workspaces: [] });
     const decision = fixture.componentInstance.decide(false);
-    const post = http.expectOne(endpoint);
-    expect(post.request.body).toEqual({ approve: false });
+    const post = http.expectOne(decide);
+    expect(post.request.body).toEqual({ request: 'Ticket_1', approve: false });
     post.flush({}, { status: 404, statusText: 'Gone' });
     await decision;
   });

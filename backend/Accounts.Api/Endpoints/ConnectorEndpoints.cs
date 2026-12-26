@@ -67,12 +67,12 @@ public static class ConnectorEndpoints
         api.MapPost("/token", TokenAsync).AllowAnonymous().RequireRateLimiting(RateLimits.Assistants);
         api.MapPost("/revoke", RevokeAsync).AllowAnonymous().RequireRateLimiting(RateLimits.Assistants);
 
-        // Reading a request also ties it to the person who reads it.
-        account.MapGet("/requests/{id}", (string id, HttpContext http, ConnectorService service, CancellationToken ct) =>
-            service.PreviewAsync(id, http.AccountId(), ct))
+        // Opening a request also ties it to the person who opens it. Its secret comes in the body, because logs keep addresses.
+        account.MapPost("/requests/open", (ConsentRequest request, HttpContext http, ConnectorService service, CancellationToken ct) =>
+            service.PreviewAsync(request.Request, http.AccountId(), ct))
             .RequireRateLimiting(RateLimits.Writes);
-        account.MapPost("/requests/{id}", async (string id, ConsentDecision decision, HttpContext http, ConnectorService service, CancellationToken ct) =>
-            new { redirectUrl = await service.DecideAsync(id, http.AccountId(), decision, ct) })
+        account.MapPost("/requests/decide", async (ConsentDecision decision, HttpContext http, ConnectorService service, CancellationToken ct) =>
+            new { redirectUrl = await service.DecideAsync(http.AccountId(), decision, ct) })
             .RequireRateLimiting(RateLimits.Writes);
 
         app.MapPost("/v1/oauth/introspect", (ConnectorIntrospection request, HttpContext http,
@@ -89,16 +89,10 @@ public static class ConnectorEndpoints
 
     private static async ValueTask<bool> BodyFitsAsync(HttpRequest request, CancellationToken ct)
     {
-        if (request.ContentLength is long length)
-            return length <= MaxBodyBytes;
-
-        // Requests without Content-Length (including chunked HTTP/1.1) must be bounded before
-        // either parser runs. Read at most one extra byte, then replay only a complete body.
-        var bytes = new byte[MaxBodyBytes + 1];
-        var count = await request.Body.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: ct);
-        if (count > MaxBodyBytes)
+        if (await request.ReadBodyAsync(MaxBodyBytes, ct) is not { } body)
             return false;
-        request.Body = new MemoryStream(bytes, 0, count, writable: false);
+        // Either parser reads the complete body from here.
+        request.Body = new MemoryStream(body, writable: false);
         return true;
     }
 

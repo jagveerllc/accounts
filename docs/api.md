@@ -54,7 +54,7 @@ an unknown route, so a gateway that forwards the public `/api` prefix by its raw
 
   | Requests | A minute |
   |---|---|
-  | Account center writes (every `POST`, `PATCH`, `PUT` and `DELETE` a signed-in person sends), opening an assistant's request (`GET /api/oauth/requests/{id}`, which binds it to the reader) and the usage export | 60 |
+  | Account center writes (every `POST`, `PATCH`, `PUT` and `DELETE` a signed-in person sends), opening an assistant's request (`POST /api/oauth/requests/open`, which binds it to the person) and the usage export | 60 |
   | A workspace's invoices and its next invoice, which are read from Stripe each time | 60 |
   | Download your data (`GET /api/account/export`) | 5 in 10 minutes |
   | Invitation and invite link previews, and `GET /api/oauth/authorize` | 30 |

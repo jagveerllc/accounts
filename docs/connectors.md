@@ -100,11 +100,12 @@ issuer or callback changes the client ID. Enabling the protocol does not submit 
 2. `GET /api/oauth/authorize` requires `response_type=code`, `client_id`, `redirect_uri`, `state`, `resource`,
    `code_challenge` and `code_challenge_method=S256`. The space-separated `scope` must include the selected
    product's read permission and may only include that product's permissions and `offline_access`.
-   Omitting scope requests read only. The browser is redirected to the account center with a ten-minute
-   request reference. Invalid clients or callbacks receive no redirect.
-3. The signed-in account center calls `GET /api/oauth/requests/{id}` to bind the preview to the user
-   and see the available permissions per workspace. `POST` to the same URL accepts
-   `{approve:true, workspaceId, scopes}` or `{approve:false}`. Approval must be a subset of the requested
+   Omitting scope requests read only. The browser is redirected to `/connect/consent#request=<secret>` in the account
+   center. The secret works for ten minutes. It comes after the hash, so the browser sends it to no server and no log has it.
+   Invalid clients or callbacks receive no redirect.
+3. The signed-in account center sends `{request}` to `POST /api/oauth/requests/open` to bind the preview to the user
+   and see the available permissions per workspace. `POST /api/oauth/requests/decide` accepts
+   `{request, approve:true, workspaceId, scopes}` or `{request, approve:false}`. Approval must be a subset of the requested
    and currently available scopes. The UI follows the server-supplied `redirectUrl` to the registered
    callback with `code` or `error=access_denied`, plus `state` and `iss`.
 4. `POST /api/oauth/token` takes form fields `grant_type=authorization_code`, `client_id`, `redirect_uri`,

@@ -121,6 +121,15 @@ expect_refused "the Caxadia client needs app URLs too" "realm.clients.caxadia.ap
   "${defaults[@]}" --set 'realm.clients.caxadia.appUrls=null' --skip-schema-validation
 expect_refused "app URLs must be URLs" "appUrls" \
   "${defaults[@]}" --set 'realm.clients.chaox.appUrls={app.chaox.io}'
+# keycloak-config-cli puts both into the realm's YAML as they are.
+for url in 'https://app.example.com/path' 'https://app.example.com\" enabled: \"false' 'https://$(env:SMTP_HOST)'; do
+  expect_refused "app URLs are plain origins ($url)" "appUrls" \
+    "${defaults[@]}" --set-json "realm.clients.chaox.appUrls=[\"$url\"]"
+done
+for path in '/' '/auth/callback\"]' '/auth/*' '/$(env:SMTP_HOST)'; do
+  expect_refused "a callback is a plain path ($path)" "callbackPath" \
+    "${defaults[@]}" --set-json "realm.clients.chaox.callbackPath=\"$path\""
+done
 expect_refused "Google needs a client ID" "realm.google.enabled requires realm.google.clientId" \
   "${defaults[@]}" --set realm.google.clientId= --skip-schema-validation
 expect_refused "SMTP needs a host and sender" "realm.smtp.host and realm.smtp.from" \
@@ -254,7 +263,8 @@ keycloak_policy=$(doc NetworkPolicy t-identity-keycloak <<<"$policies")
 expect_has "replicas reach each other on the JGroups ports" "$keycloak_policy" "port: 7800" "port: 57800"
 expect_has "the config Job may reach Keycloak's HTTP port" "$keycloak_policy" "app.kubernetes.io/component: config-cli"
 expect_has "metrics only from metricsFrom" "$keycloak_policy" "kubernetes.io/metadata.name: monitoring"
-expect_has "external egress excludes cloud metadata" "$keycloak_policy" "- 169.254.169.254/32"
+expect_has "external egress excludes cloud metadata" "$keycloak_policy" \
+  "- 169.254.0.0/16" "- 168.63.129.16/32" "- 100.100.100.200/32" "- fe80::/10" "- fd00:ec2::254/128" "- fd20:ce::254/128"
 expect_has "the config Job only reaches Keycloak" "$(doc NetworkPolicy t-identity-clients <<<"$policies")" \
   "values: [config-cli, test]" "port: 8080"
 expect_has "PodDisruptionBudget" \

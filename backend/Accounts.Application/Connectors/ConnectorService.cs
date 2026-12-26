@@ -11,7 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Accounts.Application.Connectors;
 
-public sealed record ConsentDecision(bool Approve, string? WorkspaceId, string[]? Scopes);
+/// <summary>The secret of a request, which the consent page gets in the fragment of its address.</summary>
+public sealed record ConsentRequest(string? Request);
+public sealed record ConsentDecision(string? Request, bool Approve, string? WorkspaceId, string[]? Scopes);
 public sealed record ConnectorIntrospection(string? Product, string? Resource, string? Token, string? ConnectionId, string? Sub);
 
 /// <summary>
@@ -32,11 +34,14 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
         db.ConnectorGrants.Add(ConnectorGrant.Request(clock.GetUtcNow(), client.Id, product, resource,
             string.Join(' ', scopes), challenge, state, Hash(ticket), client.LoopbackPort));
         await db.SaveChangesAsync(ct);
-        return $"{registry.Issuer}/connect/consent?request={ticket}";
+        // Whoever has the ticket can open the request. A browser sends no fragment to a server, so no log ever holds it.
+        return $"{registry.Issuer}/connect/consent#request={ticket}";
     }
 
-    private async Task<ConnectorGrant> PendingAsync(string ticket, string accountId, CancellationToken ct)
+    private async Task<ConnectorGrant> PendingAsync(string? ticket, string accountId, CancellationToken ct)
     {
+        if (ticket is not { Length: 43 })
+            throw MissingRequest();
         var hash = Hash(ticket);
         var grant = await db.ConnectorGrants.SingleOrDefaultAsync(g => g.TicketHash == hash, ct);
         if (grant == null || !Current(grant) || (grant.AccountId != null && grant.AccountId != accountId))
@@ -50,7 +55,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
     private bool Current(ConnectorGrant grant) => grant.ExpiresAt > Now && registry.Callback(grant.ClientId, grant.LoopbackPort) != null
         && registry.Product(grant.Resource) == grant.Product;
 
-    public async Task<object> PreviewAsync(string ticket, string accountId, CancellationToken ct)
+    public async Task<object> PreviewAsync(string? ticket, string accountId, CancellationToken ct)
     {
         var grant = await PendingAsync(ticket, accountId, ct);
         if (grant.AccountId == null)
@@ -78,9 +83,9 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
         };
     }
 
-    public async Task<string> DecideAsync(string ticket, string accountId, ConsentDecision decision, CancellationToken ct)
+    public async Task<string> DecideAsync(string accountId, ConsentDecision decision, CancellationToken ct)
     {
-        var grant = await PendingAsync(ticket, accountId, ct);
+        var grant = await PendingAsync(decision.Request, accountId, ct);
         if (grant.AccountId != accountId)
             throw MissingRequest();
         var client = registry.Callback(grant.ClientId, grant.LoopbackPort)!;

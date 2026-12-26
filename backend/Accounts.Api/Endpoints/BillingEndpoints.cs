@@ -1,3 +1,4 @@
+using System.Text;
 using Accounts.Api.Auth;
 using Accounts.Application.Billing;
 using Accounts.Application.Common;
@@ -90,24 +91,12 @@ public static class BillingEndpoints
     {
         if (!options.Value.Enabled)
             return Results.NotFound();
-        if (http.Request.ContentLength > MaxWebhookBytes)
+        if (await http.Request.ReadBodyAsync(MaxWebhookBytes, ct) is not { } body)
         {
             metrics.StripeWebhook("too-large");
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
-
-        string payload;
-        using (var reader = new StreamReader(http.Request.Body))
-        {
-            var buffer = new char[MaxWebhookBytes + 1];
-            var read = await reader.ReadBlockAsync(buffer, ct);
-            if (read > MaxWebhookBytes)
-            {
-                metrics.StripeWebhook("too-large");
-                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            }
-            payload = new string(buffer, 0, read);
-        }
+        var payload = Encoding.UTF8.GetString(body);
 
         StripeEventInfo stripeEvent;
         try

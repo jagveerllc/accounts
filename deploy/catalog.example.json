@@ -454,7 +454,7 @@
   },
   "Billing": {
     "Currency": "usd",
-    "ContactUrl": "mailto:info@jagveer.com",
+    "ContactUrl": "mailto:billing@example.com",
     "Items": {
       "arxtic_pro_monthly": {
         "Product": "arxtic",

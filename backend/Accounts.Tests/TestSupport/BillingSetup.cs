@@ -67,12 +67,15 @@ public sealed class BillingSetup : IAsyncDisposable
 
     public string NextEventId() => $"evt_{Interlocked.Increment(ref _events):D4}";
 
-    public async Task<HttpResponseMessage> PostEventAsync(string payload, string signature)
+    public async Task<HttpResponseMessage> PostEventAsync(string payload, string signature, bool chunked = false)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/stripe/webhook")
         {
-            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            Content = chunked
+                ? new StreamingContent(Encoding.UTF8.GetBytes(payload))
+                : new StringContent(payload, Encoding.UTF8, "application/json")
         };
+        request.Headers.TransferEncodingChunked = chunked;
         request.Headers.TryAddWithoutValidation("Stripe-Signature", signature);
         return await Factory.CreateClient().SendAsync(request);
     }

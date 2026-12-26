@@ -5,6 +5,9 @@
 # (see NGINX_ENVSUBST_FILTER in the Dockerfile); every other $name below is an
 # nginx variable.
 
+# What the access log says of a request (requests, in the servers below).
+include /etc/nginx/snippets/request-log.conf;
+
 # API_UPSTREAM reduced to scheme://host[:port]. Empty disables the proxy.
 map "${API_UPSTREAM}" $accounts_api_upstream {
     "~^(?<api_base>https?://[^/]+)" $api_base;
@@ -23,9 +26,8 @@ map $accounts_forwarded_proto $accounts_hsts {
     default "";
 }
 
-# Pages whose URL carries a secret (consent tickets, the tokens of invitations and unsubscribe links) send no Referer.
+# Pages whose URL carries a secret (the tokens of invitations and unsubscribe links) send no Referer.
 map $request_uri $accounts_referrer {
-    ~^/connect/consent no-referrer;
     ~^/join/ no-referrer;
     ~^/invitations/accept no-referrer;
     ~^/unsubscribe no-referrer;
@@ -47,6 +49,7 @@ server {
     index index.html;
 
     server_tokens off;
+    access_log /var/log/nginx/access.log requests;
     absolute_redirect off;
 
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
@@ -77,26 +80,18 @@ server {
         include /etc/nginx/snippets/api-proxy.conf;
     }
     location ^~ /api/oauth/ {
-        access_log off;
+        include /etc/nginx/snippets/secret-path.conf;
         include /etc/nginx/snippets/api-proxy.conf;
     }
-    location = /connect/consent {
-        access_log off;
-        add_header Cache-Control "no-store" always;
-        include /etc/nginx/snippets/security-headers.conf;
-        root /tmp/instance-shell;
-        try_files /index.html =404;
-    }
-    # These URLs hold a token (/join/<token>, /invitations/accept?token=, /unsubscribe?token=): kept out of the access log.
+    # These URLs hold a token (/join/<token>, /invitations/accept?token=, /unsubscribe?token=), so no browser keeps the page.
     location ^~ /join/ {
-        access_log off;
+        include /etc/nginx/snippets/secret-path.conf;
         add_header Cache-Control "no-store" always;
         include /etc/nginx/snippets/security-headers.conf;
         root /tmp/instance-shell;
         try_files /index.html =404;
     }
     location ~ ^/(invitations/accept|unsubscribe)$ {
-        access_log off;
         add_header Cache-Control "no-store" always;
         include /etc/nginx/snippets/security-headers.conf;
         root /tmp/instance-shell;
@@ -115,9 +110,9 @@ server {
     location ^~ /metrics/ {
         return 404;
     }
+    # The API's own checks say which of its parts work: whoever runs the app asks the container or the pod itself.
     location ^~ /health/ {
-        access_log off;
-        include /etc/nginx/snippets/api-proxy.conf;
+        return 404;
     }
 
     include /etc/nginx/snippets/app-files.conf;

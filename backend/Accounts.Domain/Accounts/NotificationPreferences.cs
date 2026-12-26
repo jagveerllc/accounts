@@ -33,7 +33,10 @@ public sealed class NotificationPreferences
     /// <summary>Summaries of what's new, one email per app that has something to tell.</summary>
     public DigestFrequency Digest { get; private set; } = DigestFrequency.Off;
 
-    /// <summary>The secret in the person's unsubscribe links, which work without signing in. It can only turn emails off.</summary>
+    /// <summary>
+    /// The secret in the person's unsubscribe links, which work without signing in. It can only turn emails off. It is stored
+    /// as it is, not as a hash, because every later email carries the same link and old ones have to keep working.
+    /// </summary>
     public string UnsubscribeToken { get; private set; } = string.Empty;
 
     /// <summary>The thresholds, in percent of the period's included usage, the person is emailed at.</summary>

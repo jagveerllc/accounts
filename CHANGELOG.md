@@ -4,6 +4,21 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.31.1 (2026-12-27)
+
+- **A request to connect an assistant keeps its secret out of addresses.** It comes after the hash of the consent page's address and in the
+  body of what that page sends, so no server on the way can log it. Assistants notice nothing
+  ([connectors](docs/connectors.md#client-registration-and-authorization)).
+- The web server's log has no queries and no referrers any more, so no sign-in code, invitation or unsubscribe link either. `/health/` isn't
+  public: probes and monitors ask the API's own port.
+- Compose publishes the database, Keycloak and the API on this computer only, also when `BIND_ADDRESS` opens the account center to others.
+- The charts' network policies keep pods away from the metadata servers of more clouds, also over IPv6.
+- The identity chart takes plain origins and paths for `appUrls` and `callbackPath`, and refuses everything else.
+- The limit for a message from Stripe counts bytes. It counted characters when the message didn't say its length.
+- The example catalog and the examples in the guides have no address of ours.
+- The settings page says what a chart makes up by itself, and what that means for Argo CD.
+- `@jagveerllc/design`, `@jagveerllc/platform` and `Jagveer.Platform.*` 0.1.1.
+
 ## 0.31.0 (2026-12-26)
 
 - **Urgent reports come first.** What someone calls unsafe, illegal or malware, and what several reports have hidden, is at the top of the

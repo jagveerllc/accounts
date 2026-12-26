@@ -210,6 +210,8 @@ public sealed class UnsubscribeCommandHandler : IRequestHandler<UnsubscribeComma
     public Task Handle(UnsubscribeCommand request, CancellationToken cancellationToken) =>
         _db.RetryOnConflictAsync(async _ =>
         {
+            if (request.Token.Length == 0)
+                throw UnknownLink();
             var now = _time.GetUtcNow().UtcDateTime;
             if (request.Kind == NotificationKind.AppInvitation)
                 (await _db.InvitedAddresses.FirstOrDefaultAsync(a => a.UnsubscribeToken == request.Token, cancellationToken)
