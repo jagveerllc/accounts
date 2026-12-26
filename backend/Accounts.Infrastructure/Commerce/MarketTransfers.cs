@@ -1,0 +1,255 @@
+using Accounts.Application.Billing;
+using Accounts.Domain.Commerce;
+using Accounts.Infrastructure.Stripe;
+using Npgsql;
+
+namespace Accounts.Infrastructure.Commerce;
+
+public sealed partial class MarketStore
+{
+    /// <param name="Fresh">Claimed just now, so no earlier attempt can have reached Stripe.</param>
+    private sealed record Move(Guid Id, string Charge, long Amount, string? Reverse, string Currency, long Settlement,
+        bool FromBalance, bool Fresh = false);
+
+    private async Task<Move?> ClaimMove(string charge, ChargeState state, bool eligible, CancellationToken ct)
+    {
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        long outstanding;
+        bool released;
+        long writtenOff;
+        await using (var cmd = Sql(db,"""
+            SELECT payable-transferred-written_off,released,written_off FROM market_payments
+            WHERE charge=$1 AND refunded=$2 AND disputed=$3 AND NOT review AND NOT pending
+              AND (payable<transferred+written_off OR (release_at<=now() AND (disputed=0 OR released) AND $4))
+            FOR UPDATE
+            """,charge,state.Refund,state.Disputed,eligible))
+        await using (var due = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (!await due.ReadAsync(ct) || due.GetInt64(0) == 0) return null;
+            outstanding = due.GetInt64(0);
+            released = due.GetBoolean(1);
+            writtenOff = due.GetInt64(2);
+        }
+
+        if (state.BalanceCurrency is null || state.BalanceAmount <= 0) return null;
+        // A previous rounding decision is reversible. Undo it before trying to move
+        // money Stripe never sent, or paying twice after a dispute is won.
+        if (writtenOff != 0 && Math.Sign(writtenOff) != Math.Sign(outstanding))
+        {
+            var unwind = Math.Sign(outstanding) * Math.Min(Math.Abs(outstanding), Math.Abs(writtenOff));
+            await WriteOff(db,charge,unwind,ct,unwind: true);
+            outstanding -= unwind;
+            if (outstanding == 0)
+            {
+                await tx.CommitAsync(ct);
+                return null;
+            }
+        }
+        var settlement = BalanceConversion.Prorate(Math.Abs(outstanding),state.Amount,state.BalanceAmount);
+        string? reverse = null, hold = null;
+        var fromBalance = false;
+        if (outstanding < 0)
+        {
+            await using var target = Sql(db,"""
+                SELECT provider_id,amount-reversed,settlement-settlement_reversed FROM market_moves WHERE charge=$1 AND provider_id IS NOT NULL
+                AND amount>reversed ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+                """,charge);
+            await using var r = await target.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) return null;
+            reverse = r.GetString(0);
+            outstanding = -Math.Min(-outstanding,r.GetInt64(1));
+            settlement = r.IsDBNull(2) || r.GetInt64(2) <= 0 ? 0 :
+                -BalanceConversion.Prorate(-outstanding, r.GetInt64(1), r.GetInt64(2));
+        }
+        else
+        {
+            // Stripe's source charge limit is cumulative. Reversals do not authorize reusing it, so sending the share
+            // again would come from the operator's own balance: an operator decides that.
+            await using var prior = Sql(db,"""
+                SELECT EXISTS(SELECT FROM market_moves WHERE charge=$1 AND provider_id IS NOT NULL AND amount<0)
+                """,charge);
+            fromBalance = await prior.ExecuteScalarAsync(ct) is true;
+            if (fromBalance && !released) hold = "recovery";
+        }
+        if (settlement == 0 && hold == null)
+        {
+            // Less than one minor unit of the settlement currency, which Stripe can't move. Released: let it go.
+            if (released)
+                await WriteOff(db,charge,outstanding,ct);
+            else
+                hold = "rounding";
+        }
+        if (hold != null) await Hold(db,charge,hold,null,ct);
+        if (hold != null || settlement == 0)
+        {
+            await tx.CommitAsync(ct);
+            return null;
+        }
+        // Persist the request before dispatch. After the safe idempotency window never guess or issue a fresh transfer.
+        var id = Guid.NewGuid();
+        await using var claim = Sql(db,"""
+            INSERT INTO market_moves AS m(id,charge,transfer_ref,amount,retry_at,currency,settlement,from_balance)
+            VALUES($1,$2,$3::text,$4,now()+interval '5 minutes',$5,$6,$7)
+            ON CONFLICT(charge) WHERE provider_id IS NULL DO UPDATE
+            SET retry_at=excluded.retry_at
+            WHERE m.created_at>now()-interval '20 hours' AND m.retry_at<=now()
+              AND m.currency=excluded.currency AND m.settlement=excluded.settlement
+              AND m.amount=excluded.amount AND m.from_balance=excluded.from_balance AND m.transfer_ref IS NOT DISTINCT FROM excluded.transfer_ref AND NOT m.review
+            RETURNING id
+            """,id,charge,reverse,outstanding,state.BalanceCurrency,settlement,fromBalance);
+        if (await claim.ExecuteScalarAsync(ct) is not Guid operation) return null;
+        await tx.CommitAsync(ct);
+        return new(operation,charge,outstanding,reverse,state.BalanceCurrency,settlement,fromBalance,operation == id);
+    }
+
+    /// <summary>Stops a payment's transfers until an operator decides (<see cref="ReleasePayment"/>, <see cref="RefundPayment"/>).</summary>
+    private static async Task Hold(NpgsqlConnection db,string charge,string reason,string? detail,CancellationToken ct)
+    {
+        await using var hold = Sql(db,"""
+            WITH paused AS (
+              UPDATE market_payments SET review=true,hold=$2,released=false,review_since=now()
+              WHERE charge=$1 AND NOT review RETURNING charge)
+            INSERT INTO market_audit(actor,action,reference,note) SELECT 'system','review-recovery',charge,$3 FROM paused
+            """,charge,reason,detail == null ? reason : reason + ": " + detail);
+        await hold.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>Books what can't be moved to the operator, so the payment is settled and its journal still balances.</summary>
+    private static async Task WriteOff(NpgsqlConnection db,string charge,long amount,CancellationToken ct,bool unwind = false)
+    {
+        await using var write = Sql(db,"""
+            WITH settled AS (
+              UPDATE market_payments SET written_off=written_off+$2 WHERE charge=$1 RETURNING charge,currency,revision),
+            entry AS (
+              INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes)
+              SELECT $3||charge||':'||revision,charge,currency,0,$2,-$2,0 FROM settled)
+            INSERT INTO market_audit(actor,action,reference,note)
+              SELECT 'system',$4,charge,$2::text||' '||currency FROM settled
+            """,charge,amount,unwind ? "writeoff:undo:" : "writeoff:",unwind ? "undo-write-off" : "write-off");
+        await write.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// Stripe refused a movement on its first attempt, so it doesn't exist: forget it and hold the payment. Releasing the
+    /// payment tries again as a new movement (the same one would only repeat Stripe's refusal).
+    /// </summary>
+    private async Task Refuse(Move move,string? reason,CancellationToken ct)
+    {
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await using var forget = Sql(db,"DELETE FROM market_moves WHERE id=$1 AND provider_id IS NULL",move.Id);
+        if (await forget.ExecuteNonQueryAsync(ct) == 1) await Hold(db,move.Charge,"refused",reason,ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<bool> SettleAsync(MarketplaceStripe stripe, CancellationToken ct)
+    {
+        if (!_policy.ReleaseTransfers) return false;
+        Guid orderId;
+        string charge;
+        await using (var db = await Open(ct))
+        await using (var cmd = Sql(db,"""
+            UPDATE market_payments SET retry_at=now()+interval '1 hour' WHERE charge=(
+                SELECT charge FROM market_payments p WHERE NOT review AND NOT pending AND retry_at <=now()
+                  AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge
+                    AND m.provider_id IS NULL AND (m.review OR m.retry_at>now() OR m.created_at<=now()-interval '20 hours')) AND
+                  (payable<transferred+written_off OR
+                    (payable>transferred+written_off AND release_at<=now() AND (disputed=0 OR released)))
+                ORDER BY retry_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING charge,order_id
+            """))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct)) return false;
+            charge = r.GetString(0);
+            orderId = r.GetGuid(1);
+        }
+        var order = await OrderAsync(orderId,ct) ?? throw new InvalidDataException();
+        var t = order.Terms;
+        if (t.Installation != _policy.InstallationId || t.Live != _policy.Live) throw new InvalidDataException();
+        var local = await SellerAsync(t.Offer.CreatorSub,ct);
+        if (local == null || local.OwnerId != order.Seller || local.StripeId != t.CreatorAccount)
+        {
+            await using var db = await Open(ct);
+            await Hold(db,charge,"recovery","Creator account unavailable",ct);
+            return true;
+        }
+        await stripe.VerifyPlatform(ct);
+        var eligible = _policy.ReleaseTransfers && local is { Suspended: false } &&
+            local.StripeId == t.CreatorAccount && local.OwnerId == order.Seller &&
+            _policy.Permits(t.Country,t.Offer.Currency,t.RefundDays) &&
+            _policy.Routes.Any(route => route.CreatorCountry == t.Country && route.Currency == t.Offer.Currency &&
+                route.SettlementCurrency == t.BankCurrency);
+        if (eligible)
+        {
+            var seller = await stripe.SellerState(t.CreatorAccount,ct);
+            eligible = seller.Eligible(_policy,t.Country,t.Offer.Currency,t.RefundDays);
+        }
+        var snapshot = await Refresh(stripe,order,charge,ct);
+        var move = await ClaimMove(charge,snapshot,eligible && !snapshot.Pending,ct);
+        if (move == null) return true;
+        string reference;
+        try
+        {
+            reference = await stripe.Move(move.Id,charge,t.CreatorAccount,move.Currency,move.Settlement,move.Reverse,
+                move.FromBalance,ct);
+        }
+        catch (BillingProviderException ex) when (ex.Refused && move.Fresh)
+        {
+            await Refuse(move,ex.Code,ct);
+            return true;
+        }
+        await Complete(move,reference,ct);
+        return true;
+    }
+
+    private async Task Complete(Move m,string reference,CancellationToken ct, string? operatorId = null)
+    {
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await using var payment = Sql(db,"""
+            UPDATE market_payments SET transferred=transferred+$2,retry_at=now()
+            WHERE charge=$1 RETURNING currency
+            """,m.Charge,m.Amount);
+        var currency = (string?)await payment.ExecuteScalarAsync(ct) ?? throw new InvalidDataException();
+        await using var move = Sql(db,"""
+            UPDATE market_moves SET provider_id=$2, review=false WHERE id=$1 AND provider_id IS NULL RETURNING id
+            """,m.Id,reference);
+        if (await move.ExecuteScalarAsync(ct) is null) return; // concurrent duplicate, roll back
+        if (m.Reverse != null)
+        {
+            await using var reversal = Sql(db,"""
+                UPDATE market_moves SET reversed=reversed-$2,settlement_reversed=settlement_reversed-$3
+                WHERE provider_id=$1 AND amount-reversed>=-$2 AND settlement-settlement_reversed>=-$3
+                """,m.Reverse,m.Amount,m.Settlement);
+            if (await reversal.ExecuteNonQueryAsync(ct)!=1) throw new InvalidDataException();
+        }
+        await using var entry = Sql(db,"""
+            INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes)
+            VALUES($1,$2,$3,-$4,$4,0,0)
+            ""","move:"+reference,m.Charge,currency,m.Amount);
+        await entry.ExecuteNonQueryAsync(ct);
+        await using var settled = Sql(db,"""
+            INSERT INTO market_balances(reference,charge,currency,cash,creator,fees,proceeds)
+            VALUES($1,$2,$3,-$4,$4,0,0)
+            ""","move:"+reference,m.Charge,m.Currency,m.Settlement);
+        await settled.ExecuteNonQueryAsync(ct);
+        if (operatorId != null)
+        {
+            await using var audit = Sql(db,"""
+                INSERT INTO market_audit(actor,action,reference) VALUES($1,'confirm-transfer',$2)
+                """,operatorId,m.Id.ToString());
+            await audit.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<int> FlagUncertain(CancellationToken ct) =>
+        Convert.ToInt32(await Query("""
+            WITH flagged AS (UPDATE market_moves SET review=true WHERE provider_id IS NULL
+              AND NOT review AND created_at <= now()-interval '20 hours' RETURNING id)
+            INSERT INTO market_audit(actor,action,reference) SELECT 'system','reconcile-transfer',id::text FROM flagged
+            RETURNING 1
+            """,ct));
+}

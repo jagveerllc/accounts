@@ -1,0 +1,85 @@
+{
+  "Enabled": false,
+  "Live": false,
+  "AcceptOrders": false,
+  "ReleaseTransfers": false,
+  "InstallationId": "studio",
+  "OperatorCountry": "US",
+  "PlatformAccount": "acct_REPLACE",
+  "PublishableKey": "pk_test_REPLACE",
+  "RefundDays": 14,
+  "Routes": [
+    {
+      "OperatorCountry": "US",
+      "CreatorCountry": "US",
+      "BankCountry": "US",
+      "Currency": "usd",
+      "SettlementCurrency": "usd",
+      "Approved": false,
+      "FullAgreement": true,
+      "MaxDelayDays": 14,
+      "Evidence": ""
+    },
+    {
+      "OperatorCountry": "US",
+      "CreatorCountry": "CA",
+      "BankCountry": "CA",
+      "Currency": "usd",
+      "SettlementCurrency": "cad",
+      "Approved": false,
+      "FullAgreement": true,
+      "MaxDelayDays": 14,
+      "Evidence": ""
+    }
+  ],
+  "SaleFees": {
+    "usd": {
+      "BasisPoints": 1000,
+      "Minimum": 50
+    }
+  },
+  "TipFees": {
+    "usd": {
+      "BasisPoints": 0,
+      "Minimum": 0
+    }
+  },
+  "MinimumPurchase": {
+    "usd": 100
+  },
+  "Offers": {
+    "story": {
+      "Product": "ayrport",
+      "Resource": "story_one",
+      "Label": "Story access",
+      "Kind": "sale",
+      "CreatorSub": "replace-with-creator-subject",
+      "Currency": "usd",
+      "Amount": 2000,
+      "Revision": 1,
+      "Enabled": false
+    },
+    "membership": {
+      "Product": "ayrport",
+      "Resource": "story_one",
+      "Label": "Monthly story access",
+      "Kind": "monthly",
+      "CreatorSub": "replace-with-creator-subject",
+      "Currency": "usd",
+      "Amount": 500,
+      "Revision": 1,
+      "Enabled": false
+    },
+    "support": {
+      "Product": "ayrport",
+      "Resource": "story_one",
+      "Label": "Creator tip",
+      "Kind": "tip",
+      "CreatorSub": "replace-with-creator-subject",
+      "Currency": "usd",
+      "Amount": 500,
+      "Revision": 1,
+      "Enabled": false
+    }
+  }
+}

@@ -1,0 +1,188 @@
+# Keycloak with the `jagveer` realm, for development and CI.
+#
+#   docker compose -f compose.identity.yaml up --build
+#
+# - Keycloak:  http://localhost:${KEYCLOAK_PORT:-8280} (admin console: admin / admin)
+# - Mailpit:   http://localhost:${MAILPIT_PORT:-8325} (every email Keycloak sends)
+#
+# Both listen on 127.0.0.1 only. The realm is applied by three one-shot
+# services, in order, which then exit:
+#   identity-config-check        refuses unsafe secrets (realm/scripts/check-secrets.sh)
+#   identity-config-cli          applies identity/realm/jagveer.yaml, then identity/dev/
+#   identity-admin-permissions   lets accounts-admin manage users (realm/scripts/admin-permissions.sh)
+# Dev accounts, client secrets and how to get tokens are in identity/README.md.
+# All values here are development-only.
+#
+# Service names start with identity- so this file can be combined with the
+# control plane's compose.yaml.
+
+x-keycloak-image: &keycloak-image
+  build:
+    context: identity
+    dockerfile: Dockerfile
+  image: accounts-keycloak:local
+
+x-admin-login: &admin-login
+  # Keycloak's bootstrap admin service account in the master realm.
+  KEYCLOAK_URL: http://identity-keycloak:8080
+  KEYCLOAK_CLIENTID: bootstrap-admin
+  KEYCLOAK_CLIENTSECRET: dev-bootstrap-admin-secret
+
+x-realm-secrets: &realm-secrets
+  # Client secrets of the confidential clients (development values; real ones
+  # are letters and digits only).
+  ARXTIC_SERVICE_CLIENT_SECRET: dev-arxtic-service-secret
+  BIOSTOX_SERVICE_CLIENT_SECRET: dev-biostox-service-secret
+  CAXADIA_SERVICE_CLIENT_SECRET: dev-caxadia-service-secret
+  CHAOX_SERVICE_CLIENT_SECRET: dev-chaox-service-secret
+  AYRPORT_SERVICE_CLIENT_SECRET: dev-ayrport-service-secret
+  XYGNAL_SERVICE_CLIENT_SECRET: dev-xygnal-service-secret
+  ACCOUNTS_ADMIN_CLIENT_SECRET: dev-accounts-admin-secret
+
+services:
+  identity-postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - identity-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  identity-keycloak:
+    <<: *keycloak-image
+    depends_on:
+      identity-postgres:
+        condition: service_healthy
+    environment:
+      KC_DB_URL_HOST: identity-postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      # The browser reaches Keycloak on localhost; containers use
+      # http://identity-keycloak:8080, which backchannel-dynamic allows.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8280}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      # Created on the first start only (the database volume keeps them).
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: dev-bootstrap-admin-secret
+      KC_LOG_LEVEL: ${KC_LOG_LEVEL:-info}
+    volumes:
+      # The vault: the Google and SMTP secrets, one file per key.
+      - ${IDENTITY_VAULT_DIR:-./identity/dev/vault}:/opt/keycloak/vault:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8280}:8080"
+    healthcheck:
+      # The image has no curl; bash's /dev/tcp reaches the management port.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '^HTTP/1[.]1 200 ' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  identity-config-check:
+    <<: *keycloak-image
+    entrypoint: ["/opt/keycloak/realm-config/scripts/check-secrets.sh"]
+    restart: "no"
+    environment:
+      <<: *realm-secrets
+
+  identity-config-cli:
+    # 6.5.1, not 6.6.0: 6.6.0 substitutes after parsing YAML and fails on a variable that holds a list
+    # (adorsys/keycloak-config-cli#1796), which the realm's redirect URIs are. identity/README.md has the pins.
+    image: docker.io/adorsys/keycloak-config-cli:6.5.1-26.5.5@sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274
+    depends_on:
+      identity-keycloak:
+        condition: service_healthy
+      identity-config-check:
+        condition: service_completed_successfully
+    restart: "no"
+    volumes:
+      - ./identity/realm:/config/realm:ro
+      - ./identity/dev:/config/dev:ro
+    environment:
+      <<: [*admin-login, *realm-secrets]
+      KEYCLOAK_GRANTTYPE: client_credentials
+      KEYCLOAK_AVAILABILITYCHECK_ENABLED: "true"
+      KEYCLOAK_AVAILABILITYCHECK_TIMEOUT: 120s
+      # The realm first, then the development accounts.
+      IMPORT_FILES_LOCATIONS: /config/realm/*.yaml,/config/dev/*.yaml
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"
+      IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY: "false"
+      # Never delete client scopes that aren't in the file (Keycloak's
+      # built-in service_account scope among them).
+      IMPORT_MANAGED_CLIENTSCOPE: no-delete
+      # Never delete client scope mappings that aren't in the file (Keycloak's
+      # own, such as the account console's).
+      IMPORT_MANAGED_CLIENTSCOPEMAPPING: no-delete
+      # Set to "false" to re-apply files that haven't changed.
+      IMPORT_CACHE_ENABLED: ${IMPORT_CACHE_ENABLED:-true}
+      # --- Realm values (identity/README.md lists them all) ---
+      ARXTIC_ROOT_URL: http://localhost:8080
+      ARXTIC_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      ARXTIC_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      BIOSTOX_ROOT_URL: http://localhost:8080
+      BIOSTOX_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      BIOSTOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      CAXADIA_ROOT_URL: http://localhost:8080
+      CAXADIA_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      CAXADIA_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      CHAOX_ROOT_URL: http://localhost:8080
+      CHAOX_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      CHAOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      AYRPORT_ROOT_URL: http://localhost:8080
+      AYRPORT_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      AYRPORT_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      XYGNAL_ROOT_URL: http://localhost:8080
+      XYGNAL_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      XYGNAL_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      ACCOUNT_CENTER_ROOT_URL: http://localhost:8080
+      ACCOUNT_CENTER_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
+      ACCOUNT_CENTER_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      # Google sign-in needs a real OAuth client; it stays off in development
+      # unless you set both, and put the client secret in the vault file
+      # jagveer_google-client-secret.
+      GOOGLE_ENABLED: ${GOOGLE_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client-id}
+      # Mailpit with SMTP auth; the password is the vault file
+      # jagveer_smtp-password.
+      SMTP_HOST: identity-mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@localhost
+      SMTP_AUTH: "true"
+      SMTP_USER: keycloak
+      SMTP_STARTTLS: "false"
+
+  identity-admin-permissions:
+    <<: *keycloak-image
+    entrypoint: ["/opt/keycloak/realm-config/scripts/admin-permissions.sh"]
+    depends_on:
+      identity-config-cli:
+        condition: service_completed_successfully
+    restart: "no"
+    environment:
+      <<: *admin-login
+
+  identity-mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      MP_SMTP_AUTH: keycloak:dev-smtp-password
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8325}:8025"
+
+volumes:
+  identity-postgres:

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- scripts/stripe-bootstrap: creates the catalog's products, prices, meter, portal configuration and
+       (optionally) webhook endpoint in a Stripe account. Run by the owner, never by CI against Stripe. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Accounts.Application\Accounts.Application.csproj" />
+    <ProjectReference Include="..\Accounts.Infrastructure\Accounts.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageReference Include="Stripe.net" Version="53.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Accounts.Tests" />
+  </ItemGroup>
+</Project>

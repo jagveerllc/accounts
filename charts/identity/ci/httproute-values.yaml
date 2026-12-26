@@ -1,0 +1,94 @@
+# Production shape: Gateway API, two replicas with a disruption budget,
+# network policies, a database proxy sidecar and workload identity.
+global:
+  imageRegistry: registry.example.com
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - login.example.com
+serviceAccount:
+  name: keycloak-staging
+  annotations:
+    iam.gke.io/gcp-service-account: keycloak@example-project.iam.gserviceaccount.com
+keycloak:
+  replicaCount: 2
+  bootstrapAdmin:
+    existingSecret: keycloak-bootstrap-admin
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: identity
+          app.kubernetes.io/component: keycloak
+  initContainers:
+    - name: cloud-sql-proxy
+      image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.18.0
+      restartPolicy: Always
+      args: ["--private-ip", "--port=5432", "example-project:us-central1:main"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  extraEnv:
+    - name: KC_DB_POOL_MAX_SIZE
+      value: "20"
+database:
+  host: 127.0.0.1
+  name: keycloak
+  existingSecret: keycloak-database
+  passwordKey: password
+realm:
+  existingSecret: keycloak-realm
+  clients:
+    arxtic:
+      appUrls: [https://app.arxtic.example.com, https://app.staging.arxtic.example.com/]
+    biostox:
+      appUrls: [https://app.biostox.example.com]
+    caxadia:
+      appUrls: [https://app.caxadia.example.com]
+    chaox:
+      appUrls: [https://app.chaox.example.com]
+    ayrport:
+      appUrls: [https://app.ayrport.example.com]
+    xygnal:
+      appUrls: [https://app.xygnal.example.com]
+    accountCenter:
+      appUrls: [https://account.example.com]
+      callbackPath: /callback
+  google:
+    enabled: false
+  smtp:
+    host: smtp.example.com
+    port: 465
+    from: no-reply@example.com
+    auth: false
+    starttls: false
+    ssl: true
+configCli:
+  extraFiles:
+    staging-users.yaml: |
+      realm: jagveer
+      users:
+        - username: qa@example.com
+          email: qa@example.com
+          emailVerified: true
+          enabled: true
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gateway-system
+  metricsFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+podDisruptionBudget:
+  enabled: true

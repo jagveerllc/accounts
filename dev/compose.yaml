@@ -1,0 +1,14 @@
+# The hosted stack for local development (dev/README.md): stack/compose.saas.yaml with dev/overlay.yaml merged
+# over it, in the project saas-dev, on the ports in dev/dev.env. Use it through the Makefile (cd dev && make up).
+# Development values only; never deploy this.
+#
+# Without the Makefile, everything in containers:
+#   COMPOSE_PROFILES='*' docker compose -f dev/compose.yaml up -d --build --wait
+
+name: saas-dev
+
+include:
+  - path:
+      - ../stack/compose.saas.yaml
+      - overlay.yaml
+    env_file: dev.env

@@ -1,0 +1,139 @@
+# Account center frontend server.
+#
+# The nginx image entrypoint renders this template into /etc/nginx/conf.d/ at
+# startup. Only API_UPSTREAM, CSP_* and NGINX_LOCAL_RESOLVERS are substituted
+# (see NGINX_ENVSUBST_FILTER in the Dockerfile); every other $name below is an
+# nginx variable.
+
+# API_UPSTREAM reduced to scheme://host[:port]. Empty disables the proxy.
+map "${API_UPSTREAM}" $accounts_api_upstream {
+    "~^(?<api_base>https?://[^/]+)" $api_base;
+    default                      "";
+}
+
+# The edge preserves Host (including its port) and overwrites X-Forwarded-Proto.
+# Ignore forwarded host headers and reject ambiguous scheme lists.
+map $http_x_forwarded_proto $accounts_forwarded_proto {
+    https   https;
+    http    http;
+    default $scheme;
+}
+map $accounts_forwarded_proto $accounts_hsts {
+    https   "max-age=31536000; includeSubDomains";
+    default "";
+}
+
+# Pages whose URL carries a secret (consent tickets, the tokens of invitations and unsubscribe links) send no Referer.
+map $request_uri $accounts_referrer {
+    ~^/connect/consent no-referrer;
+    ~^/join/ no-referrer;
+    ~^/invitations/accept no-referrer;
+    ~^/unsubscribe no-referrer;
+    default strict-origin-when-cross-origin;
+}
+
+# Strict policy plus the extra sources from CSP_*_SRC (the Keycloak origin in
+# connect-src). The SPA has no inline scripts; style-src needs 'unsafe-inline'
+# for Angular's component styles. Fonts are bundled with the app.
+map "${CSP_MARKETPLACE}" $accounts_csp {
+    "on" "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://connect-js.stripe.com https://js.stripe.com ${CSP_SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.stripe.com; connect-src 'self' ${CSP_CONNECT_SRC}; frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${CSP_FRAME_SRC}; worker-src 'self'; manifest-src 'self'";
+    default "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' ${CSP_SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ${CSP_CONNECT_SRC}; frame-src 'self' ${CSP_FRAME_SRC}; worker-src 'self'; manifest-src 'self'";
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    server_tokens off;
+    absolute_redirect off;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    resolver_timeout 5s;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml;
+
+    # Probe endpoint for this container.
+    location = /health {
+        include /etc/nginx/snippets/security-headers.conf;
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Room for large bearer tokens (saas-design.md 12.15).
+    large_client_header_buffers 4 32k;
+
+    # Backend routes when API_UPSTREAM is set (compose). The chart's Ingress
+    # and HTTPRoute route /api straight to the backend instead. The usage API
+    # (/v1) is cluster-internal and never served here.
+    location = /.well-known/oauth-authorization-server {
+        include /etc/nginx/snippets/api-proxy.conf;
+    }
+    location ^~ /api/oauth/ {
+        access_log off;
+        include /etc/nginx/snippets/api-proxy.conf;
+    }
+    location = /connect/consent {
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/security-headers.conf;
+        root /tmp/instance-shell;
+        try_files /index.html =404;
+    }
+    # These URLs hold a token (/join/<token>, /invitations/accept?token=, /unsubscribe?token=): kept out of the access log.
+    location ^~ /join/ {
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/security-headers.conf;
+        root /tmp/instance-shell;
+        try_files /index.html =404;
+    }
+    location ~ ^/(invitations/accept|unsubscribe)$ {
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/security-headers.conf;
+        root /tmp/instance-shell;
+        try_files /index.html =404;
+    }
+    location ^~ /api/ {
+        include /etc/nginx/snippets/api-proxy.conf;
+    }
+    location ^~ /v1/ {
+        return 404;
+    }
+    # The API's Prometheus metrics are cluster-internal too: scrape the API pods.
+    location = /metrics {
+        return 404;
+    }
+    location ^~ /metrics/ {
+        return 404;
+    }
+    location ^~ /health/ {
+        access_log off;
+        include /etc/nginx/snippets/api-proxy.conf;
+    }
+
+    include /etc/nginx/snippets/app-files.conf;
+
+    # The app shell is never cached, so a new release is picked up at once.
+    location = /index.html {
+        root /tmp/instance-shell;
+        add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+
+    # Other files are revalidated; unknown paths are client-side routes
+    # (/w/..., /auth/callback) and get the app shell.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+}

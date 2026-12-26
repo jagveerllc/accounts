@@ -1,0 +1,158 @@
+# Self-hosting
+
+An installation is Accounts, its Keycloak and one or more apps. One JSON file describes all of it. A script checks that
+file and renders everything a deployment needs: Helm values for Kubernetes, a Compose file for a single server, the
+Keycloak realm, the catalog and a list of the secrets to supply. Every app runs with Accounts. There is no mode without
+it. To try the code on your own machine, use the development stack in the [README](../README.md) instead.
+
+## Before you start
+
+- Node.js 22.22.3+ (22.x) or 24.15+ (24.x), and Helm for Kubernetes or Docker Compose 2.30 for a single server.
+- Your own build of the images, in a registry you control: `images/accounts-backend`, `images/accounts-frontend` and
+  `images/accounts-keycloak` from this repository, and each app's images from its own.
+- A PostgreSQL server with a database and a user of its own for Accounts (`accounts`), for Keycloak (`keycloak`) and for
+  each app. `deployment.json` names the apps' databases. Turn on TLS.
+- An HTTPS address for Accounts, one for sign-in and one for each app, a proxy that ends TLS, and an SMTP server.
+
+## Describe the installation
+
+Copy [installation.example.json](../deploy/installation.example.json) to a private directory outside the checkout. The
+[schema](../deploy/installation.schema.json) lists every field.
+[installation.ayrport.example.json](../deploy/installation.ayrport.example.json) shows one release of Ayrport running
+as seven different catalogs.
+
+| Field | What it is |
+|---|---|
+| `installationId` | Names this installation in Stripe. Never change it. |
+| `accountOrigin`, `identityOrigin` | The HTTPS addresses of Accounts and of sign-in. |
+| `links` | Your home, support, privacy, terms and source code pages. The licence asks for the source of what you run. |
+| `images`, `releases` | The registry, and the digest of every image. Tags aren't enough. |
+| `smtp`, `mail` | How Accounts and Keycloak send email. The apps send theirs through Accounts. |
+<<<<<<< HEAD
+| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
+=======
+| `bugReports` | The address that gets what people write in "Report a bug", from every app. Without it nobody sees that. |
+| `billing` | `none` puts every workspace on Free. `stripe` sells plans ([billing.md](billing.md)). |
+>>>>>>> e4e5b1c (feat: bug reports of every app and of the account center go to one address)
+| `connectors` | Lets people connect assistants ([connectors.md](connectors.md)). |
+| `admission`, `invited`, `approved` | Who gets an account: `open`, `invite`, `approval` or `closed`. |
+| `operators` | The people who run the installation, by their Keycloak user ID. Everything but `open` needs one. |
+| `instances` | The apps, by instance ID: `productId`, `origin`, a loopback `port` for Compose, `config`. |
+| `bundles` | Prices that cover several instances. A bundle names what it covers and never grows. |
+| `config` | Settings for every app. An instance's own `config` replaces single fields. |
+
+An instance ID is permanent. It names the app's sign-in client, its data and its prices, so never give it to something
+else, even after the app moved or was renamed. Running a product once? Use the product's name.
+
+`config` holds the name, languages, admission and time zone (`instance`), logo, colours and theme (`branding`), menus
+(`navigation`, where a page is the last part of its address), switches (`features`, from
+[capabilities.json](../deploy/capabilities.json)), storage and what is specific to a product. An app that isn't `open`
+isn't listed and shows nothing to people who aren't signed in.
+
+## Check and render
+
+```sh
+node scripts/installation.mjs check ../operator/installation.json
+node scripts/installation.mjs render ../operator/installation.json ../operator/release-1
+```
+
+`render` needs a directory that doesn't exist yet. It contacts nothing and writes no secrets.
+
+| File | Use |
+|---|---|
+| `identity.values.json`, `accounts.values.json`, `<instance>.values.json` | Helm values |
+| `compose.json` | Everything on one server |
+| `jagveer.yaml` | The Keycloak realm |
+| `catalog.json`, `appsettings.extra.json` | Plans and prices, and the marketplace's settings |
+| `deployment.json` | Each app's release, namespace, database, secret and images |
+| `operations.json` | Secret files, files to publish, backup locations, and work that needs Kubernetes |
+| `services.json` | Each app's addresses and sign-in clients |
+
+Read the plans, limits and prices in `catalog.json` before you sell anything. Changes to it belong in
+`accounts.values.json` too (`catalog.json`), and have to be made again after the next render.
+
+## Secrets
+
+Use random letters, digits, `-` and `_`, and a different value for each.
+
+On Kubernetes, create these Secrets:
+
+| Secret | Keys |
+|---|---|
+| `identity-postgres` | `database-password` |
+| `identity-bootstrap` | `client-id`, `client-secret` of the client that sets up the realm |
+| `identity-realm` | `accounts-admin-client-secret`, `smtp-password`, and `<instance>-service-client-secret` for each app |
+| `accounts-runtime` | `database-password`, `keycloak-client-secret` (the same as `accounts-admin-client-secret`), `smtp-password`, and with Stripe `stripe-api-key` and `stripe-webhook-secret` |
+| the `secret` in `deployment.json` | What the app's own guide lists: at least its database password and its service client's secret |
+
+On a single server, put them in `secrets/` next to `compose.json`, one `NAME=value` per line without quotes:
+
+| File | Entries |
+|---|---|
+| `identity.env` | `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` |
+| `bootstrap.env` | `KEYCLOAK_CLIENTSECRET` (the bootstrap client's secret) |
+| `clients.env` | `ACCOUNTS_ADMIN_CLIENT_SECRET`, and `<INSTANCE>_SERVICE_CLIENT_SECRET` for each app (`-` becomes `_`) |
+| `accounts.env` | `Database__Password`, `Keycloak__ClientSecret`, `Email__Smtp__Password`, and with Stripe `Stripe__ApiKey` and `Stripe__WebhookSecret` |
+| `jagveer_smtp-password` | The SMTP password alone, readable by user 1000 |
+| `<release>-runtime.env` | `Database__Password`, `Accounts__ClientSecret` (the app's `<INSTANCE>_SERVICE_CLIENT_SECRET`), and for every app but Ayrport `App__SigningSecret`: 32 characters or more, and the same after every update, because it signs links and encrypts connected accounts |
+| `<release>-collab.env` | Arxtic: the collab service's database password and secrets |
+| `<release>-store.env`, `<release>-bucket.env` | Chaox with its own storage: MinIO's and the bucket's credentials |
+
+`operations.json` lists the files your installation needs.
+
+## Kubernetes
+
+```sh
+helm upgrade --install identity charts/identity -n accounts -f ../operator/release-1/identity.values.json
+helm upgrade --install accounts charts/accounts -n accounts -f ../operator/release-1/accounts.values.json
+```
+
+Install identity first and wait for its realm job. Then install Accounts, and then each app's chart with its values, using
+the release name and namespace in `deployment.json`. Add your own values for the gateway and TLS. Route only the sign-in
+pages (see the identity chart) and Accounts' `frontend` and `/api`. Never route `/v1`, Keycloak's admin pages or a database.
+
+By default every pod in the cluster can reach Accounts' internal API, where only the service clients' tokens protect it. To
+let in just your gateway and your apps, set `networkPolicy.enabled: true` and `networkPolicy.ingressFrom` (your gateway's
+namespace) for Accounts. The rendered values already name the apps' namespaces.
+
+A pod that is told to stop goes on answering for 60 seconds (`shutdownDelaySeconds`), because a cloud load balancer can take
+that long to notice. Behind an ingress controller in the cluster 20 seconds are enough.
+
+Chaox's server runs and Ayrport's processing of uploads run other people's code, so they need Kubernetes: a namespace of
+their own, a sandboxed runtime and strict network policies. Give uploaded games a separate domain.
+
+## Single server
+
+```sh
+docker compose -f ../operator/release-1/compose.json config --quiet
+docker compose -f ../operator/release-1/compose.json up -d
+```
+
+Sign-in listens on 127.0.0.1:8380, Accounts on 127.0.0.1:8300 and each app on its own port. Point your proxy at them and
+let it replace the forwarded headers. The API has no port: each app reaches it on a network of its own. Compose leaves
+out the workloads that need Kubernetes. `config` without `--quiet` prints the secrets.
+
+## Limit sign-ups
+
+Creating an account and "Forgot password" send an email to whatever address someone types, and Keycloak doesn't count them.
+Let your proxy or load balancer refuse one internet address that sends more than about 30 `POST` requests an hour to
+`/realms/jagveer/login-actions/registration` and `/realms/jagveer/login-actions/reset-credentials`. Whoever guesses
+passwords is locked out by Keycloak already, and Accounts limits the requests to its own API.
+
+## Upgrade
+
+1. Back up both control databases, every app's database and files, and the secrets. Try restoring them somewhere else.
+2. Change the digests in `installation.json` and render into a new directory.
+3. Compare the two directories, then deploy the same way. The databases migrate themselves.
+
+- Keep `installationId` and every instance ID.
+- To change what a bundle covers or costs, add a new one and take the old one off sale. People who bought it keep it.
+- Before you turn off Chaox's server runs or Ayrport's processing, stop new work and let the running work finish.
+- Taking an app out of the file doesn't remove its sign-in clients, data or subscriptions. Close its sales first
+  ([instances.md](instances.md#prices-and-paid-access)).
+- To go back, deploy the previous directory. If the new version changed a database, restore the backup too.
+
+## See also
+
+[configuration.md](configuration.md) has every setting of Accounts, [instances.md](instances.md) who gets into which app,
+and [marketplace.md](marketplace.md) the sale of single works, which is off by default.

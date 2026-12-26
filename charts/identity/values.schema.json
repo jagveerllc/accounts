@@ -1,0 +1,909 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "keycloak",
+    "database"
+  ],
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imageRegistry": {
+          "type": "string",
+          "pattern": "^( *[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?(/[a-z0-9][a-z0-9._-]*)*/? *)?$"
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "clusterDomain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "commonLabels": {
+      "type": "object"
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "automountServiceAccountToken": {
+          "type": "boolean"
+        }
+      }
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "containerSecurityContext": {
+      "type": "object"
+    },
+    "keycloak": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "pattern": "^(https?://[^/\\s]+/?)?$",
+          "description": "Public URL (KC_HOSTNAME)."
+        },
+        "hostnameAdmin": {
+          "type": "string",
+          "pattern": "^(https?://[^/\\s]+/?)?$"
+        },
+        "proxyHeaders": {
+          "type": "string",
+          "enum": [
+            "xforwarded",
+            "forwarded"
+          ]
+        },
+        "logLevel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "logFormat": {
+          "type": "string",
+          "enum": [
+            "default",
+            "json"
+          ]
+        },
+        "cacheStack": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bootstrapAdmin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "minLength": 1
+            },
+            "usernameKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "passwordKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clientIdKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clientSecretKey": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "existingSecret"
+          ]
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resources": {
+          "type": "object"
+        },
+        "shutdownDelaySeconds": {
+          "description": "Seconds a stopping pod keeps serving (a preStop sleep) before SIGTERM, while the load balancer stops sending it requests; 0 turns it off.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "minReadySeconds": {
+          "description": "Seconds a new pod must be ready before it counts as available and an old pod stops.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "terminationGracePeriodSeconds": {
+          "description": "Covers shutdownDelaySeconds and the shutdown after it.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "podLabels": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "topologySpreadConstraints": {
+          "type": "array"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "extraEnvFrom": {
+          "type": "array"
+        },
+        "extraVolumes": {
+          "type": "array"
+        },
+        "extraVolumeMounts": {
+          "type": "array"
+        },
+        "extraContainers": {
+          "type": "array"
+        },
+        "initContainers": {
+          "type": "array"
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "managementPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "annotations": {
+              "type": "object"
+            }
+          }
+        },
+        "startupProbe": {
+          "type": "object"
+        },
+        "livenessProbe": {
+          "type": "object"
+        },
+        "readinessProbe": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "bootstrapAdmin"
+      ]
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "passwordKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "urlProperties": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "existingSecret"
+      ]
+    },
+    "realm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9 ._-]*$"
+        },
+        "clients": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "arxtic": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "xygnal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "biostox": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "caxadia": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "chaox": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "ayrport": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the Ayrport web app."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            },
+            "accountCenter": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "appUrls": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^https?://[^/\\s]+(/.*)?$"
+                  },
+                  "description": "Origins of the web app; the first is the client's home URL."
+                },
+                "callbackPath": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            }
+          }
+        },
+        "google": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "clientId": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9._-]*)?$"
+            }
+          }
+        },
+        "smtp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9.-]*)?$"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9_.+@-]*)?$"
+            },
+            "fromDisplayName": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9 ._-]*)?$"
+            },
+            "replyTo": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9_.+@-]*)?$"
+            },
+            "auth": {
+              "type": "boolean"
+            },
+            "user": {
+              "type": "string",
+              "pattern": "^([a-zA-Z0-9][a-zA-Z0-9_.+@-]*)?$"
+            },
+            "starttls": {
+              "type": "boolean"
+            },
+            "ssl": {
+              "type": "boolean"
+            }
+          }
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "instances": {
+          "type": "object",
+          "description": "Complete connected installation. Keys are immutable instance IDs.",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "productId",
+              "origin"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "productId": {
+                "type": "string",
+                "enum": [
+                  "arxtic",
+                  "biostox",
+                  "caxadia",
+                  "chaox",
+                  "ayrport",
+                  "xygnal"
+                ]
+              },
+              "origin": {
+                "type": "string",
+                "pattern": "^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[1-9][0-9]{0,4})?$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._&'()-]{0,63}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "configCli": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "extraFiles": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9._-]+\\.(ya?ml|json)$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "object"
+            ]
+          }
+        },
+        "forceImport": {
+          "type": "boolean"
+        },
+        "availabilityTimeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m|h)$"
+        },
+        "backoffLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "extraEnvFrom": {
+          "type": "array"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        "exposeAdminConsole": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tls": {
+          "type": "array"
+        }
+      }
+    },
+    "httpRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "parentRefs": {
+          "type": "array"
+        },
+        "hostnames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ingressFrom": {
+          "type": "array"
+        },
+        "metricsFrom": {
+          "type": "array"
+        },
+        "allowExternalEgress": {
+          "type": "boolean"
+        },
+        "extraEgress": {
+          "type": "array"
+        }
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxUnavailable": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "minAvailable": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "extraObjects": {
+      "type": "array",
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "configCli": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "realm": {
+            "required": [
+              "existingSecret"
+            ],
+            "properties": {
+              "existingSecret": {
+                "minLength": 1
+              },
+              "clients": {
+                "properties": {
+                  "accountCenter": {
+                    "properties": {
+                      "appUrls": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "smtp": {
+                "properties": {
+                  "host": {
+                    "minLength": 1
+                  },
+                  "from": {
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "not": {
+                    "required": [
+                      "instances"
+                    ]
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "clients": {
+                      "properties": {
+                        "arxtic": {
+                          "properties": {
+                            "appUrls": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "biostox": {
+                          "properties": {
+                            "appUrls": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "caxadia": {
+                          "properties": {
+                            "appUrls": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "chaox": {
+                          "properties": {
+                            "appUrls": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "ayrport": {
+                          "properties": {
+                            "appUrls": {
+                              "minItems": 1
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "realm": {
+            "properties": {
+              "google": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "realm": {
+            "properties": {
+              "google": {
+                "properties": {
+                  "clientId": {
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "httpRoute": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "httpRoute": {
+            "properties": {
+              "parentRefs": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

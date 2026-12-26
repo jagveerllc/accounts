@@ -1,0 +1,24 @@
+# What every install says: where the images are, who signs people in, Keycloak with the secret of its client, and a catalog.
+# Each *-values.yaml adds to it.
+global:
+  imageRegistry: registry.example.org
+config:
+  accounts:
+    issuer: https://login.example.org/realms/example
+  keycloak:
+    baseUrl: http://identity.identity.svc.cluster.local:8080
+secrets:
+  keycloakClientSecret: placeholder-keycloak-client-secret
+catalog:
+  json:
+    Tiers:
+      free: { IncludedUsagePersonalUsd: 1 }
+      pro: { IncludedUsagePerSeatUsd: 10 }
+      team: { IncludedUsagePerSeatUsd: 10 }
+      enterprise: { IncludedUsagePerSeatUsd: 20 }
+    Products:
+      chaox:
+        Tiers:
+          free: { Features: [], Limits: { simulations: 5, members: 3 } }
+        Meters:
+          chaox.ai_tokens: { Unit: token, UnitPriceUsd: 0.000002 }

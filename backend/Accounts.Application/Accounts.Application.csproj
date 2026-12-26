@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Accounts.Domain\Accounts.Domain.csproj" />
+    <EmbeddedResource Include="Catalog/ProductLimits.json" LogicalName="Accounts.ProductLimits.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MediatR" Version="12.5.0" />
+    <PackageReference Include="FluentValidation" Version="11.12.0" />
+    <!-- Handlers query through IAccountsDbContext (EF Core abstractions only; the provider lives in Infrastructure). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Accounts.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Jagveer.Platform.Contracts" Version="[0.1.0-rc.37]" />
+    <PackageReference Include="Jagveer.Platform.Runtime" Version="[0.1.0-rc.37]" />
+  </ItemGroup>
+</Project>

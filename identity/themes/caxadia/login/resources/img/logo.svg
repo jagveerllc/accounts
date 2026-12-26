@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1a2a"/>
+      <stop offset="100%" stop-color="#081218"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="6" fill="url(#bg)"/>
+  <!-- Caxadia's mark (the app's favicon), scaled into the tile -->
+  <g transform="translate(4 4) scale(0.5)">
+    <path d="M37 12a17 17 0 1 0 0 24" stroke="#6eb8ff" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <path d="M32 18a9 9 0 1 0 0 12" stroke="#64dfad" stroke-width="4" stroke-linecap="round" fill="none"/>
+    <circle cx="38" cy="24" r="3" fill="#64dfad"/>
+  </g>
+</svg>

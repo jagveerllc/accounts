@@ -1,0 +1,264 @@
+using AccessRequest = Jagveer.Platform.Contracts.Accounts.CommerceAccessRequest;
+using CommerceOffer = Jagveer.Platform.Contracts.Accounts.CommerceOffer;
+using Accounts.Api.Auth;
+using Accounts.Application.Abstractions;
+using Accounts.Application.Accounts;
+using Accounts.Application.Billing;
+using Accounts.Application.Catalog;
+using Accounts.Application.ClaimSync;
+using Accounts.Application.Commerce;
+using Accounts.Application.Common;
+using Accounts.Application.Entitlements;
+using Accounts.Application.Usage;
+using Accounts.Application.WorkspaceService;
+using Accounts.Domain.Common;
+using Accounts.Infrastructure.Commerce;
+using Accounts.Infrastructure.Stripe;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
+
+namespace Accounts.Api.Endpoints;
+
+public sealed record CreatorEnrollment(string Country);
+public sealed record Purchase(string Offer, int Revision, Guid Attempt);
+public sealed record ResolveRefundRequest(string? Reason);
+public sealed record ConfirmMovement(string? ProviderId);
+/// <param name="Revision">The payment's revision the operator saw; a newer one is refused.</param>
+public sealed record DecidePayment(int Revision, string? Reason);
+
+public static class MarketplaceEndpoints
+{
+    public static void MapMarketplace(this WebApplication app)
+    {
+        if (!app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.Enabled)
+        {
+            app.MapGet("/v1/commerce/offers", (string? product, HttpContext http, AppClients clients) =>
+            {
+                clients.Product(http.User, product);
+                return Results.Ok(new { offers = Array.Empty<CommerceOffer>() });
+            }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
+            return;
+        }
+        var signed = app.MapGroup("/api/marketplace")
+            .RequireAuthorization(AuthenticationSetup.AccountUserPolicy)
+            .RequireRateLimiting(RateLimits.Writes)
+            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .AddEndpointFilter<ProvisionAccountFilter>().AddEndpointFilter(ProviderAnswers).WithTags("Marketplace");
+        signed.MapGet("", async (HttpContext http, MarketStore store, IOptions<MarketplaceOptions> settings,
+            IOptions<AdmissionOptions> operators, ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct) =>
+        {
+            var o = settings.Value;
+            var sub = http.User.Sub()!;
+            var admin = operators.Value.IsOperator(sub);
+            var enrolled = await store.SellerAsync(sub,ct);
+            var allowed = catalog.HasInstanceBindings
+                ? await InstanceMembership.AdmittedAsync(db, catalog, http.AccountId(), ct)
+                : null;
+            return Results.Ok(new
+            {
+                admin, o.PublishableKey, o.AcceptOrders, o.RefundDays,
+                creator = enrolled?.StripeId != null && !enrolled.Suspended,
+                countries = o.Routes.Where(r => enrolled?.Suspended != true && o.CanEnroll(sub,r.CreatorCountry))
+                    .Select(r => r.CreatorCountry).Distinct().Order(),
+                offers = o.Offers.Where(kv => store.CanSell(kv.Value) && kv.Value.CreatorSub!=sub &&
+                    (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new
+                {
+                    id = kv.Key, kv.Value.Label, kv.Value.Product, kv.Value.Resource, kv.Value.Kind,
+                    kv.Value.Amount, kv.Value.Currency, kv.Value.Revision,
+                    fee = o.Fee(kv.Value).Fee(kv.Value.Amount)
+                }),
+                orders = await store.History(http.AccountId(),false,ct)
+            });
+        });
+
+        signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
+            Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
+
+        signed.MapPost("/enroll", async (CreatorEnrollment request,HttpContext http, MarketStore store,
+            MarketplaceStripe stripe, IOptions<MarketplaceOptions> settings, CancellationToken ct) =>
+        {
+            http.RequireRecent();
+            if (!settings.Value.CanEnroll(http.User.Sub()!, request.Country))
+                throw DomainException.Forbidden("creator-approval-required","Contact the operator about creator eligibility.");
+            await store.EnrollAsync(http.AccountId(),request.Country,stripe,ct);
+            return Results.Ok(new { enrolled = true });
+        });
+        signed.MapPost("/session", async (HttpContext http, MarketStore store,MarketplaceStripe stripe,CancellationToken ct) =>
+        {
+            var seller = await VerifiedSeller(http,store,ct);
+            return Results.Ok(new { clientSecret = await stripe.EmbeddedSession(seller,ct) });
+        });
+        signed.MapPost("/dashboard", async (HttpContext http,MarketStore store,MarketplaceStripe stripe,CancellationToken ct) =>
+            Results.Ok(new { url = await stripe.Dashboard(await VerifiedSeller(http,store,ct),ct) }));
+        signed.MapGet("/payouts", async (HttpContext http, MarketStore store,MarketplaceStripe stripe,CancellationToken ct) =>
+        {
+            var seller = await VerifiedSeller(http,store,ct);
+            var response = await stripe.Payouts(seller,ct);
+            await store.SavePayouts(seller,response,ct);
+            return Results.Ok(response.GetProperty("data").EnumerateArray().Select(p => new
+            {
+                status = MarketplaceStripe.Text(p,"status"), currency = MarketplaceStripe.Text(p,"currency"),
+                amount = p.GetProperty("amount").GetInt64(), arrival = p.GetProperty("arrival_date").GetInt64()
+            }).ToArray());
+        });
+        signed.MapPost("/checkout", Checkout);
+        signed.MapPost("/orders/{id:guid}/refund-request", async (Guid id,string? receipt,HttpContext http,MarketStore store,CancellationToken ct) =>
+            await store.RefundRequest(http.AccountId(),id,receipt,ct) ? Results.Accepted() : Results.NotFound());
+        signed.MapPost("/orders/{id:guid}/cancel", async (Guid id,HttpContext http,MarketStore store,
+            MarketplaceStripe stripe,CancellationToken ct) =>
+        {
+            var order = await store.OrderAsync(id,ct);
+            if (order?.Subscription == null || order.Closed || order.Buyer != http.AccountId()) return Results.NotFound();
+            await stripe.VerifyPlatform(ct);
+            await stripe.Cancel(order.Subscription,ct);
+            return Results.Ok(new { cancelAtPeriodEnd = true });
+        });
+        MapOperator(signed.MapGroup("/operator").AddEndpointFilter(OperatorOnly));
+        app.MapPost("/v1/commerce/access", async (AccessRequest body,HttpContext http,MarketStore store,
+            AppClients clients, IAccountsDbContext db, ProductCatalog catalog, CancellationToken ct) =>
+        {
+            var product = clients.Product(http.User, body.Product);
+            if (string.IsNullOrWhiteSpace(body.AccountSub) || body.AccountSub.Length>255 ||
+                string.IsNullOrWhiteSpace(body.Resource) || body.Resource.Length>63)
+                throw DomainException.Invalid("validation","Account and resource required.");
+            if (catalog.HasInstanceBindings)
+            {
+                var account = await db.Accounts.AsNoTracking().Where(a => a.Sub == body.AccountSub && a.DeletedAt == null)
+                    .Select(a => a.Id).SingleOrDefaultAsync(ct);
+                if (account == null || !(await InstanceMembership.AdmittedAsync(db, catalog, account, ct)).Contains(product))
+                    return Results.Ok(new { granted = false });
+            }
+            return Results.Ok(new { granted = await store.AccessAsync(product,body.Resource,body.AccountSub,ct) });
+        }).RequireAuthorization(AuthenticationSetup.AppServicePolicy)
+            .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
+        // What a product shows next to something for sale. It is the same for everyone, so no person is named.
+        app.MapGet("/v1/commerce/offers", (string? product, HttpContext http, AppClients clients, MarketStore store,
+            IOptions<MarketplaceOptions> settings) =>
+        {
+            var asked = clients.Product(http.User, product);
+            return Results.Ok(new
+            {
+                offers = settings.Value.Offers.Values
+                    .Where(o => o.Product == asked && o.Kind != "tip" && store.CanSell(o))
+                    .OrderBy(o => o.Resource, StringComparer.Ordinal).ThenBy(o => Array.IndexOf(Kinds, o.Kind)).ThenBy(o => o.Amount)
+                    .Select(o => new CommerceOffer(o.Resource, o.Label, o.Kind, o.Amount, o.Currency)).ToArray()
+            });
+        }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
+    }
+
+    /// <summary>The order in which a product lists what it sells: once, then by the month and the year.</summary>
+    private static readonly string[] Kinds = ["sale", "monthly", "yearly"];
+
+    /// <summary>What an operator decides or repairs by hand (docs/marketplace.md). Every change is in the marketplace's audit log.</summary>
+    private static void MapOperator(RouteGroupBuilder admin)
+    {
+        admin.MapGet("", async (HttpContext http, MarketStore store, CancellationToken ct) => Results.Ok(new
+        {
+            orders = await store.History(http.AccountId(), true, ct),
+            requests = await store.Audit(ct),
+            queue = await store.Queue(ct)
+        }));
+        admin.MapPost("/payments/{charge}/release", async (string charge, DecidePayment body, HttpContext http,
+            MarketStore store, CancellationToken ct) =>
+        {
+            await store.ReleasePayment(http.AccountId(), charge, body.Revision, Reason(body.Reason), ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/payments/{charge}/refund", async (string charge, DecidePayment body, HttpContext http,
+            MarketStore store, MarketplaceStripe stripe, CancellationToken ct) =>
+        {
+            await store.RefundPayment(http.AccountId(), charge, body.Revision, Reason(body.Reason), stripe, ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/refund-requests/{reference}/resolve", async (string reference, ResolveRefundRequest body,
+            HttpContext http, MarketStore store, CancellationToken ct) =>
+            await store.ResolveRefund(http.AccountId(), reference, Reason(body.Reason), ct)
+                ? Results.NoContent() : Results.NotFound());
+        admin.MapPost("/events/{eventId}/retry", async (string eventId, HttpContext http, MarketStore store, CancellationToken ct) =>
+            await store.Requeue(http.AccountId(), eventId, ct) ? Results.Accepted() : Results.NotFound());
+        admin.MapPost("/orders/{orderId:guid}/recover", async (Guid orderId, ConfirmMovement body, HttpContext http,
+            MarketStore store, MarketplaceStripe stripe, CancellationToken ct) =>
+            await store.RecoverCheckout(http.AccountId(), orderId, ProviderId(body), stripe, ct)
+                ? Results.Accepted() : Results.NotFound());
+        admin.MapPost("/moves/{operation:guid}/confirm", async (Guid operation, ConfirmMovement body, HttpContext http,
+            MarketStore store, MarketplaceStripe stripe, CancellationToken ct) =>
+            await store.ConfirmMovement(http.AccountId(), operation, ProviderId(body), stripe, ct)
+                ? Results.Ok(new { reconciled = true }) : Results.NotFound());
+        admin.MapPost("/moves/{operation:guid}/check", async (Guid operation, HttpContext http, MarketStore store,
+            MarketplaceStripe stripe, CancellationToken ct) =>
+            await store.LookUpMovement(http.AccountId(), operation, stripe, ct) is { } found
+                ? Results.Ok(new { found }) : Results.NotFound());
+    }
+
+    private static string Reason(string? value) => value?.Trim() is { Length: > 0 and <= 500 } reason
+        ? reason : throw DomainException.Invalid("validation", "Give a reason of at most 500 characters.");
+
+    private static string ProviderId(ConfirmMovement body) => body.ProviderId?.Trim() is { Length: > 0 and <= 255 } id
+        ? id : throw DomainException.Invalid("validation", "Enter the Stripe ID.");
+
+    private static ValueTask<object?> OperatorOnly(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!http.RequestServices.GetRequiredService<IOptions<AdmissionOptions>>().Value.IsOperator(http.User.Sub()!))
+            throw DomainException.Forbidden("operator-required", "Only the people who run this installation can do this.");
+        http.RequireRecent();
+        return next(context);
+    }
+
+    /// <summary>
+    /// Stripe answered with something that isn't what we asked for or saved: the caller can only try again later, so it
+    /// is a 502 like every other answer Stripe leaves us without.
+    /// </summary>
+    private static async ValueTask<object?> ProviderAnswers(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await next(context);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or KeyNotFoundException)
+        {
+            throw new BillingProviderException("Stripe's answer doesn't match this installation's records.", inner: ex);
+        }
+    }
+
+    private static async Task<IResult> Checkout(Purchase purchase,HttpContext http,MarketStore store,
+        IOptions<MarketplaceOptions> settings, IOptions<AppOptions> app, IOptions<StripeOptions> stripeOptions,
+        MarketplaceStripe provider, ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct)
+    {
+        var policy = settings.Value;
+        if (!policy.AcceptOrders || purchase.Attempt == Guid.Empty || string.IsNullOrEmpty(purchase.Offer) ||
+            !policy.Offers.TryGetValue(purchase.Offer,out var offer) || !store.CanSell(offer)) return Results.NotFound();
+        if (catalog.HasInstanceBindings && !(await InstanceMembership.AdmittedAsync(db, catalog,
+                http.AccountId(), ct)).Contains(offer.Product))
+            return Results.NotFound();
+        if (offer.Revision != purchase.Revision)
+            throw DomainException.Conflict("offer-changed", "This offer changed. Load it again to see the new price.");
+        var seller = await store.SellerAsync(offer.CreatorSub,ct);
+        if (seller?.StripeId == null || seller.Suspended || !policy.Permits(seller.Country,offer.Currency,policy.RefundDays))
+            throw CreatorUnavailable();
+        if (seller.OwnerId == http.AccountId())
+            throw DomainException.Forbidden("invalid-seller", "Choose an available offer from a different creator.");
+        await provider.VerifyPlatform(ct);
+        var state = await provider.SellerState(seller.StripeId,ct);
+        if (!state.Eligible(policy,seller.Country,offer.Currency,policy.RefundDays)) throw CreatorUnavailable();
+        var fee = policy.Fee(offer);
+        var terms = new OrderTerms(offer,new FeeSnapshot(fee.BasisPoints,fee.Minimum),policy.RefundDays,
+            seller.StripeId,seller.Country,policy.InstallationId,policy.Live,app.Value.BuildUrl("marketplace"),
+            stripeOptions.Value.AutomaticTax, policy.Routes.Single(r =>
+                r.CreatorCountry == seller.Country && r.Currency == offer.Currency).SettlementCurrency);
+        var url = await store.StartAsync(purchase.Attempt,http.AccountId(),seller,purchase.Offer,terms,provider,ct);
+        return Results.Ok(new { url });
+    }
+
+    private static DomainException CreatorUnavailable() =>
+        DomainException.Conflict("creator-unavailable", "The creator can't accept payments right now.");
+
+    private static async Task<string> VerifiedSeller(HttpContext http,MarketStore store,CancellationToken ct)
+    {
+        http.RequireRecent();
+        if (await store.SellerAsync(http.User.Sub()!,ct) is not { StripeId: { } id, Suspended:false })
+            throw DomainException.Forbidden("creator-required","Finish creator enrollment.");
+        return id;
+    }
+}

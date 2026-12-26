@@ -1,0 +1,439 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { build, validate, parseDocument } from './installation.mjs';
+import { idsOf, products } from './instances.mjs';
+
+const read = name => JSON.parse(readFileSync(new URL('../deploy/' + name, import.meta.url)));
+const example = () => read('installation.example.json');
+const digest = letter => 'sha256:' + letter.repeat(64);
+const lock = digest('a');
+const other = { productId: 'ayrport', origin: 'https://new.example.org', port: 19000 };
+function pair(productId) {
+  const profile = example();
+  delete profile.bundles;
+  profile.releases = { [productId]: { backend: lock, frontend: lock, collab: lock, objstore: lock } };
+  profile.instances = Object.fromEntries([productId, 'second'].map((id, n) => [
+    id, { productId, origin: 'https://' + id + '.example.org', port: 19000 + n },
+  ]));
+  return profile;
+}
+
+test('every product subset runs with billing off and with Stripe', () => {
+  assert.equal(products.length, 6);
+  const lock = { backend: digest('a'), frontend: digest('b'), collab: digest('c'), objstore: digest('d') };
+  for (let mask = 1; mask < 64; mask++) {
+    const ids = products.filter((_, i) => mask & (1 << i));
+    const input = example();
+    delete input.bundles;
+    input.instances = Object.fromEntries(ids.map((id, i) =>
+      [id, { productId: id, origin: 'https://' + id + '.example.org', port: 19000 + i }]));
+    input.releases = Object.fromEntries(ids.map(id => [id, lock]));
+    for (const billing of ['none', 'stripe']) {
+      const files = build({ ...input, billing });
+      const catalog = files['catalog.json'];
+      const { config } = files['accounts.values.json'];
+      const { services } = files['compose.json'];
+      assert.deepEqual(Object.keys(catalog.Products), ids);
+      assert.deepEqual(Object.keys(files['identity.values.json'].realm.instances), ids);
+      assert.deepEqual(Object.keys(config.productLinks), ids);
+      assert.deepEqual(Object.keys(files['services.json']), ids);
+      assert.equal(services['check-clients'].environment.REALM_INSTANCES, ids.map(id => id + ':' + id).join(','));
+      assert.equal(services.api.environment.Billing__Provider, billing);
+      assert.equal(services.api.ports, undefined);
+      assert.equal(catalog.InstallationId, input.installationId);
+      for (const [id, product] of Object.entries(catalog.Products)) {
+        assert.ok(product.RequiredLimits.includes('members'));
+        for (const [profile, tier] of Object.entries(product.Tiers)) {
+          assert.deepEqual(Object.keys(tier.Limits).sort(), product.RequiredLimits);
+          if (id === 'xygnal')
+            assert.equal(tier.Limits.source_interval_hours, { free: 12, pro: 3, team: 1, enterprise: 1 }[profile]);
+        }
+        assert.equal(product.Tiers.team.Limits.members, null);
+      }
+      if (billing === 'none') assert.equal(catalog.Billing, undefined);
+      else {
+        const offers = Object.entries(catalog.Billing.Items);
+        assert.equal(offers.length, ids.length * 4);
+        for (const [key, item] of offers) {
+          assert.ok(ids.includes(item.Product));
+          assert.ok(key.startsWith(input.installationId + '_'));
+        }
+      }
+      for (const id of products)
+        assert.equal(services['configure-identity'].environment[id.toUpperCase() + '_REDIRECT_URIS'],
+          ids.includes(id) ? JSON.stringify([input.instances[id].origin + '/auth/callback']) : undefined);
+      assert.doesNotMatch(JSON.stringify(files), /jagveer\.com|jagveerllc-build|stripe-mock|start-dev|dev-password/);
+    }
+  }
+});
+
+test('three Ayrports and Arxtic have one issuer, digest locks and a bundle of named members', () => {
+  const input = example();
+  const files = build(input);
+  assert.deepEqual(build(structuredClone(input)), files);
+  const catalog = files['catalog.json'];
+  assert.deepEqual(Object.keys(catalog.Products), idsOf(input));
+  assert.equal(Object.keys(catalog.Billing.Items).length, 17);
+  assert.equal(catalog.Billing.Items['studio_poetry-garden_pro_monthly'].Product, 'poetry-garden');
+  const bundle = catalog.Billing.Items['studio_bundle_creative-v1'];
+  assert.deepEqual(bundle.Profiles, { 'poetry-garden': 'pro', 'visual-arts': 'pro' });
+  assert.equal(bundle.UnitAmountUsd, 35);
+  assert.equal(files['identity.values.json'].realm.instances['poetry-garden'].productId, 'ayrport');
+  assert.equal(new Set(Object.values(files['services.json']).map(s => s.issuer)).size, 1);
+  assert.deepEqual(files['compose.json'].services['check-clients'].environment, {
+    REALM_INSTANCES: 'independent-arcade:ayrport,poetry-garden:ayrport,research:arxtic,visual-arts:ayrport',
+  });
+  const { api, web, identity } = files['compose.json'].services;
+  const { digests } = input.images;
+  assert.deepEqual([api, web, identity].map(service => service.image.split('@')[1]), [digests.backend, digests.frontend, digests.keycloak]);
+  assert.equal(files['accounts.values.json'].backend.image.digest, digests.backend);
+  assert.equal(files['identity.values.json'].image.digest, digests.keycloak);
+  assert.equal(files['accounts.values.json'].config.links.source, input.links.source);
+  assert.equal(api.environment.Links__Source, input.links.source);
+});
+
+for (const product of products) test(product + ' paired deployments have disjoint credentials and data bindings', () => {
+  const input = pair(product);
+  input.connectors = true;
+  input.instances.second.config = { instance: { name: 'Second', admission: 'approval', approvedSubjects: ['approved'] },
+    operator: { subjects: ['owner'] }, features: { connectors: false } };
+  const files = build(input);
+  const inventory = files['deployment.json'].instances;
+  const stack = files['compose.json'];
+  const catalog = files['catalog.json'].Products;
+  for (const field of ['release','namespace','secret','database','username','values'])
+    assert.notEqual(inventory[product][field], inventory.second[field]);
+  assert.equal(catalog.second.ProductId,product);
+  assert.equal(catalog.second.Listed,false);
+  assert.deepEqual(catalog.second.ApprovedSubjects,['approved']);
+  assert.equal(files['second.values.json'].config.features.connectors,false);
+  assert.equal(files[product + '.values.json'].config.features.connectors,true);
+  for (const [id, deploy] of Object.entries(inventory)) {
+    assert.equal(files['services.json'][id].workspaceAttribute,'workspaces_' + id);
+    for (const meter of Object.keys(catalog[id].Meters)) assert.ok(meter.startsWith(id + '.'));
+    const values = files[deploy.values];
+    const { environment: env, networks, env_file: secrets } = stack.services[deploy.release + '-api'];
+    assert.equal(values.config.instance.id,id);
+    assert.equal(env.Instance__Id,id);
+    assert.deepEqual([env.Accounts__Url,env.Accounts__ApiUrl,env.Accounts__Issuer],
+      [input.accountOrigin,'http://accounts-api.accounts.svc.cluster.local:8080',input.identityOrigin + '/realms/jagveer']);
+    assert.equal(env.Links__Support,input.links.support);
+    assert.equal(env.ForwardedHeaders__ForwardLimit,'2');
+    assert.equal(env.Database__Name,deploy.database);
+    if (product === 'ayrport') assert.equal(env.Database__MaxPoolSize,'4');
+    assert.equal(values.config.operator?.subjects.join(),
+      product !== 'ayrport' ? undefined : id === 'second' ? 'owner' : '');
+    assert.deepEqual(networks,[deploy.release,deploy.release + '-control']);
+    assert.equal(stack.networks[networks[1]].internal,true);
+    assert.deepEqual(secrets,[{ path: './secrets/' + deploy.secret + '.env', format: 'raw' }]);
+    assert.ok(Object.values(deploy.images).every(image => image.endsWith('@' + lock)));
+    assert.equal(JSON.stringify(values).includes('approved"'),false);
+  }
+});
+
+test('ordinary sale closure preserves protected access and suspension stops it', () => {
+  const input = pair('biostox');
+  const config = input.instances.second.config = { commerce: { resources: { assistant: 'buy' } },
+    features: { assistant: false } };
+  const files = build(input);
+  assert.equal(files['catalog.json'].Products.second.CommerceState,'closed');
+  assert.equal(files['second.values.json'].config.features.assistant,true);
+  assert.equal(files['catalog.json'].Products.biostox.CommerceState,'active');
+  config.commerce.state = 'suspended';
+  const emergency = build(input);
+  assert.equal(emergency['second.values.json'].config.features.assistant,false);
+  assert.deepEqual(emergency['second.values.json'].config.commerce.resources,{assistant:'buy'});
+});
+
+test('restricted admission unlists an instance, closes anonymous reading and needs an operator', () => {
+  for (const [product, key] of [['ayrport','publicAccess'],['arxtic','publicPages']]) {
+    const input = pair(product);
+    input.instances.second.config = { instance: { admission: 'invite' } };
+    assert.throws(() => build(input), /requires an operator/);
+    input.operators = ['owner'];
+    const files = build(input);
+    const { [product]: open, second } = files['catalog.json'].Products;
+    assert.deepEqual([open.Listed, second.Listed, second.Admission], [true, false, 'invite']);
+    assert.equal(files['second.values.json'].config.features[key], false);
+    assert.notEqual(files[product + '.values.json'].config.features[key], false);
+    input.instances.second.config.features = { [key]: true };
+    assert.equal(build(input)['second.values.json'].config.features[key], true);
+  }
+});
+
+test('bad inputs fail before render, including hidden landing routes and normalized resource IDs', () => {
+  for (const mutate of [
+    p => { p.instances.accounts = other; }, p => { p.instances['foo-service'] = other; },
+    p => { p.instances['arxtic'] = other; }, p => { p.instances.second.origin = p.instances.ayrport.origin; },
+    p => { p.instances.second.port = p.instances.ayrport.port; }, p => { p.instances.second.port = 8300; },
+    p => { p.releases.ayrport.backend = 'tag'; }, p => { delete p.images.digests; }, p => { p.images.version = 'latest'; },
+    p => { p.instances.second.origin = 'https://name:secret@example.net'; },
+    p => { p.instances.second.origin = 'https://other.example.org/path'; },
+    p => { p.instances.second.gameDomain = 'example.org'; p.instances.second.storage =
+      {provider:'gcs',bucket:'upload',releaseBucket:'published'}; },
+    p => { p.config.branding.logo = '//example.org/logo'; }, p => { p.config.branding.theme = 'x'; },
+    p => { p.config.instance.timeZone = 'not-a-zone'; }, p => { p.config.analytics = {}; },
+    p => { p.config.features = { execution: false }; }, p => { p.config.navigation = { landingPage:'/games' }; },
+    p => { p.config.navigation = { landingPage:'studio',hidden:['studio'] }; },
+    p => { p.config.navigation = { customLinks:[{label:'L',url:'javascript:alert(1)'}] }; },
+    p => { const id = 'a0000000-1111-2222-3333-000000000000';
+      p.instances.second.config = {commerce:{resources:{[id]:'one',[id.toUpperCase()]:'two'}}}; },
+    p => { p.instances.second.config = {commerce:{resources:{'00000000-0000-0000-0000-000000000000':'two'}}}; },
+    p => { p.instances.second.config = {features:{processing:true}}; },
+    p => { p.version = 1; }, p => { p.topology = 'standalone'; }, p => { p.instances = {}; },
+    p => { p.instances.second.productId = 'fake'; }, p => { p.instances.second.origin = p.accountOrigin; },
+    p => { p.accountOrigin = 'http://unsafe.example.org'; }, p => { p.accountOrigin = 'https://name:password@host'; },
+    p => { p.identityOrigin = 'https://a.example.org:88000'; }, p => { p.billing = 'test'; },
+    p => { p.stripeSecret = 'fixture'; }, p => { p.smtp.password = 'fixture'; }, p => { p.admission = 'invite'; },
+    p => { p.name = 'Bad\nvalue'; }, p => { p.installationId = 'INVALID'; }, p => { delete p.accountOrigin; },
+  ]) {
+    const profile = pair('ayrport');
+    mutate(profile);
+    assert.throws(() => validate(profile), String(mutate));
+  }
+});
+
+test('bug reports of every app go to one address, which only Accounts has', () => {
+  const input = pair('biostox');
+  assert.equal(build(input)['accounts.values.json'].config.bugReports, undefined);
+  input.bugReports = 'bugs@studio.example';
+  const files = build(input);
+  assert.deepEqual(files['accounts.values.json'].config.bugReports, { email: input.bugReports });
+  assert.equal(files['compose.json'].services.api.environment.BugReports__Email, input.bugReports);
+  assert.doesNotMatch(JSON.stringify(files['biostox.values.json']), /bugs@/);
+  input.bugReports = 'bugs';
+  assert.throws(() => build(input), /bugReports/);
+});
+
+test('Accounts sends every email with the installation\'s prefix and footer', () => {
+  const input = pair('biostox');
+  input.mail = { subjectPrefix: '[Studio]', footer: 'Studio help' };
+  const files = build(input);
+  assert.equal(files['accounts.values.json'].config.email.subjectPrefix, '[Studio]');
+  assert.equal(files['compose.json'].services.api.environment.Email__Footer, 'Studio help');
+  assert.equal(files['accounts.values.json'].config.email.from, input.smtp.from);
+  assert.equal(files['biostox.values.json'].config.email, undefined);
+  input.mail.footer = 'one\naddress';
+  assert.throws(() => build(input));
+  delete input.mail;
+  input.instances.second.smtp = input.smtp;
+  assert.throws(() => build(input), /Unknown field/);
+});
+
+test('duplicate JSON members cannot replace settings before validation', () => {
+  assert.throws(() => parseDocument('{"instances":{"a":1,"\\u0061":2}}'), /Duplicate/);
+  assert.throws(() => parseDocument('{"key":[{"a":{},"a":2}]}'), /Duplicate/);
+  assert.deepEqual(parseDocument('{"first":[{"id":1},{"id":2}],"second":"}"}'),{first:[{id:1},{id:2}],second:'}'});
+});
+
+test('a plain Ayrport omits catalog, game domain and worker by default', () => {
+  const files = build(pair('ayrport'));
+  const values = files['second.values.json'];
+  assert.equal(values.config.features.delivery, true);
+  assert.equal(values.config.features.publishing, true);
+  assert.equal(values.config.features.processing, false);
+  assert.equal(values.gameContent, undefined);
+  assert.equal(values.processor, undefined);
+});
+
+test('suspending paid Ayrport delivery retains the protected mapping and reserves its inactive game domain', () => {
+  const input = pair('ayrport');
+  const app = input.instances.second;
+  app.gameDomain = 'untrusted.example.net';
+  app.storage = { provider: 'gcs', bucket: 'uploads', releaseBucket: 'published' };
+  const resources = { 'a0000000-1111-2222-3333-000000000000': 'buy-game' };
+  app.config = { commerce: { resources } };
+  assert.equal(build(input)['second.values.json'].gameContent.rootDomain, app.gameDomain);
+  app.config.commerce.state = 'suspended';
+  const files = build(input);
+  const values = files['second.values.json'];
+  assert.equal(values.gameContent, undefined);
+  assert.equal(values.config.features.delivery, false);
+  assert.deepEqual(values.config.commerce.resources, resources);
+  const target = files['deployment.json'].instances.second;
+  assert.equal(target.gameDomain, app.gameDomain);
+  for (const component of ['web','api']) {
+    const env = files['compose.json'].services[target.release + '-' + component].environment;
+    assert.ok(!JSON.stringify(env).includes(app.gameDomain));
+  }
+  input.instances.ayrport.origin = 'https://other.untrusted.example.net';
+  assert.throws(() => build(input), /domain overlap/);
+});
+
+test('Caxadia anonymous social reads require explicit opt-in', () => {
+  const input = pair('caxadia');
+  input.instances.second.config = {instance:{visibility:'public'}};
+  const files = build(input);
+  assert.equal(files['caxadia.values.json'].config.instance.visibility,'private');
+  assert.equal(files['second.values.json'].config.instance.visibility,'public');
+  const unsupported = pair('ayrport');
+  unsupported.instances.second.config = {instance:{visibility:'public'}};
+  assert.throws(() => build(unsupported), /specific to Caxadia/);
+});
+
+test('the generated inventory includes only the required storage and model dependencies', () => {
+  for (const [product,key] of [['xygnal','research'],['biostox','assistant'],['caxadia','chat']]) {
+    const input = pair(product);
+    input.instances.second.config = {features:{[key]:false}};
+    const inventory = build(input)['deployment.json'].instances;
+    assert.ok(inventory[product].services.includes('model'));
+    assert.ok(!inventory.second.services.includes('model'));
+  }
+  const input = pair('ayrport');
+  input.instances.second.storage = {provider:'gcs',bucket:'uploads',releaseBucket:'published'};
+  const inventory = build(input)['deployment.json'].instances;
+  assert.ok(!inventory.ayrport.services.includes('storage'));
+  assert.ok(inventory.second.services.includes('storage'));
+});
+
+test('only the trusted GCS and control-plane paths are added to generated network policies', () => {
+  const input = pair('ayrport');
+  input.instances.second.storage = {provider:'gcs',bucket:'uploads',releaseBucket:'published'};
+  const files = build(input);
+  const {extraEgress} = files['ayrport.values.json'].networkPolicy;
+  assert.equal(extraEgress.length,1);
+  assert.deepEqual(extraEgress[0].ports,[{protocol:'TCP',port:8080}]);
+  const peer = extraEgress[0].to[0];
+  assert.equal(peer.namespaceSelector.matchLabels['kubernetes.io/metadata.name'],'accounts');
+  assert.equal(peer.podSelector.matchLabels['app.kubernetes.io/component'],'backend');
+  const gcs = files['second.values.json'].networkPolicy.extraEgress;
+  assert.equal(gcs[1].to[0].ipBlock.cidr,'169.254.169.254/32');
+  const peers = files['accounts.values.json'].networkPolicy.apiIngressFrom;
+  assert.deepEqual(peers.map(p => p.namespaceSelector.matchLabels['kubernetes.io/metadata.name']),
+    Object.values(files['deployment.json'].instances).map(p => p.namespace));
+  const jobs = pair('chaox');
+  jobs.instances.second.storage = {provider:'gcs',bucket:'uploads'};
+  jobs.instances.second.config = {features:{execution:true}};
+  Object.assign(jobs.releases.chaox,{runtime:lock,cloudrunner:lock});
+  assert.equal(build(jobs)['second.values.json'].networkPolicy.allowMetadataServer,true);
+});
+
+test('switches of an app are taken with their value', () => {
+  for (const [product, name] of [['caxadia','linkPreviews'],['caxadia','push'],['arxtic','push']]) for (const on of [true,false]) {
+    const input = pair(product);
+    input.instances.second.config = {features:{[name]:on}};
+    assert.equal(build(input)['second.values.json'].config.features[name], on);
+  }
+  const input = pair('biostox');
+  input.instances.second.config = {features:{push:true}};
+  assert.throws(() => validate(input), /Unsupported capability/);
+});
+
+test('operations inventory separates backup prefixes, scoped files and asset origins', () => {
+  const profile = pair('xygnal');
+  profile.config.branding.logo = '/branding/logo.svg';
+  const files = build(profile);
+  const {branding, backups, composeSecretFiles} = files['operations.json'];
+  assert.equal(branding.second.logo,'https://second.example.org/branding/logo.svg');
+  assert.equal(branding.accounts.logo,profile.accountOrigin + '/branding/logo.svg');
+  assert.equal(new Set(Object.values(backups).map(b => b.prefix)).size,4);
+  const second = files['deployment.json'].instances.second;
+  assert.deepEqual(composeSecretFiles[second.release + '-api'], ['./secrets/' + second.secret + '.env']);
+  assert.ok(!JSON.stringify(composeSecretFiles[second.release + '-api']).includes(files['deployment.json'].instances.xygnal.secret));
+  assert.ok(composeSecretFiles.identity.includes('./secrets/jagveer_smtp-password'));
+  profile.instances.keycloak = other;
+  assert.throws(() => build(profile),/Reserved instance/);
+});
+
+test('shared settings must be safe for Accounts even if every product overrides the same key', () => {
+  const input = pair('ayrport');
+  input.config.branding.logo = '//outside.example/foreign.svg';
+  for (const app of Object.values(input.instances)) app.config = {branding:{logo:'/local.svg'}};
+  assert.throws(() => validate(input), /canonical/);
+  input.config.branding.logo = '/shared.svg';
+  input.releases.unknown = input.releases.ayrport;
+  assert.throws(() => validate(input), /Unknown release/);
+  const oversized = pair('arxtic');
+  for (let n = 0; n < 255; n++) oversized.instances['instance-' + n] = other;
+  assert.throws(() => validate(oversized), /field installation.instances/);
+});
+
+const presets = () => read('installation.ayrport.example.json');
+
+test('seven Ayrports from one release keep isolated services and ordered catalogs', () => {
+  const input = presets();
+  const files = build(input);
+  const rows = Object.values(files['deployment.json'].instances);
+  assert.equal(rows.length, 7);
+  for (const field of ['database','namespace','workerNamespace','secret','gameDomain']) {
+    const names = rows.map(row => row[field]).filter(Boolean);
+    assert.equal(new Set(names).size, names.length);
+  }
+  const compose = files['compose.json'].services;
+  for (const row of rows) {
+    const values = files[row.values];
+    const config = values.config;
+    const env = compose[row.release + '-api'].environment;
+    const kinds = config.catalog.enabledKinds;
+    assert.deepEqual(kinds, row.enabledKinds);
+    assert.deepEqual(kinds.map((_, n) => env['Catalog__EnabledKinds__' + n]), kinds);
+    assert.equal(env.Navigation__LandingPage, config.navigation.landingPage);
+    assert.equal(Boolean(values.gameContent), kinds.some(kind => ['game','story'].includes(kind)));
+    const filesRequired = kinds.some(kind => kind !== 'poem');
+    assert.equal(row.services.includes('processor'), filesRequired);
+    assert.equal(row.services.includes('storage'), filesRequired);
+    assert.equal(row.buckets.length, filesRequired ? 2 : 0);
+    assert.equal(env.Features__Processing, 'false');
+    if (filesRequired) {
+      assert.equal(values.processor.serviceAccount.namespace, row.workerNamespace);
+      assert.equal(values.processor.image, row.images.processor);
+      assert.equal(files['operations.json'].helmOnly[config.instance.id].capability, 'processing');
+    }
+    if (kinds.includes('story')) {
+      assert.equal(config.stories.uploads, true);
+      assert.equal(env.Stories__Uploads, 'false');
+      assert.equal(env.Stories__Reading, 'true');
+      assert.equal(env.GameDelivery__RootDomain, row.gameDomain);
+    }
+  }
+  assert.equal(files['private-community.values.json'].config.features.publicAccess, false);
+  assert.equal(files['catalog.json'].Products['private-community'].Listed, false);
+});
+
+test('reject broken story delivery, a hidden landing page, unsupported kinds and incomplete service locks', () => {
+  for (const edit of [
+    (a, p) => delete p.releases.ayrport.processor,
+    a => delete a.gameDomain,
+    a => a.gameDomain = 'example.org',
+    a => delete a.storage,
+    a => a.storage.releaseBucket = a.storage.bucket,
+    a => a.config.features.processing = false,
+    a => a.config.stories.reading = false,
+    a => a.config.stories.uploads = 'false',
+    a => a.config.navigation.hidden = ['stories'],
+    a => a.config.catalog.enabledKinds = [],
+    a => a.config.catalog.enabledKinds = ['story','story'],
+    a => a.config.catalog.enabledKinds = ['unknown'],
+    a => a.config.catalog.enabledKinds = ['poem'],
+    (a, p) => p.config.catalog = {enabledKinds:['poem']},
+  ]) {
+    const input = presets();
+    edit(input.instances['story-library'], input);
+    assert.throws(() => build(input), String(edit));
+  }
+  const input = pair('arxtic');
+  input.instances.second.config = {catalog:{enabledKinds:['game']}};
+  assert.throws(() => validate(input), /specific to Ayrport/);
+});
+
+test('read-only stories keep a launch host and storage without a processing worker', () => {
+  const input = presets();
+  const library = input.instances['story-library'];
+  library.config.stories.uploads = false;
+  library.config.features = {publishing:false,processing:false};
+  const files = build(input);
+  assert.equal(files['story-library.values.json'].gameContent.rootDomain, library.gameDomain);
+  assert.equal(files['story-library.values.json'].processor, undefined);
+  delete library.gameDomain;
+  assert.throws(() => build(input), /gameDomain/);
+});
+
+test('the installer, the realm scripts and the identity chart refuse the same instance names', () => {
+  const file = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const names = text => text.match(/[a-z][a-z-]+/g).sort();
+  const installer = names(file('scripts/instances.mjs').match(/reserved = new Set\(\(([^)]+)\)/)[1]);
+  assert.ok(installer.includes('keycloak'));
+  assert.deepEqual(names(file('identity/realm/scripts/instances.sh').match(/^ +(account\|.+)\|\*-service/m)[1]), installer);
+  assert.deepEqual(names(file('charts/identity/templates/_helpers.tpl').match(/\$reserved := list (.+) }}/)[1]), installer);
+});

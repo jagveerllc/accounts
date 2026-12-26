@@ -1,0 +1,253 @@
+using System.Data;
+using System.Text.Json;
+using Accounts.Application.Commerce;
+using Accounts.Application.Catalog;
+using Accounts.Domain.Common;
+using Accounts.Infrastructure.Stripe;
+using Jagveer.Platform.Runtime.Database;
+using Microsoft.Extensions.Options;
+using Npgsql;
+
+namespace Accounts.Infrastructure.Commerce;
+
+// A database connection is scoped to one query or short transaction, never the provider request.
+public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOptions<MarketplaceOptions> options,
+    ProductCatalog? catalog = null)
+{
+    private readonly MarketplaceOptions _policy = options.Value;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public bool CanSell(SaleOffer offer) => _policy.AcceptOrders && offer.Enabled &&
+        (catalog == null || catalog.FindProduct(offer.Product)?.AcceptsSales == true);
+
+    private bool Suspended(string product) => catalog != null && catalog.FindProduct(product) is not { Suspended: false };
+
+    private async Task<NpgsqlConnection> Open(CancellationToken ct)
+    {
+        var db = new NpgsqlConnection(database.Value.ConnectionString);
+        try
+        {
+            await db.OpenAsync(ct);
+            // A marketplace database belongs to exactly one operator, installation and Stripe mode.
+            await using var check = Sql(db,"""
+                SELECT installation=$1 AND platform=$2 AND live=$3 FROM market_binding
+                """,_policy.InstallationId,_policy.PlatformAccount,_policy.Live);
+            var bound = await check.ExecuteScalarAsync(ct);
+            if (bound == null)
+            {
+                await using var claim = Sql(db,"""
+                    INSERT INTO market_binding(singleton,installation,platform,live) VALUES(true,$1,$2,$3)
+                    ON CONFLICT DO NOTHING
+                    """,_policy.InstallationId,_policy.PlatformAccount,_policy.Live);
+                await claim.ExecuteNonQueryAsync(ct);
+                bound = await check.ExecuteScalarAsync(ct);
+            }
+            if (bound is not true) throw new InvalidOperationException("Marketplace database belongs to another installation or Stripe context.");
+            return db;
+        }
+        catch { await db.DisposeAsync(); throw; }
+    }
+
+    private static NpgsqlCommand Sql(NpgsqlConnection db, string sql, params object?[] values)
+    {
+        var command = new NpgsqlCommand(sql, db);
+        foreach (var v in values) command.Parameters.Add(new NpgsqlParameter { Value = v ?? DBNull.Value });
+        return command;
+    }
+
+    private async Task<object?> Query(string sql, CancellationToken ct, params object?[] values)
+    {
+        await using var db = await Open(ct);
+        await using var cmd = Sql(db, sql, values);
+        return await cmd.ExecuteScalarAsync(ct);
+    }
+
+    public sealed record Enrolled(string OwnerId, string? StripeId, string Country, bool Suspended);
+
+    public async Task<Enrolled?> SellerAsync(string subject, CancellationToken ct)
+    {
+        await using var db = await Open(ct);
+        await using var cmd = Sql(db, """
+            SELECT a."Id",s.stripe_id,s.country,s.suspended FROM market_sellers s
+            JOIN "Accounts" a ON s.owner_id=a."Id" WHERE a."Sub"=$1 AND a."DeletedAt" IS NULL
+            """, subject);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        return new(row.GetString(0), row.IsDBNull(1) ? null : row.GetString(1), row.GetString(2), row.GetBoolean(3));
+    }
+
+    public async Task<string> EnrollAsync(string owner, string country, MarketplaceStripe stripe, CancellationToken ct)
+    {
+        if (!_policy.Routes.Any(r => _policy.Permits(country, r.Currency, _policy.RefundDays)))
+            throw DomainException.Invalid("route-unavailable", "The operator has not approved this payout route.");
+        if (await Query("""
+            SELECT "Email" FROM "Accounts" WHERE "Id"=$1 AND "EmailVerified" AND "DeletedAt" IS NULL
+            """,ct,owner) is not string email || string.IsNullOrWhiteSpace(email))
+            throw DomainException.Forbidden("verification-required","Verify your email before creator enrollment.");
+        var prior = await Query("""
+            INSERT INTO market_sellers(owner_id,country) VALUES($1,$2)
+            ON CONFLICT(owner_id) DO UPDATE SET country=excluded.country
+            WHERE market_sellers.country=excluded.country AND NOT market_sellers.suspended
+            AND (market_sellers.stripe_id IS NOT NULL OR market_sellers.created_at>now()-interval '20 hours')
+            RETURNING coalesce(stripe_id,'')
+            """, ct, owner, country);
+        if (prior is not string account)
+            throw DomainException.Conflict("enrollment-required", "Contact the operator to resolve enrollment.");
+        if (account.Length > 0) return account;
+        var id = await stripe.CreateSeller(owner, country, email, ct);
+        return (string?)await Query("""
+            UPDATE market_sellers SET stripe_id=$2 WHERE owner_id=$1 AND NOT suspended
+                AND (stripe_id IS NULL OR stripe_id=$2) RETURNING stripe_id
+            """, ct, owner, id) ?? throw DomainException.Conflict("seller-conflict", "Creator account changed.");
+    }
+
+    public sealed record Order(Guid Id, string Buyer, string Seller, OrderTerms Terms, string? Session, string? Subscription, bool Closed);
+
+    public async Task<Order?> OrderAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await Open(ct);
+        await using var query = Sql(db, """
+            SELECT buyer,seller,terms::text,session_id,subscription,closed FROM market_orders WHERE id=$1
+            """, id);
+        await using var r = await query.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        return new(id, r.GetString(0), r.GetString(1), JsonSerializer.Deserialize<OrderTerms>(r.GetString(2),Json)!,
+            r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5));
+    }
+
+    public async Task<string> StartAsync(Guid id, string buyer, Enrolled seller, string offerId,
+        OrderTerms terms, MarketplaceStripe provider, CancellationToken ct)
+    {
+        if (seller.OwnerId == buyer || seller.Suspended || seller.StripeId is null)
+            throw DomainException.Forbidden("invalid-seller", "Choose an available offer from a different creator.");
+        var offer = terms.Offer;
+        if (!CanSell(offer))
+            throw DomainException.Conflict("sales-closed", "This instance is closed to new orders.");
+        // A deep link is never an authorization. Start from a currently eligible product action.
+        if (offer.Kind != "tip" && await Query("""
+            SELECT EXISTS(SELECT 1 FROM market_permits p JOIN "Accounts" a ON a."Sub"=p.subject
+              WHERE a."Id"=$1 AND a."DeletedAt" IS NULL AND p.product=$2 AND p.resource=$3 AND p.expires_at>now())
+            """,ct,buyer,offer.Product,offer.Resource) is not true)
+            throw DomainException.Forbidden("product-check-required","Open the offer in the product and try again.");
+        // Serialize the insert with account deletion's FOR UPDATE lock. If deletion
+        // wins, the locked read filters out its tombstone. Otherwise deletion sees
+        // the open order before its final blocker check. Never hold locks over Stripe.
+        var current = await Query("""
+            INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
+            SELECT $1,$2,$3,$4,$5,$6,$7,$8::jsonb
+            WHERE (SELECT count(*) FROM (
+              SELECT "Id" FROM "Accounts" WHERE "Id" IN ($2,$3) AND "DeletedAt" IS NULL
+              ORDER BY "Id" FOR SHARE
+            ) AS parties) = 2 AND ($6='tip' OR NOT EXISTS(
+              SELECT 1 FROM market_orders o JOIN market_payments p ON p.order_id=o.id
+              WHERE o.buyer=$2 AND o.product=$4 AND o.resource=$5 AND o.kind<>'tip'
+                AND p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())))
+            ON CONFLICT DO NOTHING RETURNING id
+            """, ct, id, buyer, seller.OwnerId, offer.Product, offer.Resource, offer.Kind, offerId,
+            JsonSerializer.Serialize(terms,Json));
+        if (current is null)
+        {
+            var existing = await Query("""
+                SELECT id FROM market_orders WHERE (id=$1 OR kind<>'tip') AND buyer=$2 AND seller=$3 AND offer=$4
+                AND terms=$5::jsonb AND NOT closed AND (session_id IS NOT NULL OR created_at>now()-interval '20 hours')
+                AND NOT EXISTS (SELECT 1 FROM market_payments p WHERE p.order_id=market_orders.id)
+                ORDER BY created_at DESC LIMIT 1
+                """, ct,id,buyer,seller.OwnerId,offerId,JsonSerializer.Serialize(terms,Json));
+            if (existing is not Guid saved)
+                throw DomainException.Conflict("order-exists", "Check your existing order or request assistance.");
+            id = saved;
+            if (await OrderAsync(id,ct) is { Session: { } active })
+            {
+                var previous = await provider.Session(active,ct);
+                if (MarketplaceStripe.Text(previous,"id") != active ||
+                    MarketplaceStripe.Text(previous,"metadata","installation") != _policy.InstallationId ||
+                    MarketplaceStripe.Text(previous,"metadata","marketplace_order") != id.ToString("N"))
+                    throw new InvalidDataException("Checkout identity mismatch.");
+                if (MarketplaceStripe.Text(previous,"status") == "open" &&
+                    MarketplaceStripe.Text(previous,"url") is { } resume) return resume;
+                if (MarketplaceStripe.Text(previous,"status") == "expired")
+                    await Query("UPDATE market_orders SET closed=true WHERE id=$1 AND session_id=$2",ct,id,active);
+                throw DomainException.Conflict("order-exists","This Checkout Session has ended. Refresh your orders.");
+            }
+        }
+        var session = await provider.Checkout(id, terms, ct);
+        var sessionId = MarketplaceStripe.Text(session,"id") ?? throw new InvalidDataException();
+        if (await Query("""
+            UPDATE market_orders SET session_id=$2 WHERE id=$1 AND (session_id IS NULL OR session_id=$2)
+            RETURNING id
+            """, ct,id,sessionId) is null) throw new InvalidDataException("Checkout identity changed.");
+        return MarketplaceStripe.Text(session,"url") ?? throw new InvalidDataException("No checkout URL.");
+    }
+
+    public async Task<bool> AccessAsync(string product, string resource, string subject, CancellationToken ct)
+    {
+        // Only a product-bound service caller can ask for its own configured resource.
+        if (Suspended(product)) return false;
+        if (_policy.Offers.Values.Any(o => CanSell(o) && o.Kind != "tip" &&
+            o.Product == product && o.Resource == resource))
+            await Query("""
+                INSERT INTO market_permits(subject,product,resource,expires_at)
+                VALUES($1,$2,$3,now()+interval '15 minutes')
+                ON CONFLICT(subject,product,resource) DO UPDATE SET expires_at=excluded.expires_at
+                WHERE market_permits.expires_at < now()+interval '14 minutes'
+                """,ct,subject,product,resource);
+        return await Query("""
+            SELECT EXISTS(SELECT FROM market_payments p JOIN market_orders o ON p.order_id=o.id
+              JOIN "Accounts" a ON a."Id"=o.buyer
+              WHERE a."Sub"=$1 AND a."DeletedAt" IS NULL AND o.product=$2 AND o.resource=$3
+              AND o.kind<>'tip' AND p.entitled AND (p.valid_until IS NULL OR p.valid_until>now()))
+            """,ct,subject,product,resource) is true;
+    }
+
+    public async Task<JsonElement> History(string account, bool admin, CancellationToken ct,
+        bool membershipsOnly = false, Guid? after = null)
+    {
+        // One row per open buyer subscription so renewals and unrelated sales can
+        // never push the cancellation control out of reach. Page by immutable order ID.
+        // Keep the null receipt if invoice reconciliation trails the subscription mapping.
+        var data = await Query("""
+            SELECT coalesce(jsonb_agg(CASE WHEN $2 OR page.creator THEN to_jsonb(page)
+              ELSE to_jsonb(page) - ARRAY['payable','transferred','release_at','review','disputed','pending'] END),
+              '[]'::jsonb)::text FROM (
+              SELECT o.id,o.product,o.resource,o.kind,o.offer,o.created_at,o.closed,o.buyer=$1 AS buyer,
+                o.seller=$1 AS creator,o.terms->'offer'->>'label' AS label, o.subscription IS NOT NULL AS recurring,
+                p.currency,p.gross,p.tax,p.refunded,p.disputed,p.payable,p.transferred,p.release_at,p.review,
+                p.valid_until,p.entitled,p.pending,p.paid_at,
+                CASE WHEN o.buyer=$1 THEN encode(sha256(convert_to(p.charge,'UTF8')),'hex') END AS receipt,
+                CASE WHEN $2 THEN p.charge END AS charge,
+                CASE WHEN $2 THEN p.balance_id END AS balance_id,
+                CASE WHEN $2 THEN p.processing_fee END AS processing_fee,
+                CASE WHEN $2 OR o.seller=$1 THEN p.balance_currency END AS balance_currency,
+                CASE WHEN $2 OR o.seller=$1 THEN p.balance_amount END AS balance_amount,
+                CASE WHEN $2 OR o.seller=$1 THEN p.exchange_rate END AS exchange_rate
+              FROM market_orders o LEFT JOIN market_payments p ON p.order_id=o.id
+              WHERE (o.seller=$1 OR o.buyer=$1 OR $2)
+                AND (NOT $3 OR (o.buyer=$1 AND NOT o.closed AND o.subscription IS NOT NULL
+                  AND ($4::uuid IS NULL OR o.id>$4) AND p.charge IS NOT DISTINCT FROM (
+                    SELECT latest.charge FROM market_payments latest WHERE latest.order_id=o.id
+                    ORDER BY latest.paid_at DESC,latest.charge DESC LIMIT 1)))
+              ORDER BY CASE WHEN $3 THEN o.id END,o.created_at DESC,p.paid_at DESC LIMIT 100
+            ) page
+            """, ct, account, admin, membershipsOnly, after);
+        return JsonSerializer.Deserialize<JsonElement>((string)data!);
+    }
+
+    public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct) =>
+        await Query("""
+            INSERT INTO market_audit(actor,action,reference)
+            SELECT o.buyer,'refund-request',p.charge FROM market_orders o JOIN market_payments p ON p.order_id=o.id
+            WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (
+              ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
+            ON CONFLICT(action,reference) WHERE action IN ('refund-request','resolve-session','reconcile-transfer')
+            DO UPDATE SET action=excluded.action RETURNING seq
+            """,ct,id,owner,receipt) is long;
+
+    public async Task<JsonElement> Audit(CancellationToken ct)
+    {
+        var data = await Query("""
+            SELECT coalesce(jsonb_agg(to_jsonb(q)), '[]'::jsonb)::text FROM
+            (SELECT * FROM market_audit ORDER BY seq DESC LIMIT 100) q
+            """,ct);
+        return JsonSerializer.Deserialize<JsonElement>((string)data!);
+    }
+}

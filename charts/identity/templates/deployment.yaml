@@ -1,0 +1,194 @@
+{{- $k := .Values.keycloak }}
+{{- $db := .Values.database }}
+{{- $admin := $k.bootstrapAdmin }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "identity.fullname" . }}
+  labels:
+    {{- include "identity.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+spec:
+  replicas: {{ $k.replicaCount }}
+  minReadySeconds: {{ $k.minReadySeconds }}
+  selector:
+    matchLabels:
+      {{- include "identity.componentSelectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.componentLabels" (dict "root" . "component" "keycloak") | nindent 8 }}
+        {{- with $k.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- include "identity.checksums" . | nindent 8 }}
+        {{- with $k.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "identity.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $k.terminationGracePeriodSeconds }}
+      {{- include "identity.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with $k.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with $k.initContainers }}
+      initContainers:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: keycloak
+          image: {{ include "identity.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["start", "--optimized"]
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: management
+              containerPort: 9000
+              protocol: TCP
+            # Cluster traffic between replicas (JGroups, mTLS).
+            - name: jgroups
+              containerPort: 7800
+              protocol: TCP
+            - name: jgroups-fd
+              containerPort: 57800
+              protocol: TCP
+          env:
+            - name: KC_HOSTNAME
+              value: {{ include "identity.hostname" . | quote }}
+            {{- with $k.hostnameAdmin }}
+            - name: KC_HOSTNAME_ADMIN
+              value: {{ . | quote }}
+            {{- end }}
+            # TLS ends at the proxy in front.
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HTTP_PORT
+              value: "8080"
+            - name: KC_HTTP_MANAGEMENT_PORT
+              value: "9000"
+            - name: KC_PROXY_HEADERS
+              value: {{ $k.proxyHeaders | quote }}
+            - name: KC_LOG_LEVEL
+              value: {{ $k.logLevel | quote }}
+            - name: KC_LOG_CONSOLE_OUTPUT
+              value: {{ $k.logFormat | quote }}
+            # Clustering: replicas find each other through the database.
+            - name: KC_CACHE
+              value: ispn
+            - name: KC_CACHE_STACK
+              value: {{ $k.cacheStack | quote }}
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS
+              value: $(POD_IP)
+            # Database
+            - name: KC_DB_URL_HOST
+              value: {{ $db.host | quote }}
+            - name: KC_DB_URL_PORT
+              value: {{ $db.port | quote }}
+            - name: KC_DB_URL_DATABASE
+              value: {{ $db.name | quote }}
+            {{- with $db.urlProperties }}
+            - name: KC_DB_URL_PROPERTIES
+              value: {{ . | quote }}
+            {{- end }}
+            - name: KC_DB_USERNAME
+              value: {{ $db.username | quote }}
+            - name: KC_DB_PASSWORD
+              {{- include "identity.secretKeyRef" (dict "name" $db.existingSecret "key" $db.passwordKey "optional" false) | nindent 14 }}
+            # Bootstrap admin: only used when the master realm is created.
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              {{- include "identity.secretKeyRef" (dict "name" $admin.existingSecret "key" $admin.usernameKey "optional" true) | nindent 14 }}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              {{- include "identity.secretKeyRef" (dict "name" $admin.existingSecret "key" $admin.passwordKey "optional" true) | nindent 14 }}
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_ID
+              {{- include "identity.secretKeyRef" (dict "name" $admin.existingSecret "key" $admin.clientIdKey "optional" false) | nindent 14 }}
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
+              {{- include "identity.secretKeyRef" (dict "name" $admin.existingSecret "key" $admin.clientSecretKey "optional" false) | nindent 14 }}
+            {{- with $k.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $k.extraEnvFrom }}
+          envFrom:
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          {{- with $k.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $k.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $k.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if and $k.shutdownDelaySeconds (semverCompare ">=1.30.0-0" $.Capabilities.KubeVersion.Version) }}
+          # Keeps serving while the load balancer stops sending this pod requests (shutdownDelaySeconds).
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $k.shutdownDelaySeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml $k.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /opt/keycloak/data
+            {{- if include "identity.vaultItems" . }}
+            # The vault: secrets the realm refers to as ${vault.<key>}.
+            - name: vault
+              mountPath: /opt/keycloak/vault
+              readOnly: true
+            {{- end }}
+            {{- with $k.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with $k.extraContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        {{- with include "identity.vaultItems" . }}
+        - name: vault
+          secret:
+            secretName: {{ $.Values.realm.existingSecret }}
+            items:
+              {{- toYaml (fromJsonArray .) | nindent 14 }}
+        {{- end }}
+        {{- with $k.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $k.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $k.affinity }}
+      affinity:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- with $k.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $k.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}

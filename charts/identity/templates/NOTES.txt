@@ -1,0 +1,47 @@
+Keycloak {{ include "identity.imageTag" . }} is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Public URL: {{ include "identity.hostname" . }}
+  Sign-in:  {{ include "identity.hostname" . }}/realms/jagveer/account/
+  OIDC:     {{ include "identity.hostname" . }}/realms/jagveer/.well-known/openid-configuration
+{{- if and (or .Values.ingress.enabled .Values.httpRoute.enabled) (not .Values.routing.exposeAdminConsole) }}
+
+The admin console isn't routed. To use it, set keycloak.hostnameAdmin to
+http://localhost:8080 and run:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "identity.fullname" . }} 8080:{{ .Values.keycloak.service.port }}
+
+then open http://localhost:8080/admin/ and sign in with the bootstrap admin.
+{{- end }}
+
+Check the deployment:
+
+  kubectl --namespace {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- if .Values.configCli.enabled }}
+
+The realm is applied by the Job {{ include "identity.configCli.name" . }} after each install
+and upgrade. If it fails, it stays for inspection:
+
+  kubectl --namespace {{ .Release.Namespace }} logs job/{{ include "identity.configCli.name" . }} --all-containers
+{{- end }}
+
+Secrets, which the chart can't check (a missing key leaves pods in
+CreateContainerConfigError, see `kubectl describe pod`):
+  {{ .Values.database.existingSecret }}: {{ .Values.database.passwordKey }}
+  {{ .Values.keycloak.bootstrapAdmin.existingSecret }}: {{ .Values.keycloak.bootstrapAdmin.clientIdKey }}, {{ .Values.keycloak.bootstrapAdmin.clientSecretKey }} (and optionally {{ .Values.keycloak.bootstrapAdmin.usernameKey }}, {{ .Values.keycloak.bootstrapAdmin.passwordKey }})
+{{- $keys := list }}
+{{- if .Values.configCli.enabled }}
+{{- range splitList "," (include "identity.realm.ids" .) }}
+{{- $keys = append $keys (printf "%s-service-client-secret" .) }}
+{{- end }}
+{{- $keys = append $keys "accounts-admin-client-secret" }}
+{{- end }}
+{{- if .Values.realm.google.enabled }}
+{{- $keys = append $keys "google-client-secret" }}
+{{- end }}
+{{- if .Values.realm.smtp.auth }}
+{{- $keys = append $keys "smtp-password" }}
+{{- end }}
+{{- with $keys }}
+  {{ $.Values.realm.existingSecret }}: {{ join ", " . }}
+{{- end }}

@@ -1,0 +1,36 @@
+# Duplicate Ayrport browser and service bindings for the control plane.
+config:
+  publicUrl: https://account.example.com
+  connectors:
+    enabled: true
+  productLinks:
+    chaox: { appUrl: https://chaox.example.com } # the product in base.yaml
+    gallery: { appUrl: https://gallery.example.com }
+    poetry-garden: { appUrl: https://poetry.example.com }
+  returnUrlOrigins:
+    - https://chaox.example.com
+    - https://gallery.example.com
+    - https://poetry.example.com
+catalog:
+  json:
+    InstallationId: studio
+    Tiers:
+      free: {}
+      pro: {}
+      team: {}
+      enterprise: {}
+    Products:
+      gallery:
+        ProductId: ayrport
+        Name: Gallery
+        ConnectorsEnabled: false
+        Tiers:
+          free: &free
+            Features: []
+            Limits: { games: 0, published_games: 0, upload_bytes_mb: 0, retained_bytes_mb: 0, monthly_delivery_mb: 0, members: 3 }
+      poetry-garden:
+        ProductId: ayrport
+        Name: Poetry Garden
+        ConnectorsEnabled: true
+        Tiers:
+          free: *free

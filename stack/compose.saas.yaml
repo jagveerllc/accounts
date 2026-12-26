@@ -1,0 +1,1032 @@
+# The hosted stack in one compose file: the production Keycloak realm, the control plane, stripe-mock with
+# stripe-state, Mailpit, the stub models and the six apps. Development values only; never deploy this.
+#
+# Two projects use it through `include` and set their own name and ports:
+# - e2e/compose.saas.yaml (project saas-e2e, the ports below): the end-to-end test (e2e/README.md);
+# - dev/compose.yaml (project saas-dev, ports from dev/dev.env): local development (dev/README.md), which adds
+#   host URLs to the realm and the account center and can leave one app out to run it on the host.
+#
+# Everything listens on 127.0.0.1 only (the defaults are the end-to-end test's):
+#
+# | URL                                  | What                                                        |
+# |--------------------------------------|-------------------------------------------------------------|
+# | http://localhost:${ACCOUNTS_PORT}     | Account center (accounts-web); /api goes to accounts-api    |
+# | http://localhost:${ACCOUNTS_API_PORT} | accounts-api itself, for /v1 from scripts (cluster-internal) |
+# | http://localhost:${ARXTIC_PORT}       | Arxtic                                                      |
+# | http://localhost:${BIOSTOX_PORT}      | Biostox                                                     |
+# | http://localhost:${CHAOX_PORT}        | Chaox                                                       |
+# | http://localhost:${CAXADIA_PORT}      | Caxadia                                                     |
+# | http://localhost:${AYRPORT_PORT}      | Ayrport                                                     |
+# | http://localhost:${XYGNAL_PORT}       | Xygnal                                                      |
+# | http://localhost:${MINIO_PORT}        | MinIO (Chaox's object storage)                             |
+# | http://localhost:${KEYCLOAK_PORT}     | Keycloak (admin console: admin / admin)                     |
+# | http://localhost:${MAILPIT_PORT}      | Mailpit: every email Keycloak and the control plane send    |
+# | http://localhost:${MODEL_PORT}        | The stub model's call log (/_calls): Biostox and Chaox      |
+# | http://localhost:${ARXTIC_MODEL_PORT} | Arxtic's stub model's call log (/_calls)                    |
+# | http://localhost:${STRIPE_PORT}       | stripe-state's test controls (/_e2e/...)                    |
+# | http://localhost:${SITE_JAGVEER_PORT} | jagveer.com (profile sites)                                 |
+# | http://localhost:${SITE_CHAOX_PORT}   | chaox.io: landing, pricing, docs (profile sites)            |
+# | http://localhost:${SITE_ARXTIC_PORT}  | arxtic.ai (profile sites)                                   |
+# | http://localhost:${SITE_BIOSTOX_PORT} | biostox.ai (profile sites)                                  |
+# | http://localhost:${SITE_CAXADIA_PORT} | caxadia.com (profile sites)                                 |
+# | http://localhost:${SITE_AYRPORT_PORT} | ayrport.com (profile sites)                                 |
+# | http://localhost:${SITE_XYGNAL_PORT}  | xygnal.ai (profile sites)                                   |
+#
+# What runs:
+# - postgres: one server with a database for keycloak, accounts and each product (postgres/init.sql).
+# - keycloak: identity/Dockerfile, with the production realm as code applied by three one-shot services
+#   the way compose.identity.yaml does it (secret check, keycloak-config-cli, admin permissions), local URLs
+#   for every client, Google sign-in off and SMTP to mailpit. No users: the test registers its own, and
+#   dev/seed.mjs creates development accounts.
+# - accounts-api and accounts-web: the control plane, with the claim sync and Keycloak event workers, email
+#   through mailpit, deploy/catalog.example.json as the catalog, and billing against stripe-mock through
+#   stripe-state.
+# - stripe-mock, and stripe-state in front of it (stripe-state.mjs says why).
+# - Every app: its backend and frontend, built from its checkout (ARXTIC_DIR and so on), with the same settings for
+#   Accounts: its own sign-in client `<app>`, and `<app>-service` for the service API.
+# - arxtic-* and biostox-*: each also has a worker, and a stub model as an OpenAI-compatible provider: model-stub.mjs
+#   for Biostox, and Arxtic's own (arxtic-model, below) for Arxtic.
+# - arxtic-collab: Arxtic's collab service (documents' real-time editing state), built from its checkout too. The
+#   API and the worker call its internal API (8081); the frontend proxies /collab to its WebSocket port (8080).
+#   Without it Arxtic can't create or open documents (502 collab-unavailable).
+# - arxtic-model: Arxtic's end-to-end stub model (test/stub-model/server.mjs in its checkout, Arxtic's CONTRACTS
+#   C15), mounted read-only, so it always matches the Arxtic being built: it reads Arxtic's section and assistant
+#   prompts and answers with block patches that verify, 1,000 + 200 tokens a call. It serves only e2e-arxtic.
+# - chaox-*: the stub model as well, plus its cloudrunner and MinIO, as Chaox's compose.yaml runs them.
+#   The cloudrunner is the cloudrunner-standalone image (docker/runtime.Dockerfile): checks and server runs of the
+#   Python simulations are subprocesses of its container (EXECUTOR=process, not a sandbox), which upload their
+#   recordings through it to MinIO and call back to chaox-backend. Simulations need no build, so no compiler or
+#   builder.
+# - caxadia-*: background jobs run in the backend (Jobs:Enabled). Chat is off. Media are stored in its database
+#   (Storage:Provider=database).
+# - ayrport-*: uploads are processed locally into the ayrport-data volume; games are served from their own origins,
+#   http://g-l<launch id>.games.ayrport.localhost:${AYRPORT_PORT}, through the frontend (a Chromium browser resolves
+#   *.localhost).
+# - xygnal-*: the worker runs in the backend (App:Role=all). Web research (Gemini) and connected delivery are off.
+# - site-*: the public websites (jagveer.com and the product sites chaox.io, arxtic.ai, biostox.ai, caxadia.com,
+#   ayrport.com, xygnal.ai), built from a checkout of their repository (MARKETING_DIR), which isn't open source, in the profile
+#   `sites`: dev/ starts them when that checkout is there, the end-to-end test doesn't. The product sites build the docs that scripts/fetch-docs.mjs last fetched into that
+#   checkout (dev/Makefile runs it first), or a placeholder docs page. Their links go to the production domains.
+#
+# Browsers reach Keycloak on localhost; containers use http://keycloak:8080, which
+# KC_HOSTNAME_BACKCHANNEL_DYNAMIC allows while the issuer stays the browser URL, so every token validates
+# everywhere.
+#
+# Relative paths below are relative to this directory (stack/), also when included. ARXTIC_DIR, BIOSTOX_DIR,
+# CAXADIA_DIR, CHAOX_DIR, AYRPORT_DIR, XYGNAL_DIR and MARKETING_DIR default to the checkouts next to this repository's
+# (../../arxtic from here); set them to absolute paths otherwise.
+
+# The public websites: static nginx images (port 8080, /health), read-only like in production.
+x-site: &site
+  profiles: [sites]
+  pull_policy: build
+  read_only: true
+  tmpfs:
+    - /tmp
+
+x-keycloak-image: &keycloak-image
+  build:
+    context: ../identity
+    dockerfile: Dockerfile
+  image: saas-stack-keycloak:local
+  pull_policy: build
+
+x-admin-login: &admin-login
+  # Keycloak's bootstrap admin service account in the master realm.
+  KEYCLOAK_URL: http://keycloak:8080
+  KEYCLOAK_CLIENTID: bootstrap-admin
+  KEYCLOAK_CLIENTSECRET: stackBootstrapAdminSecret
+
+x-realm-secrets: &realm-secrets
+  # The confidential clients' secrets (letters and digits, as Terraform makes them).
+  ARXTIC_SERVICE_CLIENT_SECRET: stackArxticServiceSecret
+  BIOSTOX_SERVICE_CLIENT_SECRET: stackBiostoxServiceSecret
+  CAXADIA_SERVICE_CLIENT_SECRET: stackCaxadiaServiceSecret
+  CHAOX_SERVICE_CLIENT_SECRET: stackChaoxServiceSecret
+  AYRPORT_SERVICE_CLIENT_SECRET: stackAyrportServiceSecret
+  XYGNAL_SERVICE_CLIENT_SECRET: stackXygnalServiceSecret
+  ACCOUNTS_ADMIN_CLIENT_SECRET: stackAccountsAdminSecret
+
+x-keycloak-healthcheck: &keycloak-healthcheck
+  # The image has no curl; bash's /dev/tcp reaches the management port.
+  test:
+    - CMD-SHELL
+    - >-
+      exec 3<>/dev/tcp/127.0.0.1/9000 &&
+      printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+      grep -q '^HTTP/1[.]1 200 ' <&3
+  interval: 5s
+  timeout: 5s
+  retries: 60
+  start_period: 20s
+
+x-dotnet-healthcheck: &dotnet-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 180s
+  start_interval: 2s
+
+# Containers on the compose network (the frontends' nginx) may set X-Forwarded-*.
+x-forwarded: &forwarded
+  ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
+  ForwardedHeaders__KnownNetworks__1: 192.168.0.0/16
+  ForwardedHeaders__KnownNetworks__2: 10.0.0.0/8
+
+# How an app finds Accounts: everything about people, workspaces, plans and usage. Its client secret is with each app.
+x-accounts-client: &accounts-client
+  Accounts__Url: http://localhost:${ACCOUNTS_PORT:-18600}
+  Accounts__ApiUrl: http://accounts-api:8080
+  Accounts__Issuer: http://localhost:${KEYCLOAK_PORT:-18680}/realms/jagveer
+  Accounts__MetadataAddress: http://keycloak:8080/realms/jagveer/.well-known/openid-configuration
+
+# What Arxtic, Biostox, Chaox and Xygnal share: Accounts, the database server and the stub model.
+x-app-environment: &app-environment
+  <<: [*forwarded, *accounts-client]
+  ASPNETCORE_ENVIRONMENT: Production
+  Database__Host: postgres
+  Database__Port: "5432"
+  Database__SslMode: Disable
+  Ai__Provider: openai
+  Ai__BaseUrl: http://model:8080/v1
+  Ai__ApiKey: ""
+
+x-arxtic-image: &arxtic-image
+  image: saas-stack-arxtic-backend:local
+  build:
+    context: ${ARXTIC_DIR:-../../arxtic}
+    dockerfile: docker/backend.Dockerfile
+  pull_policy: build
+
+# Arxtic's collab secrets, the same for its API, worker and collab service: the internal API's bearer secret and the
+# collab token signing secret (32+ characters each, different). Development values, but not Arxtic's public compose
+# defaults: its API refuses those (the prefix compose-dev-only-) when people sign in.
+x-arxtic-collab-secrets: &arxtic-collab-secrets
+  Collab__InternalSecret: stack-arxtic-collab-internal-secret-development
+  Collab__TokenSecret: stack-arxtic-collab-token-secret-development
+
+x-arxtic-environment: &arxtic-environment
+  <<: [*app-environment, *arxtic-collab-secrets]
+  App__PublicUrl: http://localhost:${ARXTIC_PORT:-18610}
+  # Signs file, export and unsubscribe links, and encrypts connector credentials and hook secrets (32+ characters).
+  App__SigningSecret: stack-arxtic-signing-secret-development
+  Database__Name: arxtic
+  Database__Username: arxtic
+  Database__Password: arxtic
+  Accounts__ClientSecret: stackArxticServiceSecret
+  # Arxtic's own stub model (arxtic-model), which answers only this model; no separate fast model.
+  Ai__BaseUrl: http://arxtic-model:8080/v1
+  Ai__Model: e2e-arxtic
+  Ai__FastModel: ""
+  Worker__PollIntervalMs: "1000"
+  # Documents: the collab service's internal API.
+  Collab__Url: http://arxtic-collab:8081
+
+x-biostox-image: &biostox-image
+  image: saas-stack-biostox-backend:local
+  build:
+    context: ${BIOSTOX_DIR:-../../biostox}
+    dockerfile: docker/backend.Dockerfile
+  pull_policy: build
+
+x-biostox-environment: &biostox-environment
+  <<: *app-environment
+  App__PublicUrl: http://localhost:${BIOSTOX_PORT:-18620}
+  Database__Name: biostox
+  Database__Username: biostox
+  Database__Password: biostox
+  Accounts__ClientSecret: stackBiostoxServiceSecret
+  # Encrypts the addresses that briefings are posted to (32+ characters); a development value.
+  App__SigningSecret: stack-biostox-signing-secret-development
+  Ai__Model: e2e-biostox
+  # No live sources from the stack: Explore shows the bundled collection. BIOSTOX_INGESTION_ENABLED=true fetches
+  # ClinicalTrials.gov, NIH RePORTER, NSF, the default feeds and bio.tools as a real install does.
+  Ingestion__Enabled: ${BIOSTOX_INGESTION_ENABLED:-false}
+
+x-chaox-build: &chaox-build
+  context: ${CHAOX_DIR:-../../chaox}
+
+# Chaox's object storage (STORAGE_* and S3_*) for its cloudrunner and the bucket init, and the callback secret the
+# cloudrunner shares with the API (CallbackAuth:SharedSecret). Simulations never get them.
+x-chaox-storage: &chaox-storage
+  STORAGE_PROVIDER: s3
+  STORAGE_BUCKET: chaox
+  S3_ENDPOINT: http://minio:9000
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: minioadmin
+  S3_SECRET_ACCESS_KEY: minioadmin
+  S3_FORCE_PATH_STYLE: "true"
+  CALLBACK_SECRET: stack-chaox-callback-secret
+
+x-caxadia-build: &caxadia-build
+  context: ${CAXADIA_DIR:-../../caxadia}
+
+# Caxadia Chat is off in this stack: it has no provider.
+x-caxadia-environment: &caxadia-environment
+  <<: [*forwarded, *accounts-client]
+  ASPNETCORE_ENVIRONMENT: Production
+  App__PublicUrl: http://localhost:${CAXADIA_PORT:-18660}
+  # Signs media URLs (32+ characters); a development value.
+  App__SigningSecret: stack-caxadia-signing-secret-development
+  Database__Host: postgres
+  Database__Port: "5432"
+  Database__Name: caxadia
+  Database__Username: caxadia
+  Database__Password: caxadia
+  Database__SslMode: Disable
+  Database__Migrate: startup
+  Accounts__ClientSecret: stackCaxadiaServiceSecret
+  Ai__Provider: none
+  Storage__Provider: database
+  Jobs__Enabled: "true"
+
+x-ayrport-build: &ayrport-build
+  context: ${AYRPORT_DIR:-../../ayrport}
+
+# Ayrport's settings (its docs/configuration.md). Development is what allows local storage and processing, and http
+# game origins.
+x-ayrport-environment: &ayrport-environment
+  <<: [*forwarded, *accounts-client]
+  ASPNETCORE_ENVIRONMENT: Development
+  App__PublicUrl: http://localhost:${AYRPORT_PORT:-18640}
+  Database__Host: postgres
+  Database__Port: "5432"
+  Database__Name: ayrport
+  Database__Username: ayrport
+  Database__Password: ayrport
+  Database__SslMode: Disable
+  Database__MaxPoolSize: "10"
+  Database__Migrate: startup
+  Accounts__ClientSecret: stackAyrportServiceSecret
+  Storage__Mode: local
+  Storage__Root: /app/data
+  Processing__Mode: local
+  GameDelivery__Enabled: "true"
+  GameDelivery__RootDomain: games.ayrport.localhost
+  GameDelivery__Scheme: http
+  GameDelivery__Port: ${AYRPORT_PORT:-18640}
+  GameDelivery__AppOrigin: http://localhost:${AYRPORT_PORT:-18640}
+
+x-xygnal-build: &xygnal-build
+  context: ${XYGNAL_DIR:-../../xygnal}
+
+x-xygnal-environment: &xygnal-environment
+  <<: *app-environment
+  App__PublicUrl: http://localhost:${XYGNAL_PORT:-18670}
+  Database__Name: xygnal
+  Database__Username: xygnal
+  Database__Password: xygnal
+  Accounts__ClientSecret: stackXygnalServiceSecret
+  App__SigningSecret: stack-xygnal-signing-secret-development
+  Ai__Provider: none
+  Delivery__Enabled: "false"
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      # Keycloak signs in with the vault's SMTP password (../identity/dev/vault), the control plane with its own.
+      MP_SMTP_AUTH: keycloak:dev-smtp-password accounts:stack-accounts-smtp-password
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-18625}:8025"
+
+  # --- Keycloak with the production realm --------------------------------------
+  keycloak:
+    <<: *keycloak-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-18680}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      # Created on the first start only (the database volume keeps them).
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: stackBootstrapAdminSecret
+      KC_LOG_LEVEL: ${KC_LOG_LEVEL:-info}
+    volumes:
+      # The vault: the Google and SMTP secrets, one file per key (development values).
+      - ../identity/dev/vault:/opt/keycloak/vault:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-18680}:8080"
+    healthcheck: *keycloak-healthcheck
+
+  keycloak-config-check:
+    <<: *keycloak-image
+    entrypoint: ["/opt/keycloak/realm-config/scripts/check-secrets.sh"]
+    restart: "no"
+    environment:
+      <<: *realm-secrets
+
+  keycloak-config-cli:
+    # 6.5.1, not 6.6.0: 6.6.0 substitutes after parsing YAML and fails on a variable that holds a list
+    # (adorsys/keycloak-config-cli#1796), which the realm's redirect URIs are. identity/README.md has the pins.
+    image: docker.io/adorsys/keycloak-config-cli:6.5.1-26.5.5@sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      keycloak-config-check:
+        condition: service_completed_successfully
+    restart: "no"
+    volumes:
+      # The production realm only; no development users.
+      - ../identity/realm:/config/realm:ro
+    environment:
+      <<: [*admin-login, *realm-secrets]
+      KEYCLOAK_GRANTTYPE: client_credentials
+      KEYCLOAK_AVAILABILITYCHECK_ENABLED: "true"
+      KEYCLOAK_AVAILABILITYCHECK_TIMEOUT: 120s
+      IMPORT_FILES_LOCATIONS: /config/realm/*.yaml
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"
+      IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY: "false"
+      IMPORT_MANAGED_CLIENTSCOPE: no-delete
+      IMPORT_MANAGED_CLIENTSCOPEMAPPING: no-delete
+      IMPORT_CACHE_ENABLED: "true"
+      # --- Realm values (identity/README.md lists them all) ---
+      ARXTIC_ROOT_URL: http://localhost:${ARXTIC_PORT:-18610}
+      ARXTIC_REDIRECT_URIS: '["http://localhost:${ARXTIC_PORT:-18610}/auth/callback"]'
+      ARXTIC_POST_LOGOUT_REDIRECT_URIS: http://localhost:${ARXTIC_PORT:-18610}/
+      BIOSTOX_ROOT_URL: http://localhost:${BIOSTOX_PORT:-18620}
+      BIOSTOX_REDIRECT_URIS: '["http://localhost:${BIOSTOX_PORT:-18620}/auth/callback"]'
+      BIOSTOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:${BIOSTOX_PORT:-18620}/
+      CAXADIA_ROOT_URL: http://localhost:${CAXADIA_PORT:-18660}
+      CAXADIA_REDIRECT_URIS: '["http://localhost:${CAXADIA_PORT:-18660}/auth/callback"]'
+      CAXADIA_POST_LOGOUT_REDIRECT_URIS: http://localhost:${CAXADIA_PORT:-18660}/
+      CHAOX_ROOT_URL: http://localhost:${CHAOX_PORT:-18630}
+      CHAOX_REDIRECT_URIS: '["http://localhost:${CHAOX_PORT:-18630}/auth/callback"]'
+      CHAOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:${CHAOX_PORT:-18630}/
+      AYRPORT_ROOT_URL: http://localhost:${AYRPORT_PORT:-18640}
+      AYRPORT_REDIRECT_URIS: '["http://localhost:${AYRPORT_PORT:-18640}/auth/callback"]'
+      AYRPORT_POST_LOGOUT_REDIRECT_URIS: http://localhost:${AYRPORT_PORT:-18640}/
+      XYGNAL_ROOT_URL: http://localhost:${XYGNAL_PORT:-18670}
+      XYGNAL_REDIRECT_URIS: '["http://localhost:${XYGNAL_PORT:-18670}/auth/callback"]'
+      XYGNAL_POST_LOGOUT_REDIRECT_URIS: http://localhost:${XYGNAL_PORT:-18670}/
+      ACCOUNT_CENTER_ROOT_URL: http://localhost:${ACCOUNTS_PORT:-18600}
+      ACCOUNT_CENTER_REDIRECT_URIS: '["http://localhost:${ACCOUNTS_PORT:-18600}/auth/callback"]'
+      ACCOUNT_CENTER_POST_LOGOUT_REDIRECT_URIS: http://localhost:${ACCOUNTS_PORT:-18600}/
+      # Google sign-in needs a real OAuth client: off.
+      GOOGLE_ENABLED: "false"
+      GOOGLE_CLIENT_ID: stack-google-client-id
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@login.localhost
+      SMTP_AUTH: "true"
+      SMTP_USER: keycloak
+      SMTP_STARTTLS: "false"
+
+  keycloak-admin-permissions:
+    <<: *keycloak-image
+    entrypoint: ["/opt/keycloak/realm-config/scripts/admin-permissions.sh"]
+    depends_on:
+      keycloak-config-cli:
+        condition: service_completed_successfully
+    restart: "no"
+    environment:
+      <<: *admin-login
+
+  # --- Billing: stripe-mock, and stripe-state in front of it ------------------
+  stripe-mock:
+    image: stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf
+
+  stripe-state:
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    command: ["node", "/stack/stripe-state.mjs"]
+    environment:
+      STRIPE_MOCK_URL: http://stripe-mock:12111
+      CATALOG: /stack/catalog.json
+    volumes:
+      - ./stripe-state.mjs:/stack/stripe-state.mjs:ro
+      - ../deploy/catalog.example.json:/stack/catalog.json:ro
+    ports:
+      - "127.0.0.1:${STRIPE_PORT:-18611}:12111"
+    depends_on:
+      stripe-mock:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:12111/health"]
+      interval: 3s
+      retries: 20
+
+  # --- The control plane -------------------------------------------------------
+  accounts-api:
+    image: saas-stack-accounts-api:local
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    pull_policy: build
+    volumes:
+      # The example catalog, as compose.yaml uses it.
+      - ../deploy/catalog.example.json:/app/config/catalog.json:ro
+    ports:
+      - "127.0.0.1:${ACCOUNTS_API_PORT:-18601}:8080"
+    environment:
+      <<: *forwarded
+      ASPNETCORE_ENVIRONMENT: Production
+      App__PublicUrl: http://localhost:${ACCOUNTS_PORT:-18600}
+      # Development allows Stripe:ApiBase (stripe-mock) and maps the credit grant endpoint; it is refused
+      # unless App:PublicUrl is on localhost.
+      App__Environment: Development
+      # Who decides on reports: the account that e2e/run.mjs makes in Keycloak. For your own, its ID.
+      Operator__Subjects__0: ${OPERATOR_SUBJECT:-0be2a702-0000-4000-8000-000000000001}
+      App__ReturnUrlOrigins__0: http://localhost:${ARXTIC_PORT:-18610}
+      App__ReturnUrlOrigins__1: http://localhost:${BIOSTOX_PORT:-18620}
+      App__ReturnUrlOrigins__2: http://localhost:${CHAOX_PORT:-18630}
+      App__ReturnUrlOrigins__3: http://localhost:${CAXADIA_PORT:-18660}
+      App__ReturnUrlOrigins__4: http://localhost:${AYRPORT_PORT:-18640}
+      App__ReturnUrlOrigins__5: http://localhost:${XYGNAL_PORT:-18670}
+      # The stack's apps and websites (the Apps menu, the workspace overview). The websites answer only in the
+      # profile sites.
+      App__ProductLinks__arxtic__AppUrl: http://localhost:${ARXTIC_PORT:-18610}
+      App__ProductLinks__arxtic__SiteUrl: http://localhost:${SITE_ARXTIC_PORT:-18652}
+      App__ProductLinks__biostox__AppUrl: http://localhost:${BIOSTOX_PORT:-18620}
+      App__ProductLinks__biostox__SiteUrl: http://localhost:${SITE_BIOSTOX_PORT:-18653}
+      App__ProductLinks__chaox__AppUrl: http://localhost:${CHAOX_PORT:-18630}
+      App__ProductLinks__chaox__SiteUrl: http://localhost:${SITE_CHAOX_PORT:-18651}
+      App__ProductLinks__caxadia__AppUrl: http://localhost:${CAXADIA_PORT:-18660}
+      App__ProductLinks__caxadia__SiteUrl: http://localhost:${SITE_CAXADIA_PORT:-18654}
+      App__ProductLinks__ayrport__AppUrl: http://localhost:${AYRPORT_PORT:-18640}
+      App__ProductLinks__ayrport__SiteUrl: http://localhost:${SITE_AYRPORT_PORT:-18655}
+      App__ProductLinks__xygnal__AppUrl: http://localhost:${XYGNAL_PORT:-18670}
+      App__ProductLinks__xygnal__SiteUrl: http://localhost:${SITE_XYGNAL_PORT:-18656}
+      Database__Host: postgres
+      Database__Port: "5432"
+      Database__Name: accounts
+      Database__Username: accounts
+      Database__Password: accounts
+      Database__SslMode: Disable
+      Database__Migrate: startup
+      Accounts__Issuer: http://localhost:${KEYCLOAK_PORT:-18680}/realms/jagveer
+      Accounts__MetadataAddress: http://keycloak:8080/realms/jagveer/.well-known/openid-configuration
+      Keycloak__BaseUrl: http://keycloak:8080
+      Keycloak__Realm: jagveer
+      Keycloak__ClientId: accounts-admin
+      Keycloak__ClientSecret: stackAccountsAdminSecret
+      Email__Provider: smtp
+      Email__From: no-reply@account.localhost
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: "1025"
+      Email__Smtp__Username: accounts
+      Email__Smtp__Password: stack-accounts-smtp-password
+      Email__Smtp__Security: none
+      BugReports__Email: bugs@example.com
+      Billing__Provider: stripe
+      Stripe__ApiBase: http://stripe-state:12111
+      Stripe__ApiKey: sk_test_stack
+      Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET:-whsec_saas_stack}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      stripe-state:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Accounts.Api.dll", "--healthcheck", "ready"]
+
+  accounts-web:
+    image: saas-stack-accounts-web:local
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://accounts-api:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680}
+    ports:
+      - "127.0.0.1:${ACCOUNTS_PORT:-18600}:8080"
+    depends_on:
+      accounts-api:
+        condition: service_healthy
+
+  # --- The stub models ---------------------------------------------------------
+  # Biostox's and Chaox's (model-stub.mjs).
+  model:
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    command: ["node", "/stack/model-stub.mjs"]
+    volumes:
+      - ./model-stub.mjs:/stack/model-stub.mjs:ro
+    ports:
+      - "127.0.0.1:${MODEL_PORT:-18690}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      retries: 20
+
+  # Arxtic's own (test/stub-model/server.mjs in its checkout): every interface inside the container (its default is
+  # loopback), published on loopback like everything else.
+  arxtic-model:
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    command: ["node", "/stub/server.mjs"]
+    environment:
+      STUB_HOST: 0.0.0.0
+    volumes:
+      - ${ARXTIC_DIR:-../../arxtic}/test/stub-model/server.mjs:/stub/server.mjs:ro
+    ports:
+      - "127.0.0.1:${ARXTIC_MODEL_PORT:-18691}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      retries: 20
+
+  # --- Arxtic ------------------------------------------------------------------
+  arxtic-backend:
+    <<: *arxtic-image
+    environment:
+      <<: *arxtic-environment
+      App__Role: api
+      Database__Migrate: startup
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+      arxtic-model:
+        condition: service_healthy
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Arxtic.Api.dll", "--healthcheck", "ready"]
+
+  arxtic-worker:
+    <<: *arxtic-image
+    environment:
+      <<: *arxtic-environment
+      App__Role: worker
+      Database__Migrate: skip
+    depends_on:
+      arxtic-backend:
+        condition: service_healthy
+
+  # Real-time document editing: its own database settings and the collab secrets, nothing else of the API's. It
+  # starts once the API has migrated the database, and stores every open document before it stops.
+  arxtic-collab:
+    image: saas-stack-arxtic-collab:local
+    build:
+      context: ${ARXTIC_DIR:-../../arxtic}
+      dockerfile: docker/collab.Dockerfile
+    pull_policy: build
+    environment:
+      <<: *arxtic-collab-secrets
+      Database__Host: postgres
+      Database__Port: "5432"
+      Database__Name: arxtic
+      Database__Username: arxtic
+      Database__Password: arxtic
+      Database__SslMode: Disable
+    stop_grace_period: 30s
+    depends_on:
+      arxtic-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+      start_interval: 2s
+
+  arxtic-frontend:
+    image: saas-stack-arxtic-frontend:local
+    build:
+      context: ${ARXTIC_DIR:-../../arxtic}
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://arxtic-backend:8080
+      # Exactly /collab goes to the collab service's WebSocket port.
+      COLLAB_UPSTREAM: http://arxtic-collab:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: ""
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${ARXTIC_PORT:-18610}:8080"
+    depends_on:
+      arxtic-backend:
+        condition: service_healthy
+      arxtic-collab:
+        condition: service_started
+
+  # --- Biostox -----------------------------------------------------------------
+  biostox-backend:
+    <<: *biostox-image
+    environment:
+      <<: *biostox-environment
+      App__Role: api
+      Database__Migrate: startup
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Biostox.Api.dll", "--healthcheck", "ready"]
+
+  biostox-worker:
+    <<: *biostox-image
+    environment:
+      <<: *biostox-environment
+      App__Role: worker
+      Database__Migrate: skip
+    depends_on:
+      biostox-backend:
+        condition: service_healthy
+
+  biostox-frontend:
+    image: saas-stack-biostox-frontend:local
+    build:
+      context: ${BIOSTOX_DIR:-../../biostox}
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://biostox-backend:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: ""
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${BIOSTOX_PORT:-18620}:8080"
+    depends_on:
+      biostox-backend:
+        condition: service_healthy
+
+  # --- Chaox -------------------------------------------------------------------
+  minio:
+    image: cgr.dev/chainguard/minio:latest@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-18641}:9000"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /minio/health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 && [[ $$status == *' 200 '* ]]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-init:
+    image: saas-stack-chaox-objstore:local
+    build:
+      <<: *chaox-build
+      dockerfile: docker/objstore.Dockerfile
+    pull_policy: build
+    command: ["mb", "s3://chaox"]
+    environment:
+      <<: *chaox-storage
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  # Checks and server runs, each a subprocess of this container (EXECUTOR=process) that talks only to the cloudrunner
+  # (a one-time token per run), as in Chaox's compose.yaml: a read-only image without capabilities, run workspaces in
+  # /tmp. Not a sandbox: simulations run as the container's user.
+  chaox-cloudrunner:
+    image: saas-stack-chaox-cloudrunner-standalone:local
+    build:
+      <<: *chaox-build
+      dockerfile: docker/runtime.Dockerfile
+      target: cloudrunner-standalone
+    pull_policy: build
+    read_only: true
+    tmpfs:
+      # Run workspaces (recordings before upload) and the simulations' temp files.
+      - /tmp:size=2g,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      <<: *chaox-storage
+      EXECUTOR: process
+      # One run at a time (Chaox's compose: 2) and two checks, to spare the machine.
+      PROCESS_MAX_CONCURRENCY: "1"
+      MAX_CONCURRENT_CHECKS: "2"
+      RUN_MAX_OUTPUT_MB: "512"
+      # Data files a run may get, in step with the API's Data:* (Chaox's defaults on both sides).
+      MAX_DATA_FILES: "20"
+      MAX_DATA_BYTES: "104857600"
+      # With the /api suffix: relative callback URLs are appended to it.
+      CALLBACK_BASE_URL: http://chaox-backend:8080/api
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - /opt/chaox/bin/python
+        - -I
+        - -c
+        - >-
+          import urllib.request, sys;
+          sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3).status == 200 else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+      start_interval: 2s
+
+  chaox-backend:
+    image: saas-stack-chaox-backend:local
+    build:
+      <<: *chaox-build
+      dockerfile: docker/backend.Dockerfile
+    pull_policy: build
+    environment:
+      <<: *app-environment
+      App__PublicUrl: http://localhost:${CHAOX_PORT:-18630}
+      Database__Name: chaox
+      Database__Username: chaox
+      Database__Password: chaox
+      Database__Migrate: startup
+      Accounts__ClientSecret: stackChaoxServiceSecret
+      Ai__Model: e2e-chaox
+      Storage__Provider: s3
+      Storage__Bucket: chaox
+      Storage__S3__Endpoint: http://minio:9000
+      Storage__S3__AccessKey: minioadmin
+      Storage__S3__SecretKey: minioadmin
+      App__SigningSecret: stack-chaox-signing-secret-development
+      # Signs the API's requests to the cloudrunner and verifies its callbacks.
+      CallbackAuth__SharedSecret: stack-chaox-callback-secret
+      # Server runs and checks (features.serverRuns); the AI agent checks and runs its code there too.
+      CloudRunner__BaseUrl: http://chaox-cloudrunner:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Chaox.Api.dll", "--healthcheck", "ready"]
+
+  chaox-frontend:
+    image: saas-stack-chaox-frontend:local
+    build:
+      <<: *chaox-build
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://chaox-backend:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: ""
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${CHAOX_PORT:-18630}:8080"
+    depends_on:
+      chaox-backend:
+        condition: service_healthy
+
+  # --- Caxadia -----------------------------------------------------------------
+  caxadia-backend:
+    image: saas-stack-caxadia-backend:local
+    build:
+      <<: *caxadia-build
+      dockerfile: docker/backend.Dockerfile
+    pull_policy: build
+    environment:
+      <<: *caxadia-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Caxadia.Api.dll", "--healthcheck", "ready"]
+
+  caxadia-frontend:
+    image: saas-stack-caxadia-frontend:local
+    build:
+      <<: *caxadia-build
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://caxadia-backend:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: ""
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${CAXADIA_PORT:-18660}:8080"
+    depends_on:
+      caxadia-backend:
+        condition: service_healthy
+
+  # --- Ayrport ------------------------------------------------------------------
+  ayrport-backend:
+    image: saas-stack-ayrport-backend:local
+    build:
+      <<: *ayrport-build
+      dockerfile: docker/backend.Dockerfile
+      target: local    # with the processor of uploads, which a cluster runs as a Job
+    pull_policy: build
+    environment:
+      <<: *ayrport-environment
+    volumes:
+      - ayrport-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Ayrport.Api.dll", "--healthcheck", "ready"]
+
+  ayrport-frontend:
+    image: saas-stack-ayrport-frontend:local
+    build:
+      <<: *ayrport-build
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://ayrport-backend:8080
+      # Every game origin (g-l<launch id>.games.ayrport.localhost) reaches the backend through this nginx.
+      GAME_DELIVERY_ROOT_DOMAIN: games.ayrport.localhost
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: http://*.games.ayrport.localhost:${AYRPORT_PORT:-18640}
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${AYRPORT_PORT:-18640}:8080"
+    depends_on:
+      ayrport-backend:
+        condition: service_healthy
+
+  # --- Xygnal --------------------------------------------------------------------
+  xygnal-backend:
+    image: saas-stack-xygnal-backend:local
+    build:
+      <<: *xygnal-build
+      dockerfile: docker/backend.Dockerfile
+    pull_policy: build
+    environment:
+      <<: *xygnal-environment
+      App__Role: all
+      Database__Migrate: startup
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-admin-permissions:
+        condition: service_completed_successfully
+      accounts-api:
+        condition: service_healthy
+    healthcheck:
+      <<: *dotnet-healthcheck
+      test: ["CMD", "dotnet", "Xygnal.Api.dll", "--healthcheck", "ready"]
+
+  xygnal-frontend:
+    image: saas-stack-xygnal-frontend:local
+    build:
+      <<: *xygnal-build
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+    pull_policy: build
+    environment:
+      API_UPSTREAM: http://xygnal-backend:8080
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
+      CSP_FRAME_SRC: ""
+      CSP_SCRIPT_SRC: ""
+    ports:
+      - "127.0.0.1:${XYGNAL_PORT:-18670}:8080"
+    depends_on:
+      xygnal-backend:
+        condition: service_healthy
+
+  # --- The public websites (profile sites) ---------------------------------------
+  site-jagveer:
+    <<: *site
+    image: saas-stack-site-jagveer:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: sites/jagveer/docker/Dockerfile
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_JAGVEER_PORT:-18650}:8080"
+  site-chaox:
+    <<: *site
+    image: saas-stack-site-chaox:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: chaox
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_CHAOX_PORT:-18651}:8080"
+  site-arxtic:
+    <<: *site
+    image: saas-stack-site-arxtic:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: arxtic
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_ARXTIC_PORT:-18652}:8080"
+  site-biostox:
+    <<: *site
+    image: saas-stack-site-biostox:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: biostox
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_BIOSTOX_PORT:-18653}:8080"
+  site-caxadia:
+    <<: *site
+    image: saas-stack-site-caxadia:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: caxadia
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_CAXADIA_PORT:-18654}:8080"
+  site-ayrport:
+    <<: *site
+    image: saas-stack-site-ayrport:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: ayrport
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_AYRPORT_PORT:-18655}:8080"
+  site-xygnal:
+    <<: *site
+    image: saas-stack-site-xygnal:local
+    build:
+      context: ${MARKETING_DIR:-../../marketing}
+      dockerfile: packages/site-kit/docker/Dockerfile
+      args:
+        SITE: xygnal
+      secrets: [npmrc]
+    ports:
+      - "127.0.0.1:${SITE_XYGNAL_PORT:-18656}:8080"
+
+volumes:
+  postgres-data:
+  minio-data:
+  ayrport-data:
+
+# The frontend builds' login for the private registry of the shared packages (cloudbuild/packages.py).
+secrets:
+  npmrc:
+    file: ${NPMRC:-/dev/null}

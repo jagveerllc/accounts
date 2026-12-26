@@ -1,0 +1,76 @@
+# The hosted stack's end-to-end test on Cloud Build, run before a production release or by hand (e2e/README.md, "CI"):
+# Keycloak with the production realm and the control plane from this commit, and the six apps built from their
+# repositories at the refs below, driven by e2e/run.mjs in headless Chrome. The build
+# clones the app repositories with read tokens from the build project's GitHub connection ($_CONNECTION), so it runs as cloudbuild-ci,
+# which may get those tokens and nothing else. Screenshots go to $_CI_REPORTS/$BUILD_ID/reports/e2e-screenshots/,
+# whatever the result.
+#
+# It builds about eighteen images and runs them all at once, so it needs 32 vCPUs. The build project's worker pool "e2e" has
+# such machines for this test alone: a run never holds up another build. It takes about 20 minutes.
+
+substitutions:
+  _CONNECTION: ""
+  _NPM_REGISTRY: ""
+  _NUGET_REPOSITORY: ""
+  _PACKAGE_READER: ""
+  _CI_REPORTS: ""
+  _TEST_COMMIT: ""
+  # A branch, release tag (vX.Y.Z) or full commit SHA of each app.
+  _ARXTIC_REF: main
+  _BIOSTOX_REF: main
+  _CAXADIA_REF: main
+  _CHAOX_REF: main
+  _AYRPORT_REF: main
+  _XYGNAL_REF: main
+  # The numbers of the scenarios to run, such as "14,15", to repeat what failed (e2e/README.md). Empty for all.
+  _ONLY: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+  pool:
+    name: projects/$PROJECT_ID/locations/$LOCATION/workerPools/e2e
+  env:
+    - BUILD_ID=$BUILD_ID
+    - PROJECT_ID=$PROJECT_ID
+    - LOCATION=$LOCATION
+    - COMMIT_SHA=$COMMIT_SHA
+    - CONNECTION=$_CONNECTION
+    - NPM_REGISTRY=$_NPM_REGISTRY
+    - NUGET_REPOSITORY=$_NUGET_REPOSITORY
+    - PACKAGE_READER=$_PACKAGE_READER
+    - CI_REPORTS=$_CI_REPORTS
+    - TEST_COMMIT=$_TEST_COMMIT
+    - ARXTIC_REF=$_ARXTIC_REF
+    - BIOSTOX_REF=$_BIOSTOX_REF
+    - CAXADIA_REF=$_CAXADIA_REF
+    - CHAOX_REF=$_CHAOX_REF
+    - AYRPORT_REF=$_AYRPORT_REF
+    - XYGNAL_REF=$_XYGNAL_REF
+    - E2E_ONLY=$_ONLY
+
+timeout: 5400s
+
+steps:
+  - id: checkout
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", "cloudbuild/e2e.sh checkout"]
+
+  - id: e2e
+    waitFor: [checkout]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check e2e cloudbuild/e2e.sh run"]
+
+  - id: reports
+    waitFor: [e2e]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_upload_reports reports"]
+
+  - id: result
+    waitFor: [reports]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && if [[ -s $$CB_DIR/passed-e2e ]]; then cb_log 'e2e passed'; else cb_log 'e2e failed'; exit 1; fi"]

@@ -1,0 +1,209 @@
+{
+  "arxtic": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database",
+      "collab",
+      "storage"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "publicPages": {
+        "requires": [],
+        "services": [
+          "collab",
+          "storage"
+        ]
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      },
+      "push": {
+        "requires": [],
+        "services": []
+      }
+    }
+  },
+  "biostox": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "assistant": {
+        "requires": [],
+        "services": [
+          "model"
+        ]
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      }
+    }
+  },
+  "caxadia": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "chat": {
+        "requires": [],
+        "services": [
+          "model"
+        ]
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      },
+      "linkPreviews": {
+        "requires": [],
+        "services": []
+      },
+      "push": {
+        "requires": [],
+        "services": []
+      }
+    }
+  },
+  "chaox": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "execution": {
+        "requires": [],
+        "services": [
+          "cloudrunner",
+          "storage"
+        ]
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      }
+    }
+  },
+  "ayrport": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "publishing": {
+        "requires": [],
+        "services": []
+      },
+      "discovery": {
+        "requires": [],
+        "services": []
+      },
+      "processing": {
+        "requires": [],
+        "services": [
+          "processor",
+          "storage"
+        ]
+      },
+      "delivery": {
+        "requires": [],
+        "services": []
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      },
+      "publicAccess": {
+        "requires": [],
+        "services": []
+      }
+    }
+  },
+  "xygnal": {
+    "requiredServices": [
+      "api",
+      "web",
+      "database"
+    ],
+    "capabilities": {
+      "connectors": {
+        "requires": [],
+        "services": [
+          "accounts"
+        ]
+      },
+      "research": {
+        "requires": [],
+        "services": [
+          "model"
+        ]
+      },
+      "apiKeys": {
+        "requires": [],
+        "services": []
+      },
+      "mcp": {
+        "requires": [],
+        "services": []
+      }
+    }
+  }
+}

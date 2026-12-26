@@ -1,0 +1,19 @@
+# The npm libraries. Images, NuGet libraries and the shared packages come with the shared packages' releases.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /spa/accounts
+    schedule:
+      interval: weekly
+    ignore:
+      # Major upgrades are done by hand (they need code changes and review).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint"]
+      npm-minor:
+        update-types: [minor, patch]
+
+  # Images come from the shared packages' repository: its tools/repos.py writes them here.

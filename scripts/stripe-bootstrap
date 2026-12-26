@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# Creates the catalog's Stripe objects (products, prices by lookup key, the
+# on-demand meter, the customer portal configuration and, with --webhook-url,
+# the webhook endpoint) in the Stripe account of STRIPE_API_KEY. Idempotent:
+# running it again changes nothing unless the catalog changed. Run by the
+# owner, never by CI. See docs/billing.md.
+#
+#   STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json --dry-run
+#   STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json \
+#     --portal-return-url https://account.example.com/ --webhook-url https://account.example.com/api/stripe/webhook
+#   scripts/stripe-bootstrap --help
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec dotnet run --project "$root/backend/Accounts.StripeBootstrap" --configuration Release --verbosity quiet -- "$@"

@@ -1,0 +1,27 @@
+# Three communities sharing one installation and an independent Arxtic instance.
+global:
+  imageRegistry: registry.example.com
+keycloak:
+  hostname: https://login.example.com
+  bootstrapAdmin:
+    existingSecret: keycloak-bootstrap-admin
+database:
+  host: postgres.example.internal
+  existingSecret: keycloak-database
+realm:
+  existingSecret: keycloak-realm
+  displayName: Studio
+  instances:
+    poetry-garden: { productId: ayrport, origin: https://poetry.example.com, name: Poetry Garden }
+    independent-arcade: { productId: ayrport, origin: https://arcade.example.com }
+    visual-arts: { productId: ayrport, origin: https://gallery.example.com }
+    research: { productId: arxtic, origin: https://research.example.com }
+  clients:
+    accountCenter:
+      appUrls: [https://account.example.com]
+  google:
+    enabled: false
+  smtp:
+    host: smtp.example.com
+    from: no-reply@example.com
+    user: apikey

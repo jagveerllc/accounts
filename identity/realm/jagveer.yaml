@@ -1,0 +1,877 @@
+# Realm `jagveer`: the shared Jagveer account for Arxtic, Ayrport, Biostox, Caxadia, Chaox
+# and Xygnal (PLAN 12.12). Applied by keycloak-config-cli with variable substitution:
+# $$(env:NAME) is replaced by the environment variable NAME before the file
+# is parsed, and $$(env:NAME:-x) defaults to x. A variable without a default
+# must be set, or the import fails. Every variable is listed in
+# identity/README.md. Substitution runs on comments too, which is why the
+# examples here escape the dollar sign by doubling it.
+#
+# Values are substituted as raw text, so keep the quotes around them. Secrets
+# must be letters and digits (scripts/check-secrets.sh enforces it before each
+# run). JSON lists (the *_REDIRECT_URIS variables) are inserted unquoted.
+#
+# The Google and SMTP secrets aren't substituted: they are ${vault.<key>}
+# references that Keycloak resolves at runtime from its file vault
+# (/opt/keycloak/vault/jagveer_<key>), so they never reach this file or the
+# database.
+realm: jagveer
+enabled: true
+displayName: "$(env:REALM_DISPLAY_NAME:-Jagveer)"
+
+# --- Themes ------------------------------------------------------------------
+# Login themes come from the image (identity/themes). Product clients set their
+# own with the login_theme attribute.
+loginTheme: jagveer
+accountTheme: keycloak.v3
+emailTheme: keycloak
+internationalizationEnabled: false
+
+# --- Sign-in and registration ------------------------------------------------
+sslRequired: external
+registrationAllowed: true
+registrationEmailAsUsername: true
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+editUsernameAllowed: false
+resetPasswordAllowed: true
+rememberMe: true
+verifyEmail: true
+# passwordBlacklist: identity/password-blacklists/common-passwords.txt, baked into the image (the Dockerfile
+# points Keycloak's blacklists path at it). Keycloak compares in lower case.
+passwordPolicy: "length(10) and maxLength(128) and notUsername and notEmail and passwordBlacklist(common-passwords.txt)"
+
+# --- Brute-force protection --------------------------------------------------
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 10
+waitIncrementSeconds: 60
+maxFailureWaitSeconds: 900
+maxDeltaTimeSeconds: 43200
+quickLoginCheckMilliSeconds: 1000
+minimumQuickLoginWaitSeconds: 60
+
+# --- Token and session lifetimes (seconds) -----------------------------------
+# Access tokens live 5 minutes, so workspace changes the control plane writes
+# reach the apps within that time (PLAN 12.6). Refresh tokens rotate: each one
+# works once, and reusing it fails. No client offers offline_access.
+revokeRefreshToken: true
+refreshTokenMaxReuse: 0
+accessTokenLifespan: 300
+accessTokenLifespanForImplicitFlow: 300
+ssoSessionIdleTimeout: 86400
+ssoSessionMaxLifespan: 1209600
+ssoSessionIdleTimeoutRememberMe: 1209600
+ssoSessionMaxLifespanRememberMe: 2592000
+offlineSessionIdleTimeout: 2592000
+accessCodeLifespan: 60
+accessCodeLifespanUserAction: 300
+accessCodeLifespanLogin: 1800
+actionTokenGeneratedByUserLifespan: 900
+actionTokenGeneratedByAdminLifespan: 43200
+
+# --- Events ------------------------------------------------------------------
+# The control plane polls REGISTER and LOGIN events (with accounts-admin's
+# view-events role) to provision new accounts and their Personal workspace
+# (PLAN 12.15). User events are kept 3 days. Admin events (every Admin API
+# change, such as the control plane writing workspaces_*) are the audit trail,
+# kept 30 days without request bodies.
+eventsEnabled: true
+eventsExpiration: 259200
+enabledEventTypes:
+  - REGISTER
+  - REGISTER_ERROR
+  - LOGIN
+  - LOGIN_ERROR
+  - LOGOUT
+  - CLIENT_LOGIN_ERROR
+  - SEND_VERIFY_EMAIL
+  - VERIFY_EMAIL
+  - UPDATE_EMAIL
+  - UPDATE_PROFILE
+  - UPDATE_PASSWORD
+  - SEND_RESET_PASSWORD
+  - RESET_PASSWORD
+  - UPDATE_CREDENTIAL
+  - REMOVE_CREDENTIAL
+  - UPDATE_TOTP
+  - REMOVE_TOTP
+  - IDENTITY_PROVIDER_FIRST_LOGIN
+  - IDENTITY_PROVIDER_LINK_ACCOUNT
+  - FEDERATED_IDENTITY_LINK
+  - REMOVE_FEDERATED_IDENTITY
+  - DELETE_ACCOUNT
+  - IMPERSONATE
+  - USER_DISABLED_BY_TEMPORARY_LOCKOUT
+  - USER_DISABLED_BY_PERMANENT_LOCKOUT
+adminEventsEnabled: true
+adminEventsDetailsEnabled: false
+
+# Fine-grained admin permissions (v2). scripts/admin-permissions.sh uses them
+# to let accounts-admin view and update users without the manage-users role,
+# which could map roles.
+adminPermissionsEnabled: true
+
+attributes:
+  # Email verification links stay valid for a day.
+  actionTokenGeneratedByUserLifespan.verify-email: "86400"
+  # Admin events are kept 30 days.
+  adminEventsExpiration: "2592000"
+  # Lets keycloak-config-cli manage the user profile below.
+  userProfileEnabled: "true"
+
+# --- Email -------------------------------------------------------------------
+smtpServer:
+  host: "$(env:SMTP_HOST)"
+  port: "$(env:SMTP_PORT:-587)"
+  from: "$(env:SMTP_FROM)"
+  fromDisplayName: "$(env:SMTP_FROM_DISPLAY_NAME:-Jagveer)"
+  replyTo: "$(env:SMTP_REPLY_TO:-)"
+  auth: "$(env:SMTP_AUTH:-true)"
+  user: "$(env:SMTP_USER:-)"
+  # From the vault file jagveer_smtp-password (used when auth is true).
+  password: "${vault.smtp-password}"
+  starttls: "$(env:SMTP_STARTTLS:-true)"
+  ssl: "$(env:SMTP_SSL:-false)"
+
+# --- Required actions --------------------------------------------------------
+# Only these are managed here; Keycloak's other built-in actions are left as
+# they are. Keep Keycloak's delete_account off. The account center coordinates
+# deletion with workspace ownership checks, billing and product-data cleanup.
+requiredActions:
+  - alias: VERIFY_EMAIL
+    name: Verify Email
+    providerId: VERIFY_EMAIL
+    enabled: true
+    defaultAction: false
+    priority: 50
+    config: {}
+  - alias: VERIFY_PROFILE
+    name: Verify Profile
+    providerId: VERIFY_PROFILE
+    enabled: true
+    defaultAction: false
+    priority: 90
+    config: {}
+  - alias: delete_account
+    name: Delete Account
+    providerId: delete_account
+    enabled: false
+    defaultAction: false
+    priority: 60
+    config: {}
+
+# --- User profile ------------------------------------------------------------
+# Keycloak's default attributes plus one `workspaces_<product>` attribute per
+# product (PLAN 12.15), which only admins (the control plane's accounts-admin
+# client) can see or change. Users must never be able to edit them, or they
+# could grant themselves plans. Each holds the 12.6 claim with only that
+# product under `products`; the product's client emits it as `workspaces`.
+# Keycloak caps attributes without a length validator at 2048 characters, so
+# each gets an explicit 64 KiB limit.
+userProfile:
+  attributes:
+    - name: username
+      displayName: "${username}"
+      validations:
+        length: { min: 3, max: 255 }
+        username-prohibited-characters: {}
+        up-username-not-idn-homograph: {}
+      permissions: { view: [admin, user], edit: [admin, user] }
+      multivalued: false
+    - name: email
+      displayName: "${email}"
+      validations:
+        email: {}
+        length: { max: 255 }
+      required: { roles: [user] }
+      permissions: { view: [admin, user], edit: [admin, user] }
+      multivalued: false
+    - name: firstName
+      displayName: "${firstName}"
+      validations:
+        length: { max: 255 }
+        person-name-prohibited-characters: {}
+      required: { roles: [user] }
+      permissions: { view: [admin, user], edit: [admin, user] }
+      multivalued: false
+    - name: lastName
+      displayName: "${lastName}"
+      validations:
+        length: { max: 255 }
+        person-name-prohibited-characters: {}
+      required: { roles: [user] }
+      permissions: { view: [admin, user], edit: [admin, user] }
+      multivalued: false
+  # begin-product arxtic
+    - name: workspaces_arxtic
+      displayName: Workspaces (Arxtic)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product arxtic
+  # begin-product biostox
+    - name: workspaces_biostox
+      displayName: Workspaces (Biostox)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product biostox
+  # begin-product caxadia
+    - name: workspaces_caxadia
+      displayName: Workspaces (Caxadia)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product caxadia
+  # begin-product chaox
+    - name: workspaces_chaox
+      displayName: Workspaces (Chaox)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product chaox
+  # begin-product ayrport
+    - name: workspaces_ayrport
+      displayName: Workspaces (Ayrport)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product ayrport
+  # begin-product xygnal
+    - name: workspaces_xygnal
+      displayName: Workspaces (Xygnal)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false
+  # end-product xygnal
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata
+
+# --- Identity providers ------------------------------------------------------
+identityProviders:
+  - alias: google
+    displayName: Google
+    providerId: google
+    enabled: $(env:GOOGLE_ENABLED:-true)
+    # Google verifies email addresses.
+    trustEmail: true
+    storeToken: false
+    linkOnly: false
+    firstBrokerLoginFlowAlias: first broker login
+    config:
+      clientId: "$(env:GOOGLE_CLIENT_ID)"
+      # From the vault file jagveer_google-client-secret.
+      clientSecret: "${vault.google-client-secret}"
+      defaultScope: "openid profile email"
+      syncMode: IMPORT
+      guiOrder: "1"
+
+# --- Clients -----------------------------------------------------------------
+clients:
+  # Product web apps: public, authorization code with PKCE (S256). Each emits
+  # its own product's workspaces as the claim `workspaces`, in access tokens
+  # only.
+  # begin-product arxtic
+  - clientId: arxtic
+    name: Arxtic
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:ARXTIC_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:ARXTIC_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:ARXTIC_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: arxtic
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The user attribute workspaces_arxtic as the claim `workspaces`.
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_arxtic
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: arxtic-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: arxtic
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product arxtic
+  # begin-product biostox
+  - clientId: biostox
+    name: Biostox
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:BIOSTOX_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:BIOSTOX_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:BIOSTOX_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: biostox
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The user attribute workspaces_biostox as the claim `workspaces`.
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_biostox
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: biostox-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: biostox
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product biostox
+  # begin-product caxadia
+  # Caxadia also gets the claim `caxadia_actor` = `human` in access tokens:
+  # Caxadia refuses OIDC tokens without it, so a token can only ever stand for
+  # a person (its agents have their own credentials and no Keycloak user).
+  - clientId: caxadia
+    name: Caxadia
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:CAXADIA_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:CAXADIA_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:CAXADIA_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: caxadia
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The user attribute workspaces_caxadia as the claim `workspaces`.
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_caxadia
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: caxadia-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: caxadia
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+      - name: caxadia-actor
+        protocol: openid-connect
+        protocolMapper: oidc-hardcoded-claim-mapper
+        consentRequired: false
+        config:
+          claim.name: caxadia_actor
+          claim.value: human
+          jsonType.label: String
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+
+  # end-product caxadia
+  # begin-product chaox
+  - clientId: chaox
+    name: Chaox
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:CHAOX_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:CHAOX_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:CHAOX_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: chaox
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The user attribute workspaces_chaox as the claim `workspaces`.
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_chaox
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: chaox-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: chaox
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product chaox
+  # begin-product ayrport
+  - clientId: ayrport
+    name: Ayrport
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:AYRPORT_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:AYRPORT_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:AYRPORT_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: ayrport
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_ayrport
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: ayrport-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: ayrport
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product ayrport
+  # begin-product xygnal
+  - clientId: xygnal
+    name: Xygnal
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:XYGNAL_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:XYGNAL_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:XYGNAL_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: xygnal
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The user attribute workspaces_xygnal as the claim `workspaces`.
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_xygnal
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: xygnal-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: xygnal
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+  # end-product xygnal
+  # Account center (account.jagveer.com). Keycloak's built-in `account` and
+  # `account-console` clients keep their names. Its tokens carry only its own
+  # client ID in `aud`.
+  - clientId: account-center
+    name: Account center
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:ACCOUNT_CENTER_ROOT_URL)"
+    # Keycloak’s account console uses this fixed return path for referrer=account-center.
+    baseUrl: /account
+    redirectUris: $(env:ACCOUNT_CENTER_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:ACCOUNT_CENTER_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: jagveer
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: account-center-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: account-center
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # The control plane API as a resource server. It never gets tokens itself.
+  - clientId: accounts-api
+    name: Accounts API
+    description: The control plane API, the audience of the apps' service clients.
+    enabled: true
+    protocol: openid-connect
+    bearerOnly: true
+    publicClient: false
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+
+  # The apps use client credentials with `accounts-api` in `aud`. The control
+  # plane maps the calling client (`azp`) to its product, and lets it act for that product only.
+  # begin-product arxtic
+  - clientId: arxtic-service
+    name: Arxtic service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:ARXTIC_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product arxtic
+  # begin-product biostox
+  - clientId: biostox-service
+    name: Biostox service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:BIOSTOX_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product biostox
+  # begin-product caxadia
+  - clientId: caxadia-service
+    name: Caxadia service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:CAXADIA_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product caxadia
+  # begin-product chaox
+  - clientId: chaox-service
+    name: Chaox service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:CHAOX_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product chaox
+  # begin-product ayrport
+  - clientId: ayrport-service
+    name: Ayrport service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:AYRPORT_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+
+  # end-product ayrport
+  # begin-product xygnal
+  - clientId: xygnal-service
+    name: Xygnal service
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:XYGNAL_SERVICE_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, service_account]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: accounts-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: accounts-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+  # end-product xygnal
+  # The control plane's admin client: reads REGISTER and LOGIN events and
+  # writes the workspaces_* attributes through the Admin API. Its roles are
+  # only query-users and view-events; viewing and updating users comes from
+  # the admin permission scripts/admin-permissions.sh creates, which doesn't
+  # allow mapping roles. Keycloak 26.8.2 and later (CVE-2026-19688) accept an
+  # Admin API token only with the audience the built-in kc-admin-api scope adds.
+  - clientId: accounts-admin
+    name: Accounts admin
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: "$(env:ACCOUNTS_ADMIN_CLIENT_SECRET)"
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: true
+    fullScopeAllowed: false
+    defaultClientScopes: [basic, roles, service_account, kc-admin-api]
+    optionalClientScopes: []
+
+  # Keycloak's built-in admin-cli in this realm: no password grant, so a
+  # realm admin's password can't be used to get Admin API tokens directly.
+  # Listing it here makes keycloak-config-cli manage it; removing it from this
+  # file would delete the client.
+  - clientId: admin-cli
+    directAccessGrantsEnabled: false
+
+# --- Roles -------------------------------------------------------------------
+# No client has roles of its own: what a person may do is in Accounts and the
+# `workspaces` claim. Being empty, this also removes roles that a realm has.
+roles:
+  client: {}
+
+# Clients only get the roles in their scope (fullScopeAllowed is false, as
+# Keycloak recommends), so each client role a token must carry is mapped into
+# the client's scope here.
+#
+# keycloak-config-cli replaces every client scope mapping in the realm with
+# this list (unless IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete, which the
+# compose file and the chart set), so it repeats Keycloak's own mapping for
+# the account console.
+clientScopeMappings:
+  realm-management:
+    - client: accounts-admin
+      roles: [query-users, view-events]
+  account:
+    - client: account-console
+      roles: [manage-account, view-groups]
+
+# --- Service account roles ---------------------------------------------------
+users:
+  - username: service-account-accounts-admin
+    enabled: true
+    serviceAccountClientId: accounts-admin
+    clientRoles:
+      realm-management: [query-users, view-events]

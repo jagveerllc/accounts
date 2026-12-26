@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Jagveer.Platform.Contracts" Version="[0.1.0-rc.37]" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="7.2.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <!-- In-memory relational database for the API tests; PostgreSQL tests are opt-in (ACCOUNTS_TEST_POSTGRES). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Accounts.Domain\Accounts.Domain.csproj" />
+    <ProjectReference Include="..\Accounts.Application\Accounts.Application.csproj" />
+    <ProjectReference Include="..\Accounts.Infrastructure\Accounts.Infrastructure.csproj" />
+    <ProjectReference Include="..\Accounts.Api\Accounts.Api.csproj" />
+    <ProjectReference Include="..\Accounts.StripeBootstrap\Accounts.StripeBootstrap.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Golden\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- What the apps and Accounts say to each other: the tests of the shared packages read the same examples. -->
+    <None Include="$(PkgJagveer_Platform_Contracts)\contracts\*.json" Link="Contracts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tests use the example catalog that compose uses. -->
+    <None Include="..\..\deploy\catalog.example.json" Link="catalog.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The realms, to check that every catalog product has its workspaces_<product> attribute and client mapper. -->
+    <None Include="..\..\identity\realm\jagveer.yaml" Link="realm\jagveer.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\keycloak\dev-realm.json" Link="realm\dev-realm.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

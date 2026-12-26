@@ -1,0 +1,19 @@
+# Run the published images instead of building from source.
+#
+#   ACCOUNTS_IMAGES=registry.example.com/images \
+#     docker compose -f compose.yaml -f compose.release.yaml up
+#
+# ACCOUNTS_IMAGES is the registry and folder that hold accounts-backend and
+# accounts-frontend. ACCOUNTS_VERSION selects the release (for example 0.3.0);
+# the default is the latest stable release.
+
+services:
+  api:
+    image: ${ACCOUNTS_IMAGES:?set it to the registry of the images}/accounts-backend:${ACCOUNTS_VERSION:-latest}
+    build: !reset null
+    pull_policy: missing
+
+  web:
+    image: ${ACCOUNTS_IMAGES:?set it to the registry of the images}/accounts-frontend:${ACCOUNTS_VERSION:-latest}
+    build: !reset null
+    pull_policy: missing

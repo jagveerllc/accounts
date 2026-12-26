@@ -1,0 +1,115 @@
+# CI on Cloud Build: every push to main (trigger ci-<repo>), in parallel lines on one machine. cloudbuild/checks.sh has the
+# checks that lib.sh doesn't:
+#
+#   scripts          shellcheck, yamllint, and no secrets in the repository's history
+#   backend          restore, build, missing-migration check and every test, against PostgreSQL and stripe-mock
+#   frontend         lint, format, type check and unit tests of the account center (the images line runs its production build)
+#   charts           helm lint, Kubernetes' schemas and template assertions of both charts
+#   compose-config   the installer's tests, every compose file, and dev/
+#   images           the images of images.txt; from them compose.yaml (compose-smoke) and compose.identity.yaml (identity)
+#
+# A failed check doesn't stop the others; the last step fails the build and names them. Test results go to
+# $_CI_REPORTS/$BUILD_ID/ when the trigger sets _CI_REPORTS. Nothing is pushed: publish.yaml publishes.
+
+substitutions:
+  _REGISTRY: ""
+  _NPM_REGISTRY: ""
+  _NUGET_REPOSITORY: ""
+  _PACKAGE_READER: ""
+  _CI_REPORTS: ""
+  _CONNECTION: ""
+  _TEST_COMMIT: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: ALLOW_LOOSE
+  machineType: E2_HIGHCPU_8
+  env:
+    - BUILD_ID=$BUILD_ID
+    - PROJECT_ID=$PROJECT_ID
+    - LOCATION=$LOCATION
+    - COMMIT_SHA=$COMMIT_SHA
+    - REGISTRY=$_REGISTRY
+    - NPM_REGISTRY=$_NPM_REGISTRY
+    - NUGET_REPOSITORY=$_NUGET_REPOSITORY
+    - PACKAGE_READER=$_PACKAGE_READER
+    - CI_REPORTS=$_CI_REPORTS
+    - CONNECTION=$_CONNECTION
+    - REPO_NAME=$REPO_NAME
+    - TEST_COMMIT=$_TEST_COMMIT
+
+timeout: 2400s
+
+steps:
+  # The checks of the source files come before anything writes to the checkout. Then what the other lines need: the locked
+  # shared packages, the docker CLI for the Node image, and the services of the backend's tests on the build's network.
+  - id: scripts
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        . cloudbuild/lib.sh
+        cb_begin_ci
+        cb_check lint cb_lint
+        cb_check secrets cb_secrets
+        python3 -I cloudbuild/packages.py
+        cb_share_docker_cli
+        docker run -d --name ci-stripe-mock --network cloudbuild \
+          mirror.gcr.io/stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf >/dev/null
+        cb_postgres
+
+  - id: backend
+    waitFor: [scripts]
+    name: mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check backend cloudbuild/checks.sh backend"]
+
+  - id: frontend
+    waitFor: [scripts]
+    name: mirror.gcr.io/library/node:22-bookworm@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check frontend cloudbuild/checks.sh frontend"]
+
+  - id: charts
+    waitFor: [scripts]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check charts cb_charts"]
+
+  - id: compose-config
+    waitFor: [scripts]
+    name: mirror.gcr.io/library/node:22-bookworm@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check compose-config cloudbuild/checks.sh compose-config"]
+
+  # Loaded into the build's Docker as <image>:local, the names in the compose files.
+  - id: images
+    waitFor: [scripts]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check images cb_build_images load"]
+
+  - id: compose-smoke
+    waitFor: [images]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check compose-smoke cloudbuild/checks.sh compose-smoke"]
+
+  - id: identity
+    waitFor: [images]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_check identity cloudbuild/checks.sh identity"]
+
+  # The backend's test results (TRX), whatever the checks found.
+  - id: reports
+    waitFor: [backend, frontend, charts, compose-config, compose-smoke, identity]
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_upload_reports reports"]
+
+  - id: ci-verified
+    name: gcr.io/cloud-builders/docker:20.10.24@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args: ["-c", ". cloudbuild/lib.sh && cb_verify_ci lint secrets backend frontend charts compose-config images compose-smoke identity"]

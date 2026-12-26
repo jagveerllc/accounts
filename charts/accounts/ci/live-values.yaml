@@ -1,0 +1,41 @@
+# With everything that is off by default: Stripe, SMTP, assistants' connections, an operator and links to the products.
+config:
+  publicUrl: https://account.example.org
+  appEnvironment: Staging
+  operator:
+    subjects: [4e68f793-0000-4000-8000-000000000000]
+  returnUrlOrigins: [https://app.chaox.example.org, https://app.arxtic.example.org]
+  productLinks:
+    chaox: { appUrl: https://app.chaox.example.org, siteUrl: https://chaox.example.org }
+    arxtic: { appUrl: https://app.arxtic.example.org, siteUrl: "" }
+  connectors:
+    enabled: true
+    additionalRedirects:
+      - { clientName: Claude, redirectUri: https://claude.com/api/mcp/auth_callback }
+  usage:
+    rememberDeletedAccounts: true
+  billing:
+    provider: stripe
+    pastDueGracePeriod: 3.00:00:00
+  stripe:
+    portalConfigurationId: bpc_1example
+  claimSync:
+    batchSize: 100
+  email:
+    provider: smtp
+    from: no-reply@example.org
+    smtp: { host: smtp.example.org, port: 465, username: apikey, security: tls }
+  bugReports:
+    email: bugs@example.org
+  extraAppSettings:
+    Marketplace: { Enabled: true }
+secrets:
+  existingSecret: accounts-secrets
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: gateway } }
+  apiIngressFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: chaox } }
+  metricsFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }

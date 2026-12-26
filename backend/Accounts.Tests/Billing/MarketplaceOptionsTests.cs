@@ -1,0 +1,76 @@
+using Accounts.Application.Commerce;
+using Accounts.Infrastructure.Stripe;
+using Accounts.Tests.TestSupport;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace Accounts.Tests.Billing;
+
+/// <summary>The marketplace's settings are checked at startup, and each problem names the key to change.</summary>
+public sealed class MarketplaceOptionsTests
+{
+    private static MarketplaceOptions Configured()
+    {
+        var options = new MarketplaceOptions
+        {
+            Enabled = true, InstallationId = "studio", OperatorCountry = "US", PlatformAccount = "acct_platform",
+            PublishableKey = "pk_test_studio",
+            Routes = [new PayoutRoute
+            {
+                OperatorCountry = "US", CreatorCountry = "US", Currency = "usd", SettlementCurrency = "usd",
+                Approved = true, Evidence = "Reviewed", MaxDelayDays = 14
+            }]
+        };
+        options.SaleFees["usd"] = new(1000, 0);
+        options.Offers["story"] = new SaleOffer
+        {
+            Product = "ayrport", Resource = "story_one", Label = "Story", Currency = "usd", Amount = 2000,
+            CreatorSub = "sub-creator", Kind = "sale", Revision = 1, Enabled = true
+        };
+        return options;
+    }
+
+    [Fact]
+    public void A_complete_configuration_has_no_problems() => Configured().Problems().Should().BeEmpty();
+
+    public static TheoryData<string, Action<MarketplaceOptions>> Mistakes => new()
+    {
+        { "Marketplace:Offers:story needs a supported Stripe Currency", o => o.Offers["story"] = o.Offers["story"] with { Currency = "zzz" } },
+        { "Marketplace:InstallationId", o => o.InstallationId = "My Studio" },
+        { "Marketplace:OperatorCountry", o => o.OperatorCountry = "usa" },
+        { "Marketplace:RefundDays", o => o.RefundDays = 400 },
+        { "Marketplace:PlatformAccount", o => o.PlatformAccount = "" },
+        { "Marketplace:PublishableKey must be a live", o => o.Live = true },
+        { "Marketplace:Routes:0 is approved without Evidence", o => o.Routes = [o.Routes[0] with { Evidence = " " }] },
+        { "more than one route for US and usd", o => o.Routes = [o.Routes[0], o.Routes[0]] },
+        { "Marketplace:Offers:story:Kind", o => o.Offers["story"] = o.Offers["story"] with { Kind = "gift" } },
+        { "Marketplace:Offers:story needs a fee for usd in Marketplace:SaleFees", o => o.SaleFees.Clear() },
+        { "Marketplace:MinimumPurchase:usd", o => o.MinimumPurchase["usd"] = 5000 }
+    };
+
+    [Theory, MemberData(nameof(Mistakes))]
+    public void A_mistake_is_one_message_naming_its_key(string expected, Action<MarketplaceOptions> mistake)
+    {
+        var options = Configured();
+        mistake(options);
+        options.Problems().Should().Contain(p => p.Contains(expected));
+    }
+
+    [Fact]
+    public void An_installation_without_the_marketplace_needs_none_of_its_settings()
+    {
+        using var factory = new AccountsApiFactory();
+        factory.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.Enabled.Should().BeFalse();
+        factory.Services.GetService<MarketplaceStripe>().Should().BeNull();
+    }
+
+    [Fact]
+    public void Turning_it_on_without_billing_or_a_restricted_key_says_what_is_missing()
+    {
+        using var factory = new AccountsApiFactory(settings: new Dictionary<string, string?> { ["Marketplace:Enabled"] = "true" });
+        var error = FluentActions.Invoking(() => factory.CreateClient()).Should().Throw<OptionsValidationException>().Which;
+        error.Failures.Should().Contain("Marketplace:Enabled needs Billing:Provider=stripe.")
+            .And.Contain(f => f.StartsWith("Marketplace:Enabled needs a restricted Stripe:ApiKey (rk_test_...)"));
+    }
+}

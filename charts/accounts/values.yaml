@@ -1,0 +1,502 @@
+# Default values for the Accounts chart: the API with its background workers, and the account center.
+global:
+  # Required: the registry host that holds the Accounts images, e.g.
+  # registry.example.com (there are no public images yet). Set
+  # image.repositoryPrefix to the path there, e.g. team/images.
+  imageRegistry: ""
+  # For private images, grant the cluster access or use e.g. [{name: registry-pull}].
+  imagePullSecrets: []
+
+image:
+  # Images are {global.imageRegistry}/{repositoryPrefix}/accounts-backend and
+  # .../accounts-frontend.
+  repositoryPrefix: ""
+  # Image tag for both images. Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+# Used for the fully qualified backend address when the frontend proxies /api.
+clusterDomain: cluster.local
+# Labels added to every resource.
+commonLabels: {}
+
+serviceAccount:
+  # Create a ServiceAccount for the API and the migration Job.
+  create: true
+  # Name to use. Defaults to the release's full name when create is true.
+  name: ""
+  # Annotations, e.g. for cloud workload identity.
+  annotations: {}
+
+# Pod and container security contexts for the API, frontend, migration
+# Job and test pod (restricted Pod Security Standard).
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+# -----------------------------------------------------------------------------
+# Application configuration
+# -----------------------------------------------------------------------------
+
+config:
+  # --- What every app has ---
+
+  # Where people open the account center: https://account.example.com. Defaults to the first ingress host or HTTPRoute
+  # hostname, then http://localhost:8080 for port-forwarding. Links in emails start with it.
+  publicUrl: ""
+  accounts:
+    # Required: who signs people in, the Keycloak realm as browsers see it: https://login.example.com/realms/example
+    issuer: ""
+    metadataAddress: "" # only when pods can't read the issuer's own address
+    # Show Linked accounts: for realms with external sign-in (e.g. realm.google.enabled in the identity chart).
+    linkedAccounts: false
+  # name, description, defaultLocale, supportedLocales, timeZone, and who may create an account: admission (open | invite |
+  # approval | closed), invitedSubjects, approvedSubjects
+  instance: {}
+  # logo, favicon, socialImage, accentColor, theme, allowUserTheme, fontFamily, tagline
+  branding: {}
+  # documentation, support, terms, privacy, source, about, contact, home, communityGuidelines
+  links: {}
+  # landingPage, customLinks, showWorkspaceSwitcher, showPoweredBy
+  navigation: {}
+  forwardedHeaders:
+    # Addresses or ranges of the ingress controller or load balancer, e.g. [10.0.0.0/8]. Empty trusts the pod only.
+    # Google Cloud's external Application Load Balancer needs 35.191.0.0/16, 130.211.0.0/22 and its forwarding
+    # rule's address as a /32, with forwardLimit 2.
+    knownNetworks: []
+    forwardLimit: 1
+
+  # --- Accounts' own (docs/configuration.md) ---
+
+  # ASPNETCORE_ENVIRONMENT.
+  environment: Production
+  # App:Environment: Production | Staging. (Development, which turns on the credit grant endpoint, is for localhost only
+  # and refused here.)
+  appEnvironment: Production
+  operator:
+    # The people who run this installation, by their Keycloak user ID: they decide on reports and on who gets in.
+    subjects: []
+  # Origins the account center may send users back to with ?return=, e.g. [https://app.example.com]. Anything else is ignored.
+  returnUrlOrigins: []
+  # Each product's app and website in this environment, by its key in the catalog (App:ProductLinks): the Apps menu
+  # links the apps, and the workspace overview both. A product left out gets no links.
+  #   productLinks:
+  #     chaox: { appUrl: https://app.example.com, siteUrl: https://example.com }
+  productLinks: {}
+  # Workspace-scoped OAuth for assistants' MCP connections (Connectors:*, docs/connectors.md). Enabled needs
+  # publicUrl and at least one productLinks appUrl, each a distinct HTTPS origin.
+  connectors:
+    enabled: false
+    # Hosted callbacks besides Claude's and ChatGPT's defaults, each an exact HTTPS URI, e.g.
+    #   - { clientName: Claude, redirectUri: https://claude.com/api/mcp/auth_callback }
+    additionalRedirects: []
+
+  usage:
+    # Empty values use the app defaults (00:15:00, 00:00:30 and 02:00:00, the
+    # longest a reservation can be extended to).
+    reservationLifetime: ""
+    expirySweepInterval: ""
+    reservationMaxLifetime: ""
+    # Keep a hash of a deleted account's email address, with what it used of the month's free included usage, until the
+    # month ends, so that signing up again doesn't start the allowance over. Say so in your privacy policy first.
+    rememberDeletedAccounts: false
+
+  billing:
+    # none (default: no plans, and no limits) | stripe. stripe needs Billing
+    # items in the catalog and secrets.stripeApiKey and
+    # secrets.stripeWebhookSecret (or stripe-api-key and stripe-webhook-secret
+    # in secrets.existingSecret). The API calls api.stripe.com (443), and
+    # Stripe calls POST /api/stripe/webhook through the public route.
+    provider: none
+    # Without stripe: true keeps the limits and the included usage that the catalog gives Free.
+    freeLimits: false
+    # Empty values use the app defaults: 7.00:00:00 (past-due grace period),
+    # 01:00:00 (pending decreases go to Stripe this long before renewal),
+    # 00:01:00 (billing worker) and 02:00:00 (meter reconciliation delay).
+    pastDueGracePeriod: ""
+    pendingChangeLead: ""
+    workerInterval: ""
+    reconcileDelay: ""
+
+  stripe:
+    # Stripe Tax on Checkout and invoice previews.
+    automaticTax: false
+    # The customer portal configuration (bpc_...) printed by
+    # scripts/stripe-bootstrap. Empty uses the account's default.
+    portalConfigurationId: ""
+    # How often prices are re-read from Stripe. Empty uses 00:10:00.
+    priceRefreshInterval: ""
+
+  invitations:
+    # Empty uses the app default (7.00:00:00).
+    lifetime: ""
+
+  email:
+    # log (default: invitation links go to the log) | smtp. smtp requires
+    # email.from, email.smtp.host and usually secrets.smtpPassword.
+    provider: log
+    from: ""
+    fromName: ""
+    # Before every subject (80 characters) and under every email (500).
+    subjectPrefix: ""
+    footer: ""
+    smtp:
+      host: ""
+      port: 587
+      username: ""
+      # auto (implicit TLS on port 465, STARTTLS on any other) | starttls |
+      # tls (implicit TLS) | none. Empty is the app's default, auto.
+      security: ""
+
+  bugReports:
+    # Who gets what people write in "Report a bug", with their screenshot and browser logs: one address for every app and the
+    # account center. Empty: no app shows it. It needs email.provider smtp.
+    email: ""
+
+  # Writes each account's workspaces claims to its Keycloak user.
+  claimSync:
+    # Empty values use the app defaults.
+    pollInterval: ""
+    batchSize: ""
+    retryBaseDelay: ""
+    retryMaxDelay: ""
+
+  keycloak:
+    # Keycloak's base URL as the pods reach it, e.g.
+    # http://identity-keycloak.identity.svc.cluster.local:8080
+    baseUrl: ""
+    realm: jagveer
+    # Confidential client whose service account manages users (and, for
+    # events, has realm-management view-events).
+    clientId: accounts-admin
+    # Provision new Keycloak users from the realm's stored REGISTER and LOGIN
+    # events, so their first tokens get a workspaces claim within seconds.
+    events:
+      enabled: true
+      # Empty values use the app defaults (00:00:02 and 1.00:00:00).
+      pollInterval: ""
+      initialLookback: ""
+
+  # Run the background workers in the API pods. Several replicas are safe: a
+  # PostgreSQL advisory lock usually lets one work at a time, and the workers
+  # are safe to overlap when it doesn't.
+  worker:
+    enabled: true
+
+  # GET /metrics on the API port (Prometheus text format): outbox backlogs and their oldest pending age, worker rounds and
+  # failures, rate-limit rejections and Stripe webhook outcomes. It is cluster-internal like /v1: the Ingress and HTTPRoute
+  # never route it. With networkPolicy.ingressFrom set, allow the scraper in networkPolicy.metricsFrom.
+  metrics:
+    enabled: true
+
+  # Other settings of docs/configuration.md, as JSON in /app/config/appsettings.extra.json. No secrets, and not the catalog.
+  extraAppSettings: {}
+
+# The catalog (products, tiers, limits, the rate card): required, because the image has none. The server reads it whole, as
+# /app/config/catalog.json. deploy/catalog.example.json has the format.
+catalog:
+  json: {}
+
+# Prefer existingSecret in production. Its keys: database-password, keycloak-client-secret, smtp-password,
+# stripe-api-key, stripe-webhook-secret, privacy-hash-secret and optional privacy-previous-hash-secret-0 .. -2.
+secrets:
+  # Use an existing Secret with the keys above. When empty, the chart creates
+  # a Secret from the values below.
+  existingSecret: ""
+  # Bundled PostgreSQL: generated on first install and kept on upgrades when
+  # empty. External database: required unless set another way.
+  databasePassword: ""
+  # The secret of the client config.keycloak.clientId. Always needed.
+  keycloakClientSecret: ""
+  # Stable random secret for invitation blocks, usage limits and reserved handles. Generated for managed Secrets.
+  # Keep the old key during rotation (see docs/configuration.md).
+  privacyHashSecret: ""
+  privacyPreviousHashSecret0: ""
+  privacyPreviousHashSecret1: ""
+  privacyPreviousHashSecret2: ""
+  # For config.email.provider smtp, unless the server wants none.
+  smtpPassword: ""
+  # For config.billing.provider stripe: a restricted key (rk_...) and the webhook's signing secret (whsec_...).
+  stripeApiKey: ""
+  stripeWebhookSecret: ""
+
+# -----------------------------------------------------------------------------
+# Database
+# -----------------------------------------------------------------------------
+
+database:
+  # How schema migrations run:
+  #   auto     startup with the bundled PostgreSQL, job otherwise
+  #   job      a pre-install/pre-upgrade hook Job (external database only)
+  #   startup  API pods migrate when they start
+  #   skip     you run migrations yourself
+  migrate: auto
+  migrationJob:
+    # The Job's ServiceAccount, which has none of serviceAccount.annotations: the Job needs the database alone.
+    serviceAccount:
+      # Defaults to <fullname>-migrate, which the chart creates, or to serviceAccount.name with serviceAccount.create=false.
+      name: ""
+    backoffLimit: 2
+    activeDeadlineSeconds: 900
+    annotations: {}
+    podAnnotations: {}
+    resources: {}
+    # e.g. a database proxy as a native sidecar (restartPolicy: Always).
+    initContainers: []
+    extraVolumes: []
+    extraVolumeMounts: []
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+# Bundled single-instance PostgreSQL, for evaluation and small installs. Use
+# an external, backed-up database for production (externalDatabase).
+postgresql:
+  enabled: true
+  image: docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+  imagePullPolicy: IfNotPresent
+  database: accounts
+  username: accounts
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  persistence:
+    # Without persistence the data lives in an emptyDir and is lost when the
+    # pod is rescheduled.
+    enabled: true
+    size: 8Gi
+    # Empty uses the cluster's default StorageClass.
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    # Use an existing PersistentVolumeClaim instead of creating one.
+    existingClaim: ""
+    annotations: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Used when postgresql.enabled is false.
+externalDatabase:
+  host: ""
+  port: 5432
+  name: accounts
+  username: accounts
+  # Npgsql SSL mode: Disable | Allow | Prefer | Require | VerifyCA | VerifyFull
+  sslMode: Require
+  # Read the password from this Secret instead of `secrets`.
+  existingSecret: ""
+  passwordKey: database-password
+  # Most connections each backend pod opens (Database:MaxPoolSize). Empty uses
+  # the application default. Set it low for a small managed database. Each pod
+  # keeps one more outside the pool, for the workers' advisory locks.
+  maxPoolSize: null
+
+# -----------------------------------------------------------------------------
+# Workloads
+# -----------------------------------------------------------------------------
+
+# The API and its background workers.
+backend:
+  image:
+    # Full repository override, e.g. registry.example.com/accounts-backend.
+    repository: ""
+    # Overrides image.tag for this component.
+    tag: ""
+    digest: "" # sha256:<64 lowercase hex characters> takes precedence over tags.
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+  # For Prometheus' discovery of pods. Without config.metrics.enabled set them to null.
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: /metrics
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  # Shutdown: a stopping pod keeps serving for shutdownDelaySeconds (a preStop sleep, on Kubernetes 1.30
+  # and later) while the load balancer or ingress stops sending it requests, then gets SIGTERM; without
+  # the wait, a rolling update drops the requests that still reach it. terminationGracePeriodSeconds
+  # covers the wait and the shutdown after it (in-flight requests finish within 30 s). 0 turns the wait off.
+  shutdownDelaySeconds: 60
+  terminationGracePeriodSeconds: 90
+  # Rollouts: a new pod counts as available only once it has been ready this long, so the load balancer is
+  # sending it requests before an old pod stops (a zone the Service had no pods in can take ~30 s to join).
+  minReadySeconds: 30
+  # Extra environment variables, e.g. Logging__LogLevel__Default.
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  # Sidecars, e.g. a database proxy.
+  extraContainers: []
+  initContainers: []
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  startupProbe:
+    httpGet:
+      path: /health/live
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 3
+    # Allows up to 5 minutes for startup, including migrations.
+    failureThreshold: 60
+  livenessProbe:
+    httpGet:
+      path: /health/live
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /health/ready
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# The account center (nginx serving the SPA).
+frontend:
+  image:
+    repository: ""
+    tag: ""
+    digest: "" # sha256:<64 lowercase hex characters> takes precedence over tags.
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  # Backend URL nginx proxies /api/ to. When empty, the chart
+  # points it at the backend Service if neither ingress nor httpRoute is
+  # enabled (so `kubectl port-forward` to the frontend works), and disables
+  # the proxy otherwise, because the Ingress/HTTPRoute routes those paths.
+  apiUpstream: ""
+  # Extra Content-Security-Policy sources, added to the address of sign-in.
+  csp:
+    connectSrc: []
+    frameSrc: []
+    scriptSrc: []
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  # Shutdown: a stopping pod keeps serving for shutdownDelaySeconds (a preStop sleep, on Kubernetes 1.30
+  # and later) while the load balancer or ingress stops sending it requests, then gets SIGTERM; without
+  # the wait, a rolling update drops the requests that still reach it. terminationGracePeriodSeconds
+  # covers the wait and nginx finishing its requests. 0 turns the wait off.
+  shutdownDelaySeconds: 60
+  terminationGracePeriodSeconds: 70
+  # Rollouts: a new pod counts as available only once it has been ready this long, so the load balancer is
+  # sending it requests before an old pod stops (a zone the Service had no pods in can take ~30 s to join).
+  minReadySeconds: 30
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  extraContainers: []
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# -----------------------------------------------------------------------------
+# Traffic
+# -----------------------------------------------------------------------------
+
+# Routes /api and the exact OAuth metadata path to the backend and everything else to the frontend. The service API (/v1) is
+# for the cluster alone: the products call it through the Service <fullname>-api. /health and /metrics stay internal too.
+ingress:
+  enabled: false
+  className: ""
+  # e.g. cert-manager.io/cluster-issuer.
+  annotations: {}
+  # Host names, e.g. [account.example.com]. Empty matches any host.
+  hosts: []
+  # e.g. [{secretName: account-tls, hosts: [account.example.com]}]
+  tls: []
+
+# Gateway API HTTPRoute with the same routing as the Ingress.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # e.g. [{name: my-gateway, namespace: gateway-system}]
+  parentRefs: []
+  hostnames: []
+
+networkPolicy:
+  enabled: false
+  # Peers allowed to reach the API and frontend, e.g. the ingress controller
+  # namespace. Empty allows all sources.
+  ingressFrom: []
+  # The products' namespaces, which call the service API (/v1). Only needed with ingressFrom.
+  apiIngressFrom: []
+  # Who scrapes /metrics, e.g. the monitoring namespace. Only needed with ingressFrom.
+  metricsFrom: []
+  # Let the API reach the internet (Keycloak, SMTP, Stripe, a managed database).
+  # 169.254.169.254 (cloud metadata) is excluded.
+  allowExternalEgress: true
+  # Extra egress rules for the API and the migration Job (e.g. an in-cluster
+  # database or Keycloak).
+  extraEgress: []
+
+podDisruptionBudget:
+  enabled: false
+  # Set one of maxUnavailable or minAvailable.
+  maxUnavailable: 1
+  minAvailable: null
+
+# -----------------------------------------------------------------------------
+# Misc
+# -----------------------------------------------------------------------------
+
+tests:
+  # Image for `helm test`.
+  image: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+
+# Extra manifests rendered with the release (templated with tpl), e.g. an
+# ExternalSecret or a cloud-specific backend policy.
+extraObjects: []

@@ -1,0 +1,12 @@
+# The hosted stack for the end-to-end test (e2e/run.mjs, e2e/README.md): stack/compose.saas.yaml in the project
+# saas-e2e, on the ports listed there (ACCOUNTS_PORT, ARXTIC_PORT, ... change them). Development values only; never
+# deploy this.
+#
+#   docker compose -f e2e/compose.saas.yaml up -d --build --wait --wait-timeout 1800
+#   node e2e/run.mjs
+#   docker compose -f e2e/compose.saas.yaml down -v
+
+name: saas-e2e
+
+include:
+  - ../stack/compose.saas.yaml

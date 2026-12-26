@@ -1,0 +1,4 @@
+# The images this repository publishes: name, Dockerfile, build context
+accounts-backend docker/backend.Dockerfile .
+accounts-frontend docker/frontend.Dockerfile .
+accounts-keycloak identity/Dockerfile identity

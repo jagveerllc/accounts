@@ -1,0 +1,111 @@
+{{- define "identity.networkPolicy.peer" -}}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .name }}
+      app.kubernetes.io/instance: {{ .instance }}
+      app.kubernetes.io/component: {{ .component }}
+{{- end }}
+{{- define "identity.networkPolicy.dns" -}}
+# DNS, wherever the cluster resolver runs (kube-dns, node-local cache).
+- ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $fullname := include "identity.fullname" . }}
+{{- $peer := dict "name" (include "identity.name" .) "instance" .Release.Name }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-keycloak
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "identity.componentSelectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # HTTP: the gateway or ingress controller, the config Job and helm test.
+    - ports:
+        - protocol: TCP
+          port: 8080
+      {{- with $np.ingressFrom }}
+      from:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "config-cli") $peer) | nindent 8 }}
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "test") $peer) | nindent 8 }}
+      {{- end }}
+    # Management (health, metrics): metrics scrapers and helm test.
+    - ports:
+        - protocol: TCP
+          port: 9000
+      from:
+        {{- with $np.metricsFrom }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "test") $peer) | nindent 8 }}
+    # Cluster traffic between replicas (JGroups and its failure detection).
+    - ports:
+        - protocol: TCP
+          port: 7800
+        - protocol: TCP
+          port: 57800
+      from:
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "keycloak") $peer) | nindent 8 }}
+  egress:
+    {{- include "identity.networkPolicy.dns" . | nindent 4 }}
+    - ports:
+        - protocol: TCP
+          port: 7800
+        - protocol: TCP
+          port: 57800
+      to:
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "keycloak") $peer) | nindent 8 }}
+    {{- if $np.allowExternalEgress }}
+    # The database outside the cluster, SMTP and Google sign-in.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+        - ipBlock:
+            cidr: ::/0
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- tpl (toYaml .) $ | nindent 4 }}
+    {{- end }}
+---
+# The config Job and the test pod accept no traffic and only reach Keycloak.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-clients
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "identity.selectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [config-cli, test]
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    {{- include "identity.networkPolicy.dns" . | nindent 4 }}
+    - ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 9000
+      to:
+        {{- include "identity.networkPolicy.peer" (merge (dict "component" "keycloak") $peer) | nindent 8 }}
+{{- end }}

@@ -1,0 +1,100 @@
+/*
+ * Ayrport's own look, on top of the kit's (css/jagveer.css): a black page, a gray card without lines, one heavy typeface
+ * and round buttons, as in its app. Red is for the button to press.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Golos+Text:wght@400..900&display=swap');
+
+html:root {
+  --jv-canvas: #000;
+  --jv-surface: #1c1c1e;
+  --jv-surface-2: #2c2c2e;
+  --jv-surface-3: #3a3a3c;
+  --jv-line: #3a3a3c;
+  --jv-line-strong: #929296;
+  --jv-fg: #fff;
+  --jv-fg-2: #d0d0d4;
+  --jv-fg-3: #a8a8a8;
+  --jv-fg-4: #a0a0a5;
+  /* What went wrong is orange, so that it isn't taken for a button to press. */
+  --jv-danger: #ff9f0a;
+  --jv-danger-fg: #ffb340;
+  --jv-font-sans: 'Golos Text', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --jv-font-display: var(--jv-font-sans);
+}
+
+.login-pf body {
+  background: var(--jv-canvas);
+  font-size: 1rem;
+}
+
+/* The logo beside the name, as large as on the site. */
+.login-pf #kc-header-wrapper {
+  flex-direction: row;
+  gap: 0.625rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.login-pf .pf-v5-c-login__main {
+  border: 0;
+  border-radius: 1.25rem;
+}
+
+.login-pf #kc-page-title,
+.login-pf .pf-v5-c-title {
+  font-size: 2.5rem;
+  font-weight: 900;
+  letter-spacing: -0.016em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.login-pf .pf-v5-c-form__label,
+.login-pf .pf-v5-c-form__label-text,
+.login-pf .pf-v5-c-check__label,
+.login-pf .pf-v5-c-form__helper-text a,
+.login-pf .pf-v5-c-login__main-footer-band {
+  font-size: 0.9375rem;
+}
+
+.login-pf .pf-v5-c-form-control {
+  min-height: 3rem;
+  border-color: #828286;
+  border-radius: 0.625rem;
+}
+
+.login-pf .pf-v5-c-form-control > :is(input, select, textarea) {
+  min-height: calc(3rem - 2px);
+  font-size: 1rem;
+}
+
+/* The kit's red border would look like a mistake. */
+.login-pf .pf-v5-c-form-control:not(.pf-m-error):focus-within {
+  border-color: var(--jv-fg);
+  box-shadow: none;
+}
+
+.login-pf .pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  border-color: #828286;
+  border-radius: 0 0.625rem 0.625rem 0;
+}
+
+.login-pf .pf-v5-c-button:not(.pf-m-control, .pf-m-link) {
+  --pf-v5-c-button--BorderRadius: 999px;
+  --pf-v5-c-button--after--BorderRadius: 999px;
+  font-weight: 700;
+}
+
+.login-pf .pf-v5-c-button.pf-m-block {
+  min-height: 3.25rem;
+  font-size: 1.0625rem;
+}
+
+@media (max-width: 575px) {
+  .login-pf #kc-page-title,
+  .login-pf .pf-v5-c-title {
+    font-size: 2.125rem;
+  }
+}

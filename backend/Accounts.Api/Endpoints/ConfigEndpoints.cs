@@ -1,0 +1,74 @@
+using System.Reflection;
+using Accounts.Api.Auth;
+using Accounts.Application.Billing;
+using Accounts.Application.BugReports;
+using Accounts.Application.Catalog;
+using Accounts.Application.Commerce;
+using Accounts.Application.Common;
+using Accounts.Application.Connectors;
+using Jagveer.Platform.Runtime;
+using Microsoft.Extensions.Options;
+
+namespace Accounts.Api.Endpoints;
+
+/// <summary>
+/// <c>GET /api/config</c>: everything the account center needs before it bootstraps. Anonymous; never secrets.
+/// </summary>
+public static class ConfigEndpoints
+{
+    /// <summary>The informational version without build metadata. CI stamps it with <c>-p:Version=...</c>.</summary>
+    public static string AppVersion { get; } = ResolveVersion();
+
+    public static void MapConfigEndpoints(this IEndpointRouteBuilder app)
+    {
+        var instance = InstanceConfigurationReader.ReadAccounts(app.ServiceProvider.GetRequiredService<IConfiguration>());
+        app.MapGet("/config", (IOptions<AppOptions> options, IOptions<SignInOptions> signIn, IOptions<BillingOptions> billing,
+                IOptions<MarketplaceOptions> marketplace, IOptions<BugReportOptions> bugReports, ProductCatalog catalog, ConnectorRegistry connectors) => new
+            {
+                App = new { Name = instance.Instance.Name ?? "Jagveer account", Version = AppVersion },
+                SignIn = new { Authority = signIn.Value.Issuer, SignInOptions.ClientId },
+                Account = new { Account = options.Value.PublicUrl },
+                Customization = instance,
+                BugReports = bugReports.Value.Open,
+                Settings = PublicSettings.Create(options.Value, signIn.Value, billing.Value, marketplace.Value, catalog, connectors)
+            })
+            .AllowAnonymous()
+            .WithTags("Config");
+    }
+
+    private static string ResolveVersion()
+    {
+        var version = typeof(ConfigEndpoints).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        var metadata = version.IndexOf('+');
+        return metadata >= 0 ? version[..metadata] : version;
+    }
+}
+
+/// <summary>The account center's own settings in <c>GET /api/config</c>. The rest of the document is the same in every app.</summary>
+/// <param name="Products">The listed products of the catalog.</param>
+/// <param name="ReturnUrlOrigins">Where <c>?return=</c> may lead. An unlisted product's address isn't told to everyone.</param>
+/// <param name="Billing">Plans and payments (<c>Billing:Provider=stripe</c>). Off: there is nothing to choose or pay.</param>
+/// <param name="Marketplace">The creator marketplace is on.</param>
+/// <param name="Connectors">People can connect assistants.</param>
+/// <param name="LinkedAccounts">The realm has an external sign-in provider.</param>
+/// <param name="DevCredit">The development-only credit grant endpoint is mapped.</param>
+public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
+    IReadOnlyList<string> ReturnUrlOrigins, bool Billing, bool Marketplace, bool Connectors, bool LinkedAccounts, bool DevCredit)
+{
+    public static PublicSettings Create(AppOptions app, SignInOptions signIn, BillingOptions billing,
+        MarketplaceOptions marketplace, ProductCatalog catalog, ConnectorRegistry connectors)
+    {
+        ProductLinkOptions? Links(string product) => app.ProductLinks.GetValueOrDefault(product);
+        var unlisted = catalog.Products.Values.Where(p => !p.Listed).Select(p => Links(p.Key)?.AppUrl?.TrimEnd('/'));
+        return new(
+            catalog.Products.Values.Where(p => p.Listed).Select(p => new PublicProduct(
+                p.Key, p.ProductId, p.Name, AppOptions.Link(Links(p.Key)?.AppUrl), AppOptions.Link(Links(p.Key)?.SiteUrl))).ToList(),
+            app.NormalizedReturnUrlOrigins().Except(unlisted.OfType<string>(), StringComparer.OrdinalIgnoreCase).ToList(),
+            billing.Enabled, marketplace.Enabled, connectors.Enabled, signIn.LinkedAccounts, app.IsDevelopment);
+    }
+}
+
+/// <param name="AppUrl">The product's app in this environment (<c>App:ProductLinks:&lt;key&gt;:AppUrl</c>), or null.</param>
+/// <param name="SiteUrl">The product's website in this environment (<c>App:ProductLinks:&lt;key&gt;:SiteUrl</c>), or null.</param>
+public sealed record PublicProduct(string Key, string ProductId, string Name, string? AppUrl, string? SiteUrl);

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: accounts
+description: Accounts service for workspaces, entitlements, billing and usage.
+type: application
+annotations:
+  org.opencontainers.image.licenses: AGPL-3.0-only
+# version and appVersion are set from the git tag when a release is packaged
+# (helm package --version X.Y.Z --app-version X.Y.Z).
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/jzingh98/accounts
+sources:
+  - https://github.com/jzingh98/accounts
+maintainers:
+  - name: jzingh98
+    url: https://github.com/jzingh98

@@ -1,0 +1,501 @@
+/*
+ * The Jagveer UI kit on top of keycloak.v2 (PatternFly 5, dark): the same canvas, surfaces, borders, text colours,
+ * fonts, inputs and buttons as the apps (@jagveer/design in each product). Only the accent and the
+ * logo change per theme: css/accent.css and img/logo.svg.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Kit tokens (@jagveer/design), and the accent's tints derived from css/accent.css. */
+:root {
+  color-scheme: dark;
+  --jv-canvas: #080b11;
+  --jv-surface: #0d1219;
+  --jv-surface-2: #131a24;
+  --jv-surface-3: #19212d;
+  --jv-line: rgb(148 163 184 / 0.14);
+  --jv-line-strong: rgb(148 163 184 / 0.28);
+  --jv-fg: #e6ebf2;
+  --jv-fg-2: #a9b4c4;
+  --jv-fg-3: #7c889b;
+  --jv-fg-4: #6b7789;
+  --jv-logo: url('../img/logo.svg');
+  --jv-accent: var(--accent);
+  --jv-accent-hover: var(--accent-hover);
+  --jv-on-accent: var(--on-accent);
+  --jv-accent-fg: var(--accent-fg);
+  --jv-accent-soft: color-mix(in srgb, var(--jv-accent-fg) 12%, transparent);
+  --jv-accent-line: color-mix(in srgb, var(--jv-accent-fg) 36%, transparent);
+  --jv-success: #10b981;
+  --jv-success-fg: #4ade80;
+  --jv-warning: #f59e0b;
+  --jv-warning-fg: #fbbf24;
+  --jv-danger: #dc2626;
+  --jv-danger-fg: #f87171;
+  --jv-info: #3b82f6;
+  --jv-info-fg: #60a5fa;
+  --jv-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --jv-font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --jv-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* PatternFly's globals, mapped to the kit. html.login-pf outranks PatternFly's :root and :where(.pf-v5-theme-dark). */
+html.login-pf {
+  --pf-v5-global--FontFamily--text: var(--jv-font-sans);
+  --pf-v5-global--FontFamily--text--vf: var(--jv-font-sans);
+  --pf-v5-global--FontFamily--heading: var(--jv-font-display);
+  --pf-v5-global--FontFamily--heading--vf: var(--jv-font-display);
+  --pf-v5-global--FontFamily--monospace: var(--jv-font-mono);
+  --pf-v5-global--FontFamily--monospace--vf: var(--jv-font-mono);
+  --pf-v5-global--FontSize--md: 0.875rem;
+  --pf-v5-global--BorderRadius--sm: 8px;
+  --pf-v5-global--BackgroundColor--100: var(--jv-surface);
+  --pf-v5-global--BackgroundColor--200: var(--jv-canvas);
+  --pf-v5-global--BackgroundColor--300: var(--jv-surface);
+  --pf-v5-global--BackgroundColor--400: var(--jv-surface-2);
+  --pf-v5-global--BorderColor--100: var(--jv-line);
+  --pf-v5-global--BorderColor--200: var(--jv-line);
+  --pf-v5-global--BorderColor--300: var(--jv-line);
+  --pf-v5-global--BorderColor--400: var(--jv-line-strong);
+  --pf-v5-global--Color--100: var(--jv-fg);
+  --pf-v5-global--Color--200: var(--jv-fg-2);
+  --pf-v5-global--Color--light-100: var(--jv-fg);
+  --pf-v5-global--primary-color--100: var(--jv-accent-fg);
+  --pf-v5-global--primary-color--200: var(--jv-accent-fg);
+  --pf-v5-global--active-color--100: var(--jv-accent-fg);
+  --pf-v5-global--link--Color: var(--jv-accent-fg);
+  --pf-v5-global--link--Color--hover: var(--jv-accent-fg);
+  --pf-v5-global--link--Color--visited: var(--jv-accent-fg);
+  --pf-v5-global--success-color--100: var(--jv-success-fg);
+  --pf-v5-global--success-color--200: var(--jv-success-fg);
+  --pf-v5-global--warning-color--100: var(--jv-warning-fg);
+  --pf-v5-global--warning-color--200: var(--jv-warning-fg);
+  --pf-v5-global--danger-color--100: var(--jv-danger-fg);
+  --pf-v5-global--danger-color--200: var(--jv-danger-fg);
+  --pf-v5-global--info-color--100: var(--jv-info-fg);
+  --pf-v5-global--info-color--200: var(--jv-info-fg);
+  --pf-v5-global--disabled-color--100: var(--jv-fg-4);
+  --pf-v5-global--disabled-color--200: var(--jv-surface-2);
+  --pf-v5-global--disabled-color--300: var(--jv-surface);
+  --keycloak-card-top-color: transparent;
+  background: var(--jv-canvas);
+}
+
+/* The page: the canvas with a soft accent radial at the top (a gradient, nothing that can overflow a phone). */
+.login-pf body {
+  min-height: 100vh;
+  background: radial-gradient(ellipse 60% 45% at 50% 0%, var(--jv-accent-soft), transparent) no-repeat, var(--jv-canvas);
+  color: var(--jv-fg);
+  font-family: var(--jv-font-sans);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.login-pf ::selection {
+  background: color-mix(in srgb, var(--jv-accent-fg) 30%, transparent);
+  color: #fff;
+}
+
+.login-pf :focus-visible {
+  outline: 2px solid var(--jv-accent-fg);
+  outline-offset: 2px;
+}
+
+.login-pf .pf-v5-c-login {
+  --pf-v5-c-login__main--BackgroundColor: var(--jv-surface);
+  --pf-v5-c-login__main--BoxShadow: none;
+  --pf-v5-c-login__main-footer-band--BorderTopColor: var(--jv-line);
+  padding: 4rem 1rem;
+  min-height: 100vh;
+  align-items: flex-start;
+}
+
+/* One centred column: the logo and product name, then the card. */
+.login-pf .pf-v5-c-login__container {
+  grid-template-columns: minmax(0, 28rem);
+  grid-template-areas: 'header' 'main';
+  justify-content: center;
+  padding-inline: 0;
+  width: 100%;
+}
+
+/* Header: the logo above the product name. */
+.login-pf .pf-v5-c-login__header {
+  margin-bottom: 1.5rem;
+  padding-inline: 0;
+}
+
+.login-pf #kc-header-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.875rem;
+  margin: 0;
+  font-family: var(--jv-font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--jv-fg) !important;
+}
+
+.login-pf #kc-header-wrapper::before {
+  content: '';
+  width: 44px;
+  height: 44px;
+  background: var(--jv-logo) center / contain no-repeat;
+}
+
+/* The card: the kit's surface and border, 16px corners. */
+.login-pf .pf-v5-c-login__main {
+  border: 1px solid var(--jv-line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 0;
+}
+
+.login-pf .pf-v5-c-login__main-header {
+  border-top: 0;
+  padding: 2rem 2rem 0.5rem;
+}
+
+.login-pf .pf-v5-c-login__main-body {
+  padding: 1rem 2rem 2rem;
+}
+
+.login-pf .pf-v5-c-login__main-footer {
+  padding-bottom: 0;
+}
+
+/* "No account yet? Create account" and other notes under the form. */
+.login-pf .pf-v5-c-login__main-footer-band {
+  padding: 1.25rem 0 0;
+  margin: 1.5rem 0 0;
+  border-top: 1px solid var(--jv-line);
+  background: none;
+  color: var(--jv-fg-3);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.login-pf .pf-v5-c-login__main-footer-band:first-child {
+  margin-block-start: 1.5rem;
+}
+
+/* Titles and text. */
+.login-pf #kc-page-title,
+.login-pf .pf-v5-c-title {
+  font-family: var(--jv-font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--jv-fg);
+}
+
+.login-pf .pf-v5-c-login__main-body,
+.login-pf .pf-v5-c-login__main-body p,
+.login-pf #kc-info-message,
+.login-pf .instruction {
+  color: var(--jv-fg-2);
+}
+
+.login-pf a,
+.login-pf .pf-v5-c-button.pf-m-link {
+  color: var(--jv-accent-fg);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.login-pf a:hover,
+.login-pf .pf-v5-c-button.pf-m-link:hover {
+  color: var(--jv-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.login-pf hr,
+.login-pf .kc-login-divider::before,
+.login-pf .kc-login-divider::after {
+  border-color: var(--jv-line);
+}
+
+/* Forms: the kit's label, input and hint. */
+.login-pf .pf-v5-c-form {
+  --pf-v5-c-form--GridGap: 1.25rem;
+}
+
+.login-pf .pf-v5-c-form__label,
+.login-pf .pf-v5-c-form__label-text {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--jv-fg-2);
+}
+
+/* No red asterisks: required fields are the norm. */
+.login-pf .pf-v5-c-form__label-required,
+.login-pf .pf-v5-c-check__label-required {
+  color: var(--jv-fg-3);
+}
+
+.login-pf .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--jv-surface-2);
+  min-height: 2.25rem;
+  border: 1px solid var(--jv-line);
+  border-radius: 8px;
+  background-color: var(--jv-surface-2);
+  color: var(--jv-fg);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.login-pf .pf-v5-c-form-control::before,
+.login-pf .pf-v5-c-form-control::after {
+  display: none;
+}
+
+.login-pf .pf-v5-c-form-control:hover {
+  border-color: var(--jv-line-strong);
+}
+
+.login-pf .pf-v5-c-form-control:focus-within {
+  border-color: var(--jv-accent-line);
+  box-shadow: 0 0 0 3px var(--jv-accent-soft);
+}
+
+.login-pf .pf-v5-c-form-control.pf-m-error,
+.login-pf .pf-v5-c-form-control:has(> [aria-invalid='true']) {
+  border-color: color-mix(in srgb, var(--jv-danger-fg) 50%, transparent);
+}
+
+.login-pf .pf-v5-c-form-control.pf-m-readonly {
+  background-color: var(--jv-surface);
+}
+
+.login-pf .pf-v5-c-form-control > input,
+.login-pf .pf-v5-c-form-control > select,
+.login-pf .pf-v5-c-form-control > textarea {
+  min-height: calc(2.25rem - 2px);
+  padding: 0 0.75rem;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--jv-fg);
+  font-family: var(--jv-font-sans);
+  font-size: 0.875rem;
+}
+
+.login-pf .pf-v5-c-form-control > textarea {
+  padding-block: 0.5rem;
+}
+
+.login-pf .pf-v5-c-form-control > input::placeholder,
+.login-pf .pf-v5-c-form-control > textarea::placeholder {
+  color: var(--jv-fg-4);
+}
+
+/* Autofill keeps the dark input instead of the browser's light yellow. */
+.login-pf .pf-v5-c-form-control > input:-webkit-autofill {
+  -webkit-text-fill-color: var(--jv-fg);
+  box-shadow: 0 0 0 1000px var(--jv-surface-2) inset;
+  caret-color: var(--jv-fg);
+}
+
+.login-pf .pf-v5-c-form-control__icon,
+.login-pf .pf-v5-c-form-control__icon.pf-m-status {
+  color: var(--jv-danger-fg);
+}
+
+/* The password field and its show/hide button read as one control. */
+.login-pf .pf-v5-c-input-group {
+  gap: 0;
+}
+
+.login-pf .pf-v5-c-input-group > .pf-v5-c-input-group__item.pf-m-fill .pf-v5-c-form-control {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.login-pf .pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  --pf-v5-c-button--m-control--BackgroundColor: var(--jv-surface-2);
+  --pf-v5-c-button--m-control--hover--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-control--focus--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-control--active--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-control--Color: var(--jv-fg-3);
+  --pf-v5-c-button--m-control--hover--Color: var(--jv-fg);
+  --pf-v5-c-button--m-control--focus--Color: var(--jv-fg);
+  min-height: 2.25rem;
+  border: 1px solid var(--jv-line);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.login-pf .pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
+  display: none;
+}
+
+/* Hints and errors under a field. */
+.login-pf .pf-v5-c-helper-text,
+.login-pf .pf-v5-c-form__helper-text {
+  font-size: 0.75rem;
+  color: var(--jv-fg-3);
+}
+
+.login-pf .pf-v5-c-helper-text__item-text.pf-m-error,
+.login-pf span[id^='input-error'] {
+  color: var(--jv-danger-fg);
+}
+
+.login-pf .pf-v5-c-check {
+  --pf-v5-c-check__label--Color: var(--jv-fg-2);
+  --pf-v5-c-check__label--FontSize: 0.8125rem;
+  align-items: center;
+}
+
+.login-pf .pf-v5-c-check__label,
+.login-pf .pf-v5-c-form__helper-text a {
+  font-size: 0.8125rem;
+}
+
+.login-pf .pf-v5-c-check__input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--jv-accent);
+}
+
+/* Buttons: the kit's primary (the theme's accent) and secondary. */
+.login-pf .pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: 8px;
+  --pf-v5-c-button--after--BorderRadius: 8px;
+  --pf-v5-c-button--FontSize: 0.875rem;
+  --pf-v5-c-button--FontWeight: 500;
+  --pf-v5-c-button--LineHeight: 1.25rem;
+  --pf-v5-c-button--PaddingTop: 0.5rem;
+  --pf-v5-c-button--PaddingBottom: 0.5rem;
+  --pf-v5-c-button--PaddingLeft: 1rem;
+  --pf-v5-c-button--PaddingRight: 1rem;
+  --pf-v5-c-button--disabled--BackgroundColor: var(--jv-surface-2);
+  --pf-v5-c-button--disabled--Color: var(--jv-fg-4);
+  font-family: var(--jv-font-sans);
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.login-pf .pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--jv-accent);
+  --pf-v5-c-button--m-primary--Color: var(--jv-on-accent);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--jv-accent-hover);
+  --pf-v5-c-button--m-primary--hover--Color: var(--jv-on-accent);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--jv-accent-hover);
+  --pf-v5-c-button--m-primary--focus--Color: var(--jv-on-accent);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--jv-accent-hover);
+  --pf-v5-c-button--m-primary--active--Color: var(--jv-on-accent);
+}
+
+/* The page's main action (Sign in, Create account, Send link): the kit's large button. */
+.login-pf .pf-v5-c-button.pf-m-block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+}
+
+.login-pf .pf-v5-c-button.pf-m-secondary,
+.login-pf .pf-v5-c-button.pf-m-tertiary {
+  --pf-v5-c-button--m-secondary--BackgroundColor: var(--jv-surface-2);
+  --pf-v5-c-button--m-secondary--Color: var(--jv-fg);
+  --pf-v5-c-button--m-secondary--after--BorderColor: var(--jv-line);
+  --pf-v5-c-button--m-secondary--hover--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-secondary--hover--Color: var(--jv-fg);
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: var(--jv-line-strong);
+  --pf-v5-c-button--m-secondary--focus--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-secondary--focus--Color: var(--jv-fg);
+  --pf-v5-c-button--m-secondary--focus--after--BorderColor: var(--jv-line-strong);
+  --pf-v5-c-button--m-secondary--active--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-secondary--active--Color: var(--jv-fg);
+  --pf-v5-c-button--m-secondary--active--after--BorderColor: var(--jv-line-strong);
+  --pf-v5-c-button--m-tertiary--BackgroundColor: var(--jv-surface-2);
+  --pf-v5-c-button--m-tertiary--Color: var(--jv-fg);
+  --pf-v5-c-button--m-tertiary--after--BorderColor: var(--jv-line);
+  --pf-v5-c-button--m-tertiary--hover--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-tertiary--hover--Color: var(--jv-fg);
+  --pf-v5-c-button--m-tertiary--hover--after--BorderColor: var(--jv-line-strong);
+  --pf-v5-c-button--m-tertiary--focus--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-tertiary--focus--Color: var(--jv-fg);
+  --pf-v5-c-button--m-tertiary--focus--after--BorderColor: var(--jv-line-strong);
+  --pf-v5-c-button--m-tertiary--active--BackgroundColor: var(--jv-surface-3);
+  --pf-v5-c-button--m-tertiary--active--Color: var(--jv-fg);
+  --pf-v5-c-button--m-tertiary--active--after--BorderColor: var(--jv-line-strong);
+}
+
+.login-pf .pf-v5-c-button.pf-m-secondary::after,
+.login-pf .pf-v5-c-button.pf-m-tertiary::after {
+  border-width: 1px;
+}
+
+/* Messages: the kit's notices. */
+.login-pf .pf-v5-c-alert {
+  --pf-v5-c-alert--BorderTopWidth: 0;
+  --pf-v5-c-alert--PaddingTop: 0.75rem;
+  --pf-v5-c-alert--PaddingBottom: 0.75rem;
+  --pf-v5-c-alert--PaddingLeft: 1rem;
+  --pf-v5-c-alert--PaddingRight: 1rem;
+  --pf-v5-c-alert__title--Color: var(--jv-fg);
+  --pf-v5-c-alert--m-inline--m-success--BackgroundColor: color-mix(in srgb, var(--jv-success) 8%, var(--jv-surface));
+  --pf-v5-c-alert--m-inline--m-danger--BackgroundColor: color-mix(in srgb, var(--jv-danger) 8%, var(--jv-surface));
+  --pf-v5-c-alert--m-inline--m-warning--BackgroundColor: color-mix(in srgb, var(--jv-warning) 8%, var(--jv-surface));
+  --pf-v5-c-alert--m-inline--m-info--BackgroundColor: color-mix(in srgb, var(--jv-info) 8%, var(--jv-surface));
+  --pf-v5-c-alert--m-success__title--Color: var(--jv-fg);
+  --pf-v5-c-alert--m-danger__title--Color: var(--jv-fg);
+  --pf-v5-c-alert--m-warning__title--Color: var(--jv-fg);
+  --pf-v5-c-alert--m-info__title--Color: var(--jv-fg);
+  border: 1px solid var(--jv-line);
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+
+.login-pf .pf-v5-c-alert .pf-v5-c-alert__title {
+  font-weight: 400;
+  color: var(--jv-fg);
+}
+
+.login-pf .pf-v5-c-alert.pf-m-success {
+  border-color: color-mix(in srgb, var(--jv-success-fg) 25%, transparent);
+}
+
+.login-pf .pf-v5-c-alert.pf-m-danger {
+  border-color: color-mix(in srgb, var(--jv-danger-fg) 25%, transparent);
+}
+
+.login-pf .pf-v5-c-alert.pf-m-warning {
+  border-color: color-mix(in srgb, var(--jv-warning-fg) 25%, transparent);
+}
+
+.login-pf .pf-v5-c-alert.pf-m-info {
+  border-color: color-mix(in srgb, var(--jv-info-fg) 25%, transparent);
+}
+
+/* Phones: the card fills the width, with the same 16px gutter as the apps. */
+@media (max-width: 575px) {
+  .login-pf .pf-v5-c-login {
+    padding: 2.5rem 1rem;
+  }
+
+  .login-pf .pf-v5-c-login__main-header {
+    padding: 1.5rem 1.25rem 0.5rem;
+  }
+
+  .login-pf .pf-v5-c-login__main-body {
+    padding: 1rem 1.25rem 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-pf *,
+  .login-pf *::before,
+  .login-pf *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

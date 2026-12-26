@@ -1,0 +1,709 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Jagveer installation",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._&'()-]{0,63}$"
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "home": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9.\\-_:~@/+]*)?$"
+        },
+        "support": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9.\\-_:~@/+]*)?$"
+        },
+        "privacy": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9.\\-_:~@/+]*)?$"
+        },
+        "terms": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9.\\-_:~@/+]*)?$"
+        }
+      },
+      "required": [
+        "home",
+        "source",
+        "support",
+        "privacy",
+        "terms"
+      ]
+    },
+    "accountOrigin": {
+      "type": "string",
+      "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+    },
+    "identityOrigin": {
+      "type": "string",
+      "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+    },
+    "smtp": {
+      "$ref": "#/definitions/smtp"
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string",
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-z0-9][a-z0-9._-]*)*$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?$"
+        },
+        "digests": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "backend": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "frontend": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "keycloak": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "backend",
+            "frontend",
+            "keycloak"
+          ]
+        }
+      },
+      "required": [
+        "registry",
+        "version",
+        "digests"
+      ]
+    },
+    "billing": {
+      "enum": [
+        "none",
+        "stripe"
+      ]
+    },
+    "installationId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+    },
+    "connectors": {
+      "type": "boolean"
+    },
+    "databaseHost": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    },
+    "admission": {
+      "enum": [
+        "open",
+        "invite",
+        "approval",
+        "closed"
+      ]
+    },
+    "operators": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+      },
+      "uniqueItems": true
+    },
+    "invited": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+      },
+      "uniqueItems": true
+    },
+    "approved": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+      },
+      "uniqueItems": true
+    },
+    "config": {
+      "$ref": "#/definitions/config"
+    },
+    "instances": {
+      "type": "object",
+      "maxProperties": 256,
+      "additionalProperties": {
+        "$ref": "#/definitions/instance"
+      },
+      "propertyNames": {
+        "$ref": "#/definitions/id"
+      },
+      "minProperties": 1
+    },
+    "releases": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/release"
+      },
+      "propertyNames": {
+        "$ref": "#/definitions/id"
+      },
+      "minProperties": 1
+    },
+    "bundles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/bundle"
+      },
+      "propertyNames": {
+        "$ref": "#/definitions/id"
+      }
+    },
+    "bugReports": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._+-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    },
+    "mail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subjectPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+        },
+        "footer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+        }
+      }
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "links",
+    "accountOrigin",
+    "identityOrigin",
+    "smtp",
+    "images",
+    "releases",
+    "databaseHost",
+    "instances",
+    "billing",
+    "connectors",
+    "installationId",
+    "admission",
+    "operators"
+  ],
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._&'()-]{0,63}$"
+    },
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+      },
+      "uniqueItems": true
+    },
+    "admission": {
+      "enum": [
+        "open",
+        "invite",
+        "approval",
+        "closed"
+      ]
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "route": {
+      "type": "string",
+      "pattern": "^[a-z][a-zA-Z0-9_-]{0,63}$"
+    },
+    "locale": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "instance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "$ref": "#/definitions/name"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+            },
+            "admission": {
+              "$ref": "#/definitions/admission"
+            },
+            "visibility": {
+              "type": "string",
+              "enum": [
+                "private",
+                "public"
+              ]
+            },
+            "invitedSubjects": {
+              "$ref": "#/definitions/subjects"
+            },
+            "approvedSubjects": {
+              "$ref": "#/definitions/subjects"
+            },
+            "defaultLocale": {
+              "$ref": "#/definitions/locale"
+            },
+            "supportedLocales": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/locale"
+              },
+              "uniqueItems": true,
+              "minItems": 1
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+            }
+          }
+        },
+        "operator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "subjects": {
+              "$ref": "#/definitions/subjects"
+            }
+          }
+        },
+        "branding": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "logo": {
+              "$ref": "#/definitions/url"
+            },
+            "favicon": {
+              "$ref": "#/definitions/url"
+            },
+            "socialImage": {
+              "$ref": "#/definitions/url"
+            },
+            "tagline": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "pattern": "^[^<>$\\x00-\\x1f\\x7f]+$"
+            },
+            "accentColor": {
+              "type": "string",
+              "pattern": "^#[a-fA-F0-9]{6}$"
+            },
+            "theme": {
+              "enum": [
+                "light",
+                "dark",
+                "system"
+              ]
+            },
+            "allowUserTheme": {
+              "type": "boolean"
+            },
+            "fontFamily": {
+              "enum": [
+                "system",
+                "sans",
+                "serif",
+                "mono"
+              ]
+            }
+          }
+        },
+        "navigation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "landingPage": {
+              "$ref": "#/definitions/route"
+            },
+            "order": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/route"
+              },
+              "uniqueItems": true,
+              "minItems": 0
+            },
+            "hidden": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/route"
+              },
+              "uniqueItems": true,
+              "minItems": 0
+            },
+            "showWorkspaceSwitcher": {
+              "type": "boolean"
+            },
+            "showPoweredBy": {
+              "type": "boolean"
+            },
+            "customLinks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "$ref": "#/definitions/name"
+                  },
+                  "url": {
+                    "$ref": "#/definitions/url"
+                  }
+                },
+                "required": [
+                  "label",
+                  "url"
+                ]
+              },
+              "uniqueItems": true,
+              "minItems": 0
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "home": {
+              "$ref": "#/definitions/url"
+            },
+            "about": {
+              "$ref": "#/definitions/url"
+            },
+            "contact": {
+              "$ref": "#/definitions/url"
+            },
+            "support": {
+              "$ref": "#/definitions/url"
+            },
+            "documentation": {
+              "$ref": "#/definitions/url"
+            },
+            "terms": {
+              "$ref": "#/definitions/url"
+            },
+            "privacy": {
+              "$ref": "#/definitions/url"
+            },
+            "communityGuidelines": {
+              "$ref": "#/definitions/url"
+            },
+            "source": {
+              "$ref": "#/definitions/url"
+            }
+          }
+        },
+        "features": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "propertyNames": {
+            "$ref": "#/definitions/route"
+          }
+        },
+        "commerce": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "enum": [
+                "active",
+                "closed",
+                "suspended",
+                "retired"
+              ]
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+              },
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+              }
+            }
+          }
+        },
+        "catalog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabledKinds"
+          ],
+          "properties": {
+            "enabledKinds": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "game",
+                  "story",
+                  "poem",
+                  "image",
+                  "track"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        },
+        "stories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "uploads": {
+              "type": "boolean"
+            },
+            "reading": {
+              "type": "boolean"
+            },
+            "discovery": {
+              "type": "boolean"
+            },
+            "excerpts": {
+              "type": "boolean"
+            },
+            "disableWarmup": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "productId": {
+          "enum": [
+            "arxtic",
+            "biostox",
+            "caxadia",
+            "chaox",
+            "ayrport",
+            "xygnal"
+          ]
+        },
+        "origin": {
+          "$ref": "#/definitions/url"
+        },
+        "listed": {
+          "type": "boolean"
+        },
+        "config": {
+          "$ref": "#/definitions/config"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "gameDomain": {
+          "type": "string",
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]+$"
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "enum": [
+                "local",
+                "gcs",
+                "s3"
+              ]
+            },
+            "bucket": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+            },
+            "releaseBucket": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+            },
+            "endpoint": {
+              "$ref": "#/definitions/url"
+            },
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$"
+            }
+          },
+          "required": [
+            "provider"
+          ]
+        }
+      },
+      "required": [
+        "productId",
+        "origin",
+        "port"
+      ]
+    },
+    "bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/name"
+        },
+        "instanceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/id"
+          },
+          "uniqueItems": true,
+          "minItems": 2
+        },
+        "tier": {
+          "enum": [
+            "pro",
+            "team"
+          ]
+        },
+        "interval": {
+          "enum": [
+            "monthly",
+            "yearly"
+          ]
+        },
+        "amountCents": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99999999
+        },
+        "includedCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999999
+        },
+        "retired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "instanceIds",
+        "tier",
+        "interval",
+        "amountCents",
+        "includedCents"
+      ]
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "$ref": "#/definitions/digest"
+        },
+        "frontend": {
+          "$ref": "#/definitions/digest"
+        },
+        "collab": {
+          "$ref": "#/definitions/digest"
+        },
+        "cloudrunner": {
+          "$ref": "#/definitions/digest"
+        },
+        "runtime": {
+          "$ref": "#/definitions/digest"
+        },
+        "processor": {
+          "$ref": "#/definitions/digest"
+        },
+        "objstore": {
+          "$ref": "#/definitions/digest"
+        }
+      },
+      "required": [
+        "backend",
+        "frontend"
+      ]
+    },
+    "smtp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._+-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "username": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._+@-]{1,150}$"
+        }
+      },
+      "required": [
+        "host",
+        "from",
+        "username"
+      ]
+    }
+  }
+}

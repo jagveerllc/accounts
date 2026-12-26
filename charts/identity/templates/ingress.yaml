@@ -1,0 +1,41 @@
+{{- if .Values.ingress.enabled }}
+{{- $service := include "identity.fullname" . }}
+{{- $paths := include "identity.routePaths" . | fromJsonArray }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "identity.fullname" . }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- tpl (toYaml .) $ | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $host := (.Values.ingress.hosts | default (list "")) }}
+    - {{- with $host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        # Only routing.paths reach Keycloak; health and metrics are on the
+        # management port, which is never routed.
+        paths:
+          {{- range $paths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $service }}
+                port:
+                  name: http
+          {{- end }}
+    {{- end }}
+{{- end }}

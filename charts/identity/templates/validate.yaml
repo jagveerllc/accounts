@@ -1,0 +1,2 @@
+{{- /* Renders nothing; fails the install early on inconsistent values. */}}
+{{- include "identity.validate" . }}

@@ -1,0 +1,228 @@
+{{- /*
+The realm configuration as a post-install/post-upgrade hook Job, in three
+steps that all sign in to the master realm with the bootstrap admin's client
+credentials:
+
+1. realm-files (accounts-keycloak image): refuses client secrets that can't
+   be substituted safely (realm/scripts/check-secrets.sh), then copies the
+   realm files baked into the image, so the realm always matches the image
+   version.
+2. config-cli: waits for Keycloak and applies those files, then
+   configCli.extraFiles. Unchanged files are skipped (their checksum is
+   stored in the realm), unless configCli.forceImport is set.
+3. admin-permissions (accounts-keycloak image): lets accounts-admin view and
+   manage users through fine-grained admin permissions
+   (realm/scripts/admin-permissions.sh), which keycloak-config-cli can't
+   manage.
+
+Every value the files substitute comes from `realm` values and the
+realm.existingSecret Secret. The Google and SMTP secrets aren't substituted;
+Keycloak reads them from its vault (see the Deployment).
+*/}}
+{{- if .Values.configCli.enabled }}
+{{- $c := .Values.configCli }}
+{{- $r := .Values.realm }}
+{{- $name := include "identity.configCli.name" . }}
+{{- $locations := list "/config/realm/*.yaml" }}
+{{- if $c.extraFiles }}
+{{- $locations = append $locations "/config/extra/*" }}
+{{- end }}
+{{- if $c.extraFiles }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "identity.componentLabels" (dict "root" . "component" "config-cli") | nindent 4 }}
+data:
+  {{- range $file, $content := $c.extraFiles }}
+  {{ $file }}: |
+    {{- (kindIs "string" $content | ternary $content (toYaml $content)) | nindent 4 }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "identity.componentLabels" (dict "root" . "component" "config-cli") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    {{- with $c.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  backoffLimit: {{ $c.backoffLimit }}
+  activeDeadlineSeconds: {{ $c.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.componentLabels" (dict "root" . "component" "config-cli") | nindent 8 }}
+      {{- with $c.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "identity.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "identity.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        # Refuses unsafe secrets, then copies the realm files of this image
+        # version.
+        - name: realm-files
+          image: {{ include "identity.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /opt/keycloak/realm-config/scripts/prepare.sh
+            - /config/realm
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "identity.realm.secretEnv" . | trim | nindent 12 }}
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /config/realm
+        - name: config-cli
+          image: {{ include "identity.configCli.image" . }}
+          imagePullPolicy: {{ $c.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "identity.realm.adminLoginEnv" . | trim | nindent 12 }}
+            - name: KEYCLOAK_GRANTTYPE
+              value: client_credentials
+            - name: KEYCLOAK_LOGINREALM
+              value: master
+            - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
+              value: "true"
+            - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
+              value: {{ $c.availabilityTimeout | quote }}
+            - name: IMPORT_FILES_LOCATIONS
+              value: {{ join "," $locations | quote }}
+            - name: IMPORT_VARSUBSTITUTION_ENABLED
+              value: "true"
+            - name: IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY
+              value: "false"
+            - name: IMPORT_CACHE_ENABLED
+              value: {{ not $c.forceImport | quote }}
+            # Never delete Keycloak's own client scopes and client scope
+            # mappings (service_account, the account console's roles).
+            - name: IMPORT_MANAGED_CLIENTSCOPE
+              value: no-delete
+            - name: IMPORT_MANAGED_CLIENTSCOPEMAPPING
+              value: no-delete
+            {{- if hasKey $r "instances" }}
+            # An omitted client is never authorization to delete identities.
+            - name: IMPORT_MANAGED_CLIENT
+              value: no-delete
+            {{- end }}
+            # --- Realm values ---
+            - name: REALM_DISPLAY_NAME
+              value: {{ $r.displayName | quote }}
+            {{- range $id, $instance := $r.instances }}
+            {{- $prefix := upper $id | replace "-" "_" }}
+            {{- $client := dict "appUrls" (list $instance.origin) "callbackPath" "/auth/callback" }}
+            {{- include "identity.realm.clientEnv" (dict "prefix" $prefix "client" $client) | trim | nindent 12 }}
+            {{- with $instance.name }}
+            - name: {{ $prefix }}_DISPLAY_NAME
+              value: {{ . | quote }}
+            {{- if or (ne $id $instance.productId) (ne . (title $instance.productId)) }}
+            - name: {{ $prefix }}_LOGIN_THEME
+              value: "instance"
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- range $id, $client := $r.clients }}
+            {{- if and (ne $id "accountCenter") $client.appUrls }}
+            {{- include "identity.realm.clientEnv" (dict "prefix" (upper $id) "client" $client) | trim | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- include "identity.realm.clientEnv" (dict "prefix" "ACCOUNT_CENTER" "client" $r.clients.accountCenter) | trim | nindent 12 }}
+            {{- include "identity.realm.secretEnv" . | trim | nindent 12 }}
+            - name: GOOGLE_ENABLED
+              value: {{ $r.google.enabled | quote }}
+            - name: GOOGLE_CLIENT_ID
+              value: {{ $r.google.clientId | quote }}
+            - name: SMTP_HOST
+              value: {{ $r.smtp.host | quote }}
+            - name: SMTP_PORT
+              value: {{ $r.smtp.port | quote }}
+            - name: SMTP_FROM
+              value: {{ $r.smtp.from | quote }}
+            - name: SMTP_FROM_DISPLAY_NAME
+              value: {{ $r.smtp.fromDisplayName | quote }}
+            - name: SMTP_REPLY_TO
+              value: {{ $r.smtp.replyTo | quote }}
+            - name: SMTP_AUTH
+              value: {{ $r.smtp.auth | quote }}
+            - name: SMTP_USER
+              value: {{ $r.smtp.user | quote }}
+            - name: SMTP_STARTTLS
+              value: {{ $r.smtp.starttls | quote }}
+            - name: SMTP_SSL
+              value: {{ $r.smtp.ssl | quote }}
+            {{- with $c.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $c.extraEnvFrom }}
+          envFrom:
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /config/realm
+              readOnly: true
+            {{- if $c.extraFiles }}
+            - name: extra
+              mountPath: /config/extra
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: admin-permissions
+          image: {{ include "identity.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/opt/keycloak/realm-config/scripts/admin-permissions.sh"]
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            {{- include "identity.realm.adminLoginEnv" . | trim | nindent 12 }}
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: realm
+          emptyDir: {}
+        {{- if $c.extraFiles }}
+        - name: extra
+          configMap:
+            name: {{ $name }}
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with $c.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

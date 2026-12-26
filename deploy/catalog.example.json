@@ -1,0 +1,675 @@
+{
+  "_note": "Development catalog for Compose and tests. Check the deployed catalog for plan terms and usage rates. The account center resolves subscription prices from Stripe by lookup key. scripts/stripe-bootstrap uses UnitAmountUsd when creating prices. Deployments mount a separate file at Catalog:Path (default config/catalog.json). CatalogKeysTests checks product keys against each product's docs/workspaces.md. Only Personal workspaces receive included usage on Free; members use their own in a Free Team. One person can own TeamsPerOwner Teams on Free.",
+  "Tiers": {
+    "free": {
+      "Name": "Free",
+      "IncludedUsagePersonalUsd": 5.0,
+      "IncludedUsagePerSeatUsd": 0,
+      "TeamsPerOwner": 3
+    },
+    "pro": {
+      "Name": "Pro",
+      "IncludedUsagePersonalUsd": 0,
+      "IncludedUsagePerSeatUsd": 10.0
+    },
+    "team": {
+      "Name": "Team",
+      "IncludedUsagePersonalUsd": 0,
+      "IncludedUsagePerSeatUsd": 10.0
+    },
+    "enterprise": {
+      "Name": "Enterprise",
+      "IncludedUsagePersonalUsd": 0,
+      "IncludedUsagePerSeatUsd": 20.0
+    }
+  },
+  "Products": {
+    "arxtic": {
+      "_note": "Arxtic uses ai for live section runs and the assistant, public_pages for publishing and serving public pages, agents for creating tokens and using MCP, and source_hooks for per-source hooks when enabled. The claim lists each enabled feature. The example limits projects and members on Free. It leaves live_sections, guests, storage_mb (workspace files in MiB) and min_check_interval (minutes) null on every tier. monthly_delivery_mb is what its files may send to people outside the workspace in a month, in MiB. Null limits stay out of the claim. The server's Sources:MinCheckInterval still applies. The ai_tokens meter covers section runs, the assistant and embeddings.",
+      "Name": "Arxtic",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "ai",
+            "public_pages",
+            "agents",
+            "source_hooks"
+          ],
+          "Limits": {
+            "projects": 25,
+            "members": 5,
+            "live_sections": null,
+            "guests": null,
+            "storage_mb": 5120,
+            "min_check_interval": null,
+            "monthly_delivery_mb": 2048
+          }
+        },
+        "pro": {
+          "Features": [
+            "ai",
+            "public_pages",
+            "agents",
+            "source_hooks"
+          ],
+          "Limits": {
+            "projects": 1000,
+            "members": 1,
+            "live_sections": null,
+            "guests": null,
+            "storage_mb": 51200,
+            "min_check_interval": null,
+            "monthly_delivery_mb": 10240
+          }
+        },
+        "team": {
+          "Features": [
+            "ai",
+            "public_pages",
+            "agents",
+            "source_hooks"
+          ],
+          "Limits": {
+            "projects": null,
+            "members": null,
+            "live_sections": null,
+            "guests": null,
+            "storage_mb": 102400,
+            "min_check_interval": null,
+            "monthly_delivery_mb": 25600
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "ai",
+            "public_pages",
+            "agents",
+            "source_hooks"
+          ],
+          "Limits": {
+            "projects": null,
+            "members": null,
+            "live_sections": null,
+            "guests": null,
+            "storage_mb": null,
+            "min_check_interval": null,
+            "monthly_delivery_mb": null
+          }
+        }
+      },
+      "Meters": {
+        "arxtic.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        }
+      }
+    },
+    "biostox": {
+      "_note": "Keys from biostox docs/workspaces.md: features ai (Ask), agents (agent tokens and the MCP server); limit members; meter ai_tokens.",
+      "Name": "Biostox",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "ai",
+            "agents"
+          ],
+          "Limits": {
+            "members": 5
+          }
+        },
+        "pro": {
+          "Features": [
+            "ai",
+            "agents"
+          ],
+          "Limits": {
+            "members": 1
+          }
+        },
+        "team": {
+          "Features": [
+            "ai",
+            "agents"
+          ],
+          "Limits": {
+            "members": null
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "ai",
+            "agents"
+          ],
+          "Limits": {
+            "members": null
+          }
+        }
+      },
+      "Meters": {
+        "biostox.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        }
+      }
+    },
+    "caxadia": {
+      "_note": "Keys from Caxadia docs/workspaces.md include ai (Chat), paid_badge (an active paid membership), long_form (articles), team_publishing (team profile), agent_members (the team's agents) and the limits members, spaces (Spaces the workspace may have), storage_mb (pictures it keeps, in MiB) and monthly_delivery_mb (what they may send to others in a month, in MiB). Only paid_badge is for paid tiers: it says that somebody pays. The ai_tokens meter covers input and output.",
+      "Name": "Caxadia",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "ai",
+            "long_form",
+            "team_publishing",
+            "agent_members"
+          ],
+          "Limits": {
+            "members": 5,
+            "spaces": 10,
+            "monthly_delivery_mb": 2048,
+            "storage_mb": 5120
+          }
+        },
+        "pro": {
+          "Features": [
+            "ai",
+            "paid_badge",
+            "long_form",
+            "team_publishing",
+            "agent_members"
+          ],
+          "Limits": {
+            "members": 1,
+            "spaces": 100,
+            "monthly_delivery_mb": 10240,
+            "storage_mb": 51200
+          }
+        },
+        "team": {
+          "Features": [
+            "ai",
+            "paid_badge",
+            "long_form",
+            "team_publishing",
+            "agent_members"
+          ],
+          "Limits": {
+            "members": null,
+            "spaces": 200,
+            "monthly_delivery_mb": 25600,
+            "storage_mb": 102400
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "ai",
+            "paid_badge",
+            "long_form",
+            "team_publishing",
+            "agent_members"
+          ],
+          "Limits": {
+            "members": null,
+            "spaces": null,
+            "monthly_delivery_mb": null,
+            "storage_mb": null
+          }
+        }
+      },
+      "Meters": {
+        "caxadia.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        }
+      }
+    },
+    "chaox": {
+      "_note": "Keys from chaox docs/workspaces.md (0.3): features ai, cloud; limits members, simulations, concurrent_cloud_runs, max_run_minutes, run_retention_days, max_sweep_runs, storage_mb (files and recordings, in MiB), monthly_delivery_mb (what they may send to others in a month, in MiB); meters ai_tokens, cloud_cpu_seconds. 0.2's gpu and plugins features and cloud_gpu_<type>_seconds meters are gone with GPU runs and plugins. run_retention_days and max_sweep_runs are null (runs kept, sweeps up to Chaox's own cap) until their values are chosen: each finite limit adds to every workspace's entry in the access token's claim.",
+      "Name": "Chaox",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "ai",
+            "cloud"
+          ],
+          "Limits": {
+            "simulations": 50,
+            "concurrent_cloud_runs": 4,
+            "max_run_minutes": 30,
+            "run_retention_days": null,
+            "max_sweep_runs": null,
+            "members": 5,
+            "monthly_delivery_mb": 2048,
+            "storage_mb": 5120
+          }
+        },
+        "pro": {
+          "Features": [
+            "ai",
+            "cloud"
+          ],
+          "Limits": {
+            "simulations": 1000,
+            "concurrent_cloud_runs": 8,
+            "max_run_minutes": 60,
+            "run_retention_days": null,
+            "max_sweep_runs": null,
+            "members": 1,
+            "monthly_delivery_mb": 10240,
+            "storage_mb": 51200
+          }
+        },
+        "team": {
+          "Features": [
+            "ai",
+            "cloud"
+          ],
+          "Limits": {
+            "simulations": null,
+            "concurrent_cloud_runs": 16,
+            "max_run_minutes": 60,
+            "run_retention_days": null,
+            "max_sweep_runs": null,
+            "members": null,
+            "monthly_delivery_mb": 25600,
+            "storage_mb": 102400
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "ai",
+            "cloud"
+          ],
+          "Limits": {
+            "simulations": null,
+            "concurrent_cloud_runs": 16,
+            "max_run_minutes": null,
+            "run_retention_days": null,
+            "max_sweep_runs": null,
+            "members": null,
+            "monthly_delivery_mb": null,
+            "storage_mb": null
+          }
+        }
+      },
+      "Meters": {
+        "chaox.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        },
+        "chaox.cloud_cpu_seconds": {
+          "Unit": "second",
+          "UnitPriceUsd": 5e-05,
+          "Description": "Server run CPU time (cores x seconds)"
+        }
+      }
+    },
+    "ayrport": {
+      "_note": "All games are free to play. Every tier grants publish_games, which the entitlement API requires for canServe. Ayrport reads only the limits games, published_games, upload_bytes_mb, retained_bytes_mb and monthly_delivery_mb (members is the control plane's). Publishing/storage/delivery limits are provisional. Ayrport standalone prices match Arxtic, Biostox and Chaox ($20/$30 monthly, $200/$300 yearly); approve quotas before deployment.",
+      "Name": "Ayrport",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "publish_games"
+          ],
+          "Limits": {
+            "games": 25,
+            "published_games": 25,
+            "upload_bytes_mb": 256,
+            "retained_bytes_mb": 5120,
+            "monthly_delivery_mb": 5120,
+            "members": 5
+          }
+        },
+        "pro": {
+          "Features": [
+            "publish_games"
+          ],
+          "Limits": {
+            "games": 2000,
+            "published_games": 2000,
+            "upload_bytes_mb": 256,
+            "retained_bytes_mb": 51200,
+            "monthly_delivery_mb": 25600,
+            "members": 1
+          }
+        },
+        "team": {
+          "Features": [
+            "publish_games"
+          ],
+          "Limits": {
+            "games": 4000,
+            "published_games": 4000,
+            "upload_bytes_mb": 256,
+            "retained_bytes_mb": 102400,
+            "monthly_delivery_mb": 102400,
+            "members": null
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "publish_games"
+          ],
+          "Limits": {
+            "games": null,
+            "published_games": null,
+            "upload_bytes_mb": 256,
+            "retained_bytes_mb": null,
+            "monthly_delivery_mb": null,
+            "members": null
+          }
+        }
+      },
+      "Meters": {}
+    },
+    "xygnal": {
+      "_note": "Xygnal uses ai for research and matching and agents for API keys and the MCP server. products, sources, contacts, events and messages are caps. source_interval_hours is the shortest time between checks of a source, 1 to 720 hours, and is required on every tier. The meters are ai_tokens and grounding_queries (Google Search queries), charged to the workspace's usage.",
+      "Name": "Xygnal",
+      "FreeEnabled": true,
+      "Tiers": {
+        "free": {
+          "Features": [
+            "agents",
+            "ai"
+          ],
+          "Limits": {
+            "members": 5,
+            "products": 5,
+            "sources": 25,
+            "contacts": 1000,
+            "events": 10000,
+            "messages": 250,
+            "source_interval_hours": 12
+          }
+        },
+        "pro": {
+          "Features": [
+            "agents",
+            "ai"
+          ],
+          "Limits": {
+            "members": 1,
+            "products": 50,
+            "sources": 150,
+            "contacts": 25000,
+            "events": 100000,
+            "messages": 5000,
+            "source_interval_hours": 3
+          }
+        },
+        "team": {
+          "Features": [
+            "agents",
+            "ai"
+          ],
+          "Limits": {
+            "members": null,
+            "products": 200,
+            "sources": 300,
+            "contacts": 100000,
+            "events": 500000,
+            "messages": 20000,
+            "source_interval_hours": 1
+          }
+        },
+        "enterprise": {
+          "Features": [
+            "agents",
+            "ai"
+          ],
+          "Limits": {
+            "members": null,
+            "products": null,
+            "sources": null,
+            "contacts": null,
+            "events": null,
+            "messages": null,
+            "source_interval_hours": 1
+          }
+        }
+      },
+      "Meters": {
+        "xygnal.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        },
+        "xygnal.grounding_queries": {
+          "Unit": "query",
+          "UnitPriceUsd": 0.0154,
+          "Description": "Google Search grounding queries"
+        }
+      }
+    }
+  },
+  "Billing": {
+    "Currency": "usd",
+    "ContactUrl": "mailto:info@jagveer.com",
+    "Items": {
+      "arxtic_pro_monthly": {
+        "Product": "arxtic",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 10
+      },
+      "arxtic_pro_yearly": {
+        "Product": "arxtic",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 120
+      },
+      "arxtic_team_monthly": {
+        "Product": "arxtic",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 10
+      },
+      "arxtic_team_yearly": {
+        "Product": "arxtic",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 120
+      },
+      "biostox_pro_monthly": {
+        "Product": "biostox",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 10
+      },
+      "biostox_pro_yearly": {
+        "Product": "biostox",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 120
+      },
+      "biostox_team_monthly": {
+        "Product": "biostox",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 10
+      },
+      "biostox_team_yearly": {
+        "Product": "biostox",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 120
+      },
+      "caxadia_pro_monthly": {
+        "Product": "caxadia",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 10
+      },
+      "caxadia_pro_yearly": {
+        "Product": "caxadia",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 120
+      },
+      "caxadia_team_monthly": {
+        "Product": "caxadia",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 10
+      },
+      "caxadia_team_yearly": {
+        "Product": "caxadia",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 120
+      },
+      "chaox_pro_monthly": {
+        "Product": "chaox",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 10
+      },
+      "chaox_pro_yearly": {
+        "Product": "chaox",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 120
+      },
+      "chaox_team_monthly": {
+        "Product": "chaox",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 10
+      },
+      "chaox_team_yearly": {
+        "Product": "chaox",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 120
+      },
+      "ayrport_pro_monthly": {
+        "Product": "ayrport",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 0
+      },
+      "ayrport_pro_yearly": {
+        "Product": "ayrport",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 0
+      },
+      "ayrport_team_monthly": {
+        "Product": "ayrport",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 0
+      },
+      "ayrport_team_yearly": {
+        "Product": "ayrport",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 0
+      },
+      "xygnal_pro_monthly": {
+        "Product": "xygnal",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 20,
+        "IncludedUsageUsd": 10
+      },
+      "xygnal_pro_yearly": {
+        "Product": "xygnal",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 200,
+        "IncludedUsageUsd": 120
+      },
+      "xygnal_team_monthly": {
+        "Product": "xygnal",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 30,
+        "IncludedUsageUsd": 10
+      },
+      "xygnal_team_yearly": {
+        "Product": "xygnal",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 300,
+        "IncludedUsageUsd": 120
+      },
+      "all_apps_pro_monthly": {
+        "Product": "all-apps",
+        "Tier": "pro",
+        "Interval": "monthly",
+        "UnitAmountUsd": 45,
+        "IncludedUsageUsd": 25
+      },
+      "all_apps_pro_yearly": {
+        "Product": "all-apps",
+        "Tier": "pro",
+        "Interval": "yearly",
+        "UnitAmountUsd": 450,
+        "IncludedUsageUsd": 300
+      },
+      "all_apps_team_monthly": {
+        "Product": "all-apps",
+        "Tier": "team",
+        "Interval": "monthly",
+        "UnitAmountUsd": 70,
+        "IncludedUsageUsd": 25
+      },
+      "all_apps_team_yearly": {
+        "Product": "all-apps",
+        "Tier": "team",
+        "Interval": "yearly",
+        "UnitAmountUsd": 700,
+        "IncludedUsageUsd": 300
+      }
+    },
+    "CreditPacks": {
+      "credit_pack_10": {
+        "CreditUsd": 10
+      },
+      "credit_pack_50": {
+        "CreditUsd": 50
+      },
+      "credit_pack_200": {
+        "CreditUsd": 200
+      }
+    },
+    "OnDemand": {
+      "MeterEventName": "on_demand_usage",
+      "Prices": {
+        "monthly": "on_demand_usage",
+        "yearly": "on_demand_usage_yearly"
+      }
+    }
+  }
+}

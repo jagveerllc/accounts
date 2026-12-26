@@ -1,0 +1,41 @@
+# Development accounts for compose.identity.yaml only. Never import this file
+# anywhere else: the passwords are public.
+#
+# Users aren't managed resources in keycloak-config-cli, so this second file
+# for the realm only adds these accounts and changes nothing else. The
+# workspaces_<product> values are samples of what the control plane writes
+# (PLAN 12.6 and 12.15: only that product under `products`, no null limits);
+# the control plane overwrites them when it syncs.
+realm: jagveer
+users:
+  - username: alice@example.com
+    email: alice@example.com
+    emailVerified: true
+    enabled: true
+    firstName: Alice
+    lastName: Developer
+    credentials:
+      - type: password
+        value: dev-password-alice
+        temporary: false
+    attributes:
+      workspaces_arxtic:
+        - '[{"id":"ws_01JBX0000000000000000ALICE","slug":"alice","name":"Alice","kind":"personal","role":"owner","products":{"arxtic":{"tier":"free","features":[],"limits":{"projects":3}}}}]'
+      workspaces_biostox:
+        - '[{"id":"ws_01JBX0000000000000000ALICE","slug":"alice","name":"Alice","kind":"personal","role":"owner","products":{"biostox":{"tier":"free","features":[],"limits":{"members":1}}}}]'
+      workspaces_caxadia:
+        - '[{"id":"ws_01JBX0000000000000000ALICE","slug":"alice","name":"Alice","kind":"personal","role":"owner","v":1,"products":{"caxadia":{"tier":"pro","features":["ai","long_form","paid_badge"],"limits":{}}}},{"id":"ws_01JBX00000000000000000ACME","slug":"acme","name":"Acme","kind":"team","role":"admin","v":1,"products":{"caxadia":{"tier":"team","features":["agent_members","ai","long_form","paid_badge","team_publishing"],"limits":{}}}}]'
+      workspaces_chaox:
+        - '[{"id":"ws_01JBX0000000000000000ALICE","slug":"alice","name":"Alice","kind":"personal","role":"owner","products":{"chaox":{"tier":"free","features":[],"limits":{"simulations":5}}}},{"id":"ws_01JBX00000000000000000ACME","slug":"acme","name":"Acme","kind":"team","role":"admin","products":{"chaox":{"tier":"team","features":["cloud","plugins"],"limits":{"members":25}}}}]'
+      workspaces_ayrport:
+        - '[{"id":"ws_01JBX0000000000000000ALICE","slug":"alice","name":"Alice","kind":"personal","role":"owner","products":{"ayrport":{"tier":"free","features":[],"limits":{"games":0,"published_games":0,"upload_bytes_mb":0,"retained_bytes_mb":0,"monthly_delivery_mb":0,"members":3}}}}]'
+  - username: bob@example.com
+    email: bob@example.com
+    emailVerified: true
+    enabled: true
+    firstName: Bob
+    lastName: Developer
+    credentials:
+      - type: password
+        value: dev-password-bob
+        temporary: false

@@ -1,0 +1,151 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Accounts.Application.Abstractions;
+using Accounts.Application.Catalog;
+using Accounts.Application.Billing;
+using Accounts.Application.Commerce;
+using Accounts.Domain.Usage;
+using Accounts.Application.Common;
+using Accounts.Application.Entitlements;
+using Accounts.Application.Usage;
+using Accounts.Application.WorkspaceService;
+using Accounts.Domain.ClaimSync;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Accounts.Api.Startup;
+
+/// <summary>
+/// Keep v1's stored product key as the instance ID for existing rows. Bind each ID to a single
+/// software type, and each sold lookup key to a fixed set of instance profiles. A new price can
+/// supersede an offer, but editing a deployed price must never expand an existing purchase.
+/// </summary>
+public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog catalog, TimeProvider time,
+    IOptions<AppOptions> app, IOptions<BillingOptions> billing, IOptions<MarketplaceOptions> marketplace) : IHostedService
+{
+    private const string Prefix = "instance-binding:";
+
+    public async Task StartAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAccountsDbContext>();
+        if (!catalog.HasInstanceBindings)
+        {
+            if (await db.SystemStates.AnyAsync(s => s.Key == Prefix + "installation", ct))
+                throw new InvalidOperationException("This database already contains instance bindings. Restore the instance catalog.");
+            return;
+        }
+        CheckOrigins();
+        await CheckObligationsAsync(db, ct);
+        var desired = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Prefix + "installation"] = catalog.InstallationId ?? "legacy"
+        };
+        foreach (var instance in catalog.Products.Values)
+        {
+            desired[Prefix + "app:" + instance.Key] = instance.ProductId;
+            if (instance.CommerceState == "retired")
+                desired[Prefix + "retired:" + instance.Key] = instance.ProductId;
+        }
+        foreach (var price in catalog.Billing.Items.Values)
+        {
+            var coverage = catalog.ProfilesOf(price).OrderBy(p => p.Key, StringComparer.Ordinal);
+            var contract = new
+            {
+                coverage, price.Version, price.Interval, price.WorkspaceKind, price.PerSeat,
+                price.IncludedUsageMicros, price.CompatibleWith, price.LimitIncreases
+            };
+            desired[Prefix + "price:" + Digest(price.Key)] = Digest(JsonSerializer.Serialize(contract));
+        }
+        await db.RetryOnConflictAsync(async _ =>
+        {
+            var bound = await db.SystemStates.AsNoTracking().Where(s => s.Key.StartsWith(Prefix)).ToListAsync(ct);
+            foreach (var binding in bound)
+            {
+                if (!desired.TryGetValue(binding.Key, out var value) || binding.Value != value)
+                    throw new InvalidOperationException(
+                        $"Binding {binding.Key} was removed or changed. Keep retired IDs and historic prices. Use a new ID for new coverage.");
+            }
+            foreach (var key in desired.Keys.Except(bound.Select(b => b.Key)))
+                db.SystemStates.Add(SystemState.Create(key, desired[key], time.GetUtcNow().UtcDateTime));
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+    }
+
+    // Retirement is irreversible. Keep charging, delivery, dispute and settlement paths available
+    // until each affected line is reconciled. Emergency suspension remains a reversible operation.
+    private async Task CheckObligationsAsync(IAccountsDbContext db, CancellationToken ct)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var retiring = catalog.Products.Values.Where(p => p.CommerceState == "retired").Select(p => p.Key).ToArray();
+        if (retiring.Length > 0 &&
+            (await db.Reservations.AnyAsync(r => retiring.Contains(r.Product) &&
+                r.Status == ReservationStatus.Active && r.ExpiresAt > now, ct) ||
+             await db.OperatorDecisions.AnyAsync(d => retiring.Contains(d.Scope) && d.Action == "grant" &&
+                d.ReplacedAt == null && (d.ExpiresAt == null || d.ExpiresAt > now), ct)))
+            throw new InvalidOperationException("Resolve active grants and usage reservations before retiring an instance.");
+
+        if (retiring.Length > 0 || !billing.Value.Enabled)
+        {
+            bool Affected(string item) => !billing.Value.Enabled || catalog.Billing.FindItem(item) is not { } price ||
+                catalog.ProductsOf(price).Any(retiring.Contains) ||
+                price.LimitIncreases.Keys.Any(k => retiring.Contains(k.Split('.')[0]));
+            var rows = db.WorkspaceBillings.AsNoTracking().Where(b =>
+                b.StripeSubscriptionId != null || b.CheckoutSessionId != null);
+            await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(ct))
+            {
+                if (row.HasLiveSubscription && row.Items.Any(line => Affected(line.Item)) ||
+                    row.PendingItems?.Any(line => Affected(line.Item)) == true ||
+                    row.RetainedUntil > now && row.RetainedItems?.Any(line => Affected(line.Item)) == true ||
+                    row.CheckoutSessionId != null && row.CheckoutExpiresAt > now &&
+                        (row.CheckoutKey is not { } key || key.LastIndexOf('x') is not (> 0 and var end) || Affected(key[..end])))
+                    throw new InvalidOperationException(
+                        "Keep billing enabled and affected instances active, closed or suspended until subscriptions and checkouts are reconciled.");
+            }
+        }
+
+        if ((retiring.Length > 0 || !marketplace.Value.Enabled) &&
+            db is DbContext context && context.Database.IsNpgsql())
+        {
+            var affected = marketplace.Value.Enabled ? retiring : catalog.Products.Keys.ToArray();
+            var outstanding = await context.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (
+                    SELECT FROM market_orders o
+                    WHERE o.product=ANY({affected}) AND (
+                        NOT o.closed AND (o.subscription IS NOT NULL OR
+                            NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id))
+                        OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
+                        OR EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id AND (
+                            p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())
+                            OR p.review OR p.pending OR p.payable<>p.transferred+p.written_off
+                            OR EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND
+                                (m.review OR m.provider_id IS NULL)))))
+                ) AS "Value"
+                """).SingleAsync(ct);
+            if (outstanding)
+                throw new InvalidOperationException(
+                    "Keep marketplace delivery and settlement enabled until outstanding purchases and provider events are reconciled.");
+        }
+    }
+
+    private void CheckOrigins()
+    {
+        var origins = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { app.Value.PublicUrl.TrimEnd('/') };
+        foreach (var instance in catalog.Products.Values)
+        {
+            if (AppOptions.Link(app.Value.ProductLinks.GetValueOrDefault(instance.Key)?.AppUrl) is not { } link)
+                continue;
+            var origin = new Uri(link).GetLeftPart(UriPartial.Authority);
+            if (origin != link.TrimEnd('/') || !origins.Add(origin) ||
+                (!origin.StartsWith("https://", StringComparison.Ordinal) && !AppOptions.IsLocalUrl(origin)))
+                throw new InvalidOperationException("Instances require distinct canonical HTTPS origins or local development origins.");
+        }
+    }
+
+    private static string Digest(string text) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

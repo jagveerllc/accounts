@@ -1,0 +1,13 @@
+{{ include "accounts.notes" . }}
+
+The products call the service API, which is never routed from outside, at
+  {{ include "accounts.serviceUrl" (list . "api" .Values.backend.service.port) }}
+{{- if .Values.networkPolicy.enabled }}
+from the namespaces in networkPolicy.apiIngressFrom.
+{{- end }}
+{{- if eq .Values.config.email.provider "log" }}
+
+WARNING: config.email.provider is log. Invitations and other emails aren't sent, and their links are in the API's log.
+{{- end }}
+
+Documentation: https://github.com/jzingh98/accounts/tree/main/docs

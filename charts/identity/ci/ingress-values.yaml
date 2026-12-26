@@ -1,0 +1,52 @@
+# Ingress with TLS, the admin console routed, a pinned image digest and a
+# forced realm import.
+global:
+  imageRegistry: registry.example.com
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - login.example.com
+  tls:
+    - secretName: login-tls
+      hosts: [login.example.com]
+routing:
+  exposeAdminConsole: true
+image:
+  tag: 1.2.3
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+keycloak:
+  hostnameAdmin: https://login-admin.example.com
+  logFormat: default
+  bootstrapAdmin:
+    existingSecret: keycloak-bootstrap-admin
+database:
+  host: postgres.example.internal
+  port: 6432
+  existingSecret: keycloak-database
+  urlProperties: "?sslmode=require"
+realm:
+  existingSecret: keycloak-realm
+  clients:
+    arxtic:
+      appUrls: [https://app.arxtic.example.com]
+    biostox:
+      appUrls: [https://app.biostox.example.com]
+    caxadia:
+      appUrls: [https://app.caxadia.example.com]
+    chaox:
+      appUrls: [https://app.chaox.example.com]
+    ayrport:
+      appUrls: [https://app.ayrport.example.com]
+    xygnal:
+      appUrls: [https://app.xygnal.example.com]
+    accountCenter:
+      appUrls: [https://account.example.com]
+  google:
+    clientId: 123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com
+  smtp:
+    host: smtp.example.com
+    from: no-reply@example.com
+    user: apikey
+configCli:
+  forceImport: true

@@ -1,0 +1,8 @@
+# The image only needs themes/, realm/ and the common-password list.
+*
+!LICENSE
+!NOTICE
+!themes/
+!realm/
+!password-blacklists/common-passwords.txt
+!password-blacklists/LICENSE.SecLists

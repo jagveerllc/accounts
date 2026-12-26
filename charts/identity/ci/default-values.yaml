@@ -1,0 +1,34 @@
+# The minimum the chart needs: image registry, hostname, database, Secrets and the realm's
+# app URLs, Google and SMTP settings.
+global:
+  imageRegistry: registry.example.com
+keycloak:
+  hostname: https://login.example.com
+  bootstrapAdmin:
+    existingSecret: keycloak-bootstrap-admin
+database:
+  host: postgres.example.internal
+  existingSecret: keycloak-database
+realm:
+  existingSecret: keycloak-realm
+  clients:
+    arxtic:
+      appUrls: [https://app.arxtic.example.com]
+    biostox:
+      appUrls: [https://app.biostox.example.com]
+    caxadia:
+      appUrls: [https://app.caxadia.example.com]
+    chaox:
+      appUrls: [https://app.chaox.example.com]
+    ayrport:
+      appUrls: [https://app.ayrport.example.com]
+    xygnal:
+      appUrls: [https://app.xygnal.example.com]
+    accountCenter:
+      appUrls: [https://account.example.com]
+  google:
+    clientId: 123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com
+  smtp:
+    host: smtp.example.com
+    from: no-reply@example.com
+    user: apikey

@@ -1,0 +1,252 @@
+{
+  "version": 2,
+  "name": "Ayrport Arts",
+  "accountOrigin": "https://accounts.example.org",
+  "identityOrigin": "https://login.example.org",
+  "links": {
+    "home": "https://example.org",
+    "support": "https://example.org/help",
+    "privacy": "https://example.org/privacy",
+    "terms": "https://example.org/terms",
+    "source": "https://source.example.org/studio/accounts/v1.0.0"
+  },
+  "connectors": false,
+  "billing": "none",
+  "smtp": {
+    "host": "smtp.example.org",
+    "from": "support@example.org",
+    "username": "accounts@example.org"
+  },
+  "databaseHost": "postgres.example.org",
+  "images": {
+    "registry": "registry.example.org/studio",
+    "version": "1.0.0",
+    "digests": {
+      "backend": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "frontend": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "keycloak": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  },
+  "installationId": "arts",
+  "admission": "open",
+  "operators": [
+    "replace-operator"
+  ],
+  "config": {
+    "instance": {
+      "defaultLocale": "en",
+      "supportedLocales": [
+        "en"
+      ],
+      "timeZone": "UTC"
+    },
+    "branding": {
+      "accentColor": "#597D65",
+      "theme": "system",
+      "allowUserTheme": true
+    }
+  },
+  "instances": {
+    "story-library": {
+      "productId": "ayrport",
+      "origin": "https://story-library.example.org",
+      "port": 18401,
+      "config": {
+        "instance": {
+          "name": "Story Library"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "story"
+          ]
+        },
+        "navigation": {
+          "landingPage": "stories"
+        },
+        "features": {
+          "processing": true
+        },
+        "stories": {
+          "uploads": true,
+          "reading": true,
+          "discovery": true,
+          "excerpts": true
+        }
+      },
+      "gameDomain": "story-library.example.net",
+      "storage": {
+        "provider": "gcs",
+        "bucket": "story-library-uploads",
+        "releaseBucket": "story-library-releases"
+      }
+    },
+    "poetry-journal": {
+      "productId": "ayrport",
+      "origin": "https://poetry-journal.example.org",
+      "port": 18402,
+      "config": {
+        "instance": {
+          "name": "Poetry Journal"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "poem"
+          ]
+        },
+        "navigation": {
+          "landingPage": "poetry"
+        },
+        "features": {
+          "processing": false
+        }
+      }
+    },
+    "visual-gallery": {
+      "productId": "ayrport",
+      "origin": "https://visual-gallery.example.org",
+      "port": 18403,
+      "config": {
+        "instance": {
+          "name": "Visual Gallery"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "image"
+          ]
+        },
+        "navigation": {
+          "landingPage": "graphics"
+        },
+        "features": {
+          "processing": true
+        }
+      },
+      "storage": {
+        "provider": "gcs",
+        "bucket": "visual-gallery-uploads",
+        "releaseBucket": "visual-gallery-releases"
+      }
+    },
+    "radio": {
+      "productId": "ayrport",
+      "origin": "https://radio.example.org",
+      "port": 18404,
+      "config": {
+        "instance": {
+          "name": "Listening Room"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "track"
+          ]
+        },
+        "navigation": {
+          "landingPage": "music"
+        },
+        "features": {
+          "processing": true
+        }
+      },
+      "storage": {
+        "provider": "gcs",
+        "bucket": "radio-uploads",
+        "releaseBucket": "radio-releases"
+      }
+    },
+    "arcade": {
+      "productId": "ayrport",
+      "origin": "https://arcade.example.org",
+      "port": 18405,
+      "config": {
+        "instance": {
+          "name": "Arcade"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "game"
+          ]
+        },
+        "navigation": {
+          "landingPage": "games"
+        },
+        "features": {
+          "processing": true
+        }
+      },
+      "gameDomain": "arcade.example.net",
+      "storage": {
+        "provider": "gcs",
+        "bucket": "arcade-uploads",
+        "releaseBucket": "arcade-releases"
+      }
+    },
+    "mixed": {
+      "productId": "ayrport",
+      "origin": "https://mixed.example.org",
+      "port": 18406,
+      "config": {
+        "instance": {
+          "name": "Arts Club"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "game",
+            "story",
+            "poem",
+            "image",
+            "track"
+          ]
+        },
+        "navigation": {
+          "landingPage": "collections"
+        },
+        "features": {
+          "processing": true
+        },
+        "stories": {
+          "uploads": true,
+          "reading": true,
+          "discovery": true,
+          "excerpts": true
+        }
+      },
+      "gameDomain": "mixed.example.net",
+      "storage": {
+        "provider": "gcs",
+        "bucket": "mixed-uploads",
+        "releaseBucket": "mixed-releases"
+      }
+    },
+    "private-community": {
+      "productId": "ayrport",
+      "origin": "https://private-community.example.org",
+      "port": 18407,
+      "config": {
+        "instance": {
+          "name": "Private Journal",
+          "admission": "invite"
+        },
+        "catalog": {
+          "enabledKinds": [
+            "poem"
+          ]
+        },
+        "navigation": {
+          "landingPage": "poetry"
+        },
+        "features": {
+          "processing": false,
+          "publicAccess": false
+        }
+      },
+      "listed": false
+    }
+  },
+  "releases": {
+    "ayrport": {
+      "backend": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "frontend": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "processor": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  }
+}

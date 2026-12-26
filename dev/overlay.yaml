@@ -1,0 +1,173 @@
+# Development changes to the hosted stack (../stack/compose.saas.yaml), merged over it by dev/compose.yaml.
+# Development values only; never deploy this. dev/README.md explains the workflow.
+#
+# - Each app's containers have a profile with its name, and so do the control plane's (accounts), so the Makefile can
+#   leave out the ones you don't need (APPS) and the one you run on the host (DEV_APP). What an app on the host still
+#   uses is in <app>-tools: Arxtic's stub model, Chaox's cloudrunner and MinIO. The apps don't wait for accounts-api, which may be on the host.
+# - PostgreSQL, Mailpit's SMTP and Chaox's cloudrunner are published on localhost for what runs on the host. The
+#   usage API (accounts-api, /v1) already is.
+# - The realm's product clients and the account center's client also accept the host SPA's URLs
+#   (http://localhost:${HOST_SPA_PORT}), next to the containers', and the account center may return to it. Only
+#   here: identity/ (the production realm) and the end-to-end test are unchanged. The realm is re-applied on every
+#   start (IMPORT_CACHE_ENABLED=false), so port changes reach it.
+# - With CHAOX_CALLBACK_BASE_URL set (the Makefile does when DEV_APP=chaox), the cloudrunner calls back to the API on
+#   the host instead of the chaox-backend container.
+# - With DEV_CONTROL_PLANE_URL and ACCOUNT_CENTER_URL set (the Makefile does when DEV_APP=accounts), the apps call
+#   Accounts on the host (host.docker.internal) and link to the account center there.
+# - AI: Arxtic, Biostox and Chaox use the stub models (Arxtic its own, arxtic-model) unless <APP>_AI_PROVIDER,
+#   _BASE_URL, _MODEL and _API_KEY say otherwise. The Makefile sets them from GEMINI_API_KEY; keys only ever come from
+#   the environment. The local stack leaves Caxadia Chat and Xygnal's research off. An app on the host uses the
+#   stub models too.
+# - Arxtic's collab service (arxtic-collab) is in the arxtic profile with its API, so DEV_APP=arxtic runs both on the
+#   host (make host-collab, from the checkout).
+
+x-arxtic-ai: &arxtic-ai
+  Ai__Provider: ${ARXTIC_AI_PROVIDER:-openai}
+  Ai__BaseUrl: ${ARXTIC_AI_BASE_URL:-http://arxtic-model:8080/v1}
+  Ai__Model: ${ARXTIC_AI_MODEL:-e2e-arxtic}
+  Ai__ApiKey: ${ARXTIC_AI_API_KEY:-}
+
+x-biostox-ai: &biostox-ai
+  Ai__Provider: ${BIOSTOX_AI_PROVIDER:-openai}
+  Ai__BaseUrl: ${BIOSTOX_AI_BASE_URL:-http://model:8080/v1}
+  Ai__Model: ${BIOSTOX_AI_MODEL:-e2e-biostox}
+  Ai__ApiKey: ${BIOSTOX_AI_API_KEY:-}
+
+x-chaox-ai: &chaox-ai
+  Ai__Provider: ${CHAOX_AI_PROVIDER:-openai}
+  Ai__BaseUrl: ${CHAOX_AI_BASE_URL:-http://model:8080/v1}
+  Ai__Model: ${CHAOX_AI_MODEL:-e2e-chaox}
+  Ai__ApiKey: ${CHAOX_AI_API_KEY:-}
+
+# Accounts in its containers, or on the host.
+x-control-plane: &control-plane
+  Accounts__Url: ${ACCOUNT_CENTER_URL:-http://localhost:${ACCOUNTS_PORT}}
+  Accounts__ApiUrl: ${DEV_CONTROL_PLANE_URL:-http://accounts-api:8080}
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:?}:5432"
+
+  mailpit:
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:?}:1025"
+
+  keycloak-config-cli:
+    environment:
+      IMPORT_CACHE_ENABLED: "false"
+      ARXTIC_REDIRECT_URIS: '["http://localhost:${ARXTIC_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT:?}/auth/callback"]'
+      ARXTIC_POST_LOGOUT_REDIRECT_URIS: http://localhost:${ARXTIC_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      BIOSTOX_REDIRECT_URIS: '["http://localhost:${BIOSTOX_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      BIOSTOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:${BIOSTOX_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      CHAOX_REDIRECT_URIS: '["http://localhost:${CHAOX_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      CHAOX_POST_LOGOUT_REDIRECT_URIS: http://localhost:${CHAOX_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      CAXADIA_REDIRECT_URIS: '["http://localhost:${CAXADIA_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      CAXADIA_POST_LOGOUT_REDIRECT_URIS: http://localhost:${CAXADIA_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      AYRPORT_REDIRECT_URIS: '["http://localhost:${AYRPORT_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      AYRPORT_POST_LOGOUT_REDIRECT_URIS: http://localhost:${AYRPORT_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      XYGNAL_REDIRECT_URIS: '["http://localhost:${XYGNAL_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      XYGNAL_POST_LOGOUT_REDIRECT_URIS: http://localhost:${XYGNAL_PORT}/##http://localhost:${HOST_SPA_PORT}/
+      ACCOUNT_CENTER_REDIRECT_URIS: '["http://localhost:${ACCOUNTS_PORT}/auth/callback","http://localhost:${HOST_SPA_PORT}/auth/callback"]'
+      ACCOUNT_CENTER_POST_LOGOUT_REDIRECT_URIS: http://localhost:${ACCOUNTS_PORT}/##http://localhost:${HOST_SPA_PORT}/
+
+  accounts-api:
+    profiles: [accounts]
+    environment:
+      # After the six apps' (stack/compose.saas.yaml): lists merge by index.
+      App__ReturnUrlOrigins__6: http://localhost:${HOST_SPA_PORT}
+  accounts-web:
+    profiles: [accounts]
+
+  arxtic-backend:
+    profiles: [arxtic]
+    environment:
+      <<: [*arxtic-ai, *control-plane]
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  arxtic-worker:
+    profiles: [arxtic]
+    environment:
+      <<: [*arxtic-ai, *control-plane]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  arxtic-collab:
+    profiles: [arxtic]
+  arxtic-frontend:
+    profiles: [arxtic]
+
+  biostox-backend:
+    profiles: [biostox]
+    environment:
+      <<: [*biostox-ai, *control-plane]
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  biostox-worker:
+    profiles: [biostox]
+    environment:
+      <<: [*biostox-ai, *control-plane]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  biostox-frontend:
+    profiles: [biostox]
+
+  chaox-backend:
+    profiles: [chaox]
+    environment:
+      <<: [*chaox-ai, *control-plane]
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  chaox-frontend:
+    profiles: [chaox]
+  caxadia-backend:
+    profiles: [caxadia]
+    environment:
+      <<: *control-plane
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  caxadia-frontend:
+    profiles: [caxadia]
+  ayrport-backend:
+    profiles: [ayrport]
+    environment:
+      <<: *control-plane
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  ayrport-frontend:
+    profiles: [ayrport]
+
+  xygnal-backend:
+    profiles: [xygnal]
+    environment:
+      <<: *control-plane
+    depends_on:
+      accounts-api: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+  xygnal-frontend:
+    profiles: [xygnal]
+
+  arxtic-model:
+    profiles: [arxtic-tools]
+  minio:
+    profiles: [chaox-tools]
+  minio-init:
+    profiles: [chaox-tools]
+  chaox-cloudrunner:
+    profiles: [chaox-tools]
+    ports:
+      - "127.0.0.1:${CHAOX_CLOUDRUNNER_PORT:?}:8080"
+    environment:
+      CALLBACK_BASE_URL: ${CHAOX_CALLBACK_BASE_URL:-http://chaox-backend:8080}/api
+    extra_hosts:
+      - host.docker.internal:host-gateway

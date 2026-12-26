@@ -1,0 +1,184 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { inlineErrors } from '@jagveer/platform/http';
+
+export interface MarketplaceOffer {
+  id: string;
+  label: string;
+  kind: string;
+  product: string;
+  resource: string;
+  amount: number;
+  fee: number;
+  revision: number;
+  currency: string;
+}
+
+export interface MarketplaceOrder {
+  id: string;
+  label: string;
+  kind: string;
+  buyer: boolean;
+  closed: boolean;
+  recurring: boolean;
+  receipt?: string;
+  paid_at?: string;
+  entitled: boolean | null;
+  gross: number | null;
+  payable: number;
+  transferred: number;
+  refunded: number;
+  review: boolean;
+  release_at: string;
+  currency: string;
+  valid_until: string | null;
+}
+
+export interface MarketplaceStore {
+  countries: string[];
+  admin: boolean;
+  creator: boolean;
+  offers: MarketplaceOffer[];
+  orders: MarketplaceOrder[];
+  publishableKey: string;
+  refundDays: number;
+  acceptOrders: boolean;
+}
+
+export type OrderAction = 'cancel' | 'refund-request';
+
+/** Why a payment is held. `pending` ends by itself; an operator decides the others. */
+export type HoldReason =
+  | 'pending'
+  | 'recovery'
+  | 'rounding'
+  | 'overlap'
+  | 'refused'
+  | 'refund-and-dispute'
+  | 'partial-dispute'
+  | 'partial-refund';
+
+export interface HeldPayment {
+  label: string;
+  reason: HoldReason;
+  currency: string;
+  gross: number;
+  refunded: number;
+  disputed: number;
+  creatorShare: number;
+  writtenOff?: number;
+  transferred: number;
+  /** Goes with the decision, which is refused if the payment has changed since. */
+  revision: number;
+}
+
+export interface ReviewEntry {
+  kind: 'event' | 'movement' | 'payment' | 'checkout' | 'seller' | 'refund-request';
+  reference: string;
+  order_id: string | null;
+  attempts: number;
+  since: string;
+  payment?: HeldPayment | null;
+}
+
+export interface MarketplaceReview {
+  queue: ReviewEntry[];
+  requests: {
+    seq: number;
+    created_at: string;
+    actor: string;
+    action: string;
+    reference: string;
+    note?: string | null;
+  }[];
+  orders: { id: string; label: string; charge: string | null; review: boolean; closed: boolean }[];
+}
+
+const base = '/api/marketplace';
+const operator = `${base}/operator`;
+
+/** Creator sales (docs/marketplace.md). Every page that calls this shows its errors itself. */
+@Injectable({ providedIn: 'root' })
+export class MarketplaceApi {
+  private readonly http = inject(HttpClient);
+  private readonly silent = inlineErrors();
+
+  store(): Observable<MarketplaceStore> {
+    return this.http.get<MarketplaceStore>(base, this.silent);
+  }
+
+  /** The buyer's open memberships, 100 at a time; `after` is the last order of the page before. */
+  memberships(after?: string): Observable<MarketplaceOrder[]> {
+    return this.http.get<MarketplaceOrder[]>(`${base}/memberships`, {
+      ...this.silent,
+      params: after ? { after } : {},
+    });
+  }
+
+  checkout(attempt: string, offer: MarketplaceOffer): Observable<{ url: string }> {
+    return this.post(`${base}/checkout`, { attempt, offer: offer.id, revision: offer.revision });
+  }
+
+  act(order: string, action: OrderAction, receipt?: string): Observable<unknown> {
+    const query = action === 'refund-request' && receipt ? `?receipt=${enc(receipt)}` : '';
+    return this.post(`${base}/orders/${enc(order)}/${action}${query}`);
+  }
+
+  enroll(country: string): Observable<unknown> {
+    return this.post(`${base}/enroll`, { country });
+  }
+
+  /** A session for Stripe's embedded account pages. */
+  accountSession(): Observable<{ clientSecret: string }> {
+    return this.post(`${base}/session`);
+  }
+
+  dashboard(): Observable<{ url: string }> {
+    return this.post(`${base}/dashboard`);
+  }
+
+  /** What waits for an operator, with the recent orders and the audit log. */
+  review(): Observable<MarketplaceReview> {
+    return this.http.get<MarketplaceReview>(operator, this.silent);
+  }
+
+  resolveRefund(reference: string, reason: string): Observable<unknown> {
+    return this.post(`${operator}/refund-requests/${enc(reference)}/resolve`, { reason });
+  }
+
+  retryEvent(id: string): Observable<unknown> {
+    return this.post(`${operator}/events/${enc(id)}/retry`);
+  }
+
+  /** Looks an unconfirmed transfer up in Stripe. Not found: it never happened, and its payment is held. */
+  checkMovement(id: string): Observable<{ found: boolean }> {
+    return this.post(`${operator}/moves/${enc(id)}/check`);
+  }
+
+  confirmMovement(id: string, providerId: string): Observable<unknown> {
+    return this.post(`${operator}/moves/${enc(id)}/confirm`, { providerId });
+  }
+
+  recoverCheckout(order: string, providerId: string): Observable<unknown> {
+    return this.post(`${operator}/orders/${enc(order)}/recover`, { providerId });
+  }
+
+  /** Settles a held payment at its current amounts, or refunds the buyer what is left of it. */
+  decide(
+    charge: string,
+    decision: 'release' | 'refund',
+    revision: number,
+    reason: string
+  ): Observable<unknown> {
+    return this.post(`${operator}/payments/${enc(charge)}/${decision}`, { revision, reason });
+  }
+
+  private post<T>(path: string, body: object = {}): Observable<T> {
+    return this.http.post<T>(path, body, this.silent);
+  }
+}
+
+function enc(value: string): string {
+  return encodeURIComponent(value);
+}

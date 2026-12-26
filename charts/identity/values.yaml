@@ -1,0 +1,340 @@
+# Default values for the identity chart: Keycloak (the accounts-keycloak
+# image, with the Jagveer login themes) on an external PostgreSQL, and a
+# keycloak-config-cli Job that applies the `jagveer` realm after every install
+# and upgrade. identity/README.md describes the realm and its settings.
+
+global:
+  # Required: the registry with the accounts-keycloak image, e.g.
+  # registry.example.com.
+  imageRegistry: ""
+  # Pull secrets for the (private) images, e.g. [{name: registry-pull}].
+  imagePullSecrets: []
+
+image:
+  # The image is {global.imageRegistry}/{repository}.
+  repository: images/accounts-keycloak
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # Optional digest (sha256:...). When set, it pins the image and the tag is
+  # only informational.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+# Used for in-cluster service addresses.
+clusterDomain: cluster.local
+# Labels added to every resource.
+commonLabels: {}
+
+serviceAccount:
+  # Create a ServiceAccount for Keycloak and the config Job.
+  create: true
+  # Name to use. Defaults to the release's full name when create is true.
+  name: ""
+  # Annotations, e.g. for cloud workload identity (a database proxy sidecar).
+  annotations: {}
+  # Keycloak doesn't call the Kubernetes API (discovery uses the database).
+  automountServiceAccountToken: false
+
+# Pod and container security contexts for Keycloak, the config Job and the
+# test pod (restricted Pod Security Standard). Keycloak runs as uid 1000 with
+# a read-only root filesystem; /tmp and /opt/keycloak/data are emptyDirs.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+# -----------------------------------------------------------------------------
+# Keycloak
+# -----------------------------------------------------------------------------
+
+keycloak:
+  # Public URL of Keycloak (KC_HOSTNAME), e.g. https://login.jagveer.com.
+  # When empty, it is https://{first httpRoute hostname or ingress host}.
+  hostname: ""
+  # URL of the admin console (KC_HOSTNAME_ADMIN), when it differs from
+  # hostname, e.g. http://localhost:8080 for `kubectl port-forward`.
+  hostnameAdmin: ""
+  # Forwarded headers trusted from the proxy in front (KC_PROXY_HEADERS):
+  # xforwarded or forwarded. TLS ends at the proxy; Keycloak serves HTTP.
+  proxyHeaders: xforwarded
+  # KC_LOG_LEVEL, e.g. info or "info,org.keycloak.events:debug".
+  logLevel: info
+  # default (plain text) or json.
+  logFormat: json
+  # Cluster discovery between replicas (KC_CACHE_STACK). jdbc-ping, Keycloak
+  # 26's default, finds the other replicas through the database, so it needs
+  # no Kubernetes API access or headless Service.
+  cacheStack: jdbc-ping
+
+  # Keycloak's bootstrap admin (KC_BOOTSTRAP_ADMIN_*), created on the very
+  # first start only. The config Job signs in with its client credentials, so
+  # keep that client in the master realm. Required.
+  bootstrapAdmin:
+    existingSecret: ""
+    # A temporary admin user for the admin console (optional keys).
+    usernameKey: username
+    passwordKey: password
+    # A service account with the admin role (required keys).
+    clientIdKey: client-id
+    clientSecretKey: client-secret
+
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  # As in the accounts chart: a stopping pod keeps serving for shutdownDelaySeconds (a preStop sleep, on
+  # Kubernetes 1.30 and later) while the load balancer stops sending it requests, then gets SIGTERM. The grace
+  # period covers both. A new pod counts as available after minReadySeconds, and only then an old one stops.
+  shutdownDelaySeconds: 60
+  terminationGracePeriodSeconds: 90
+  minReadySeconds: 30
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  # Extra environment variables, e.g. KC_DB_POOL_MAX_SIZE or KC_FEATURES.
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  # Sidecars, e.g. a database proxy.
+  extraContainers: []
+  # e.g. a database proxy as a native sidecar (restartPolicy: Always).
+  initContainers: []
+  service:
+    type: ClusterIP
+    # HTTP (sign-in, OIDC, admin API).
+    port: 8080
+    # Health and metrics (/health/*, /metrics). Never routed publicly.
+    managementPort: 9000
+    annotations: {}
+  # Probes use the management port.
+  startupProbe:
+    httpGet:
+      path: /health/started
+      port: management
+    periodSeconds: 5
+    timeoutSeconds: 3
+    # Up to 5 minutes, including database migrations on upgrades.
+    failureThreshold: 60
+  livenessProbe:
+    httpGet:
+      path: /health/live
+      port: management
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /health/ready
+      port: management
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# External PostgreSQL database for Keycloak.
+database:
+  host: ""
+  port: 5432
+  name: keycloak
+  username: keycloak
+  # Existing Secret with the password. Required.
+  existingSecret: ""
+  passwordKey: database-password
+  # Appended to the JDBC URL (KC_DB_URL_PROPERTIES), e.g. "?sslmode=require".
+  urlProperties: ""
+
+# -----------------------------------------------------------------------------
+# Realm (applied by the config Job)
+# -----------------------------------------------------------------------------
+
+realm:
+  # The realm's display name, used in emails ("a Jagveer account").
+  displayName: Jagveer
+  # Without instances the realm has the six products, one of each. To run
+  # some of them, or one more than once, list every instance here and set
+  # only accountCenter.appUrls below. Keep IDs stable across upgrades.
+  # instances:
+  #   poetry-garden: { productId: ayrport, origin: https://poetry.example.com, name: Poetry Garden }
+  #   gallery: { productId: ayrport, origin: https://gallery.example.com, name: Visual Arts }
+  # Each instance needs a distinct <id>-service-client-secret in existingSecret.
+  # Browser clients. appUrls are the origins of each web app, e.g.
+  # [https://app.chaox.io]; the first is the client's home URL. Each one gets
+  # the redirect URI {url}{callbackPath}, the post-logout redirect {url}/ and
+  # its web origin.
+  clients:
+    arxtic:
+      appUrls: []
+      callbackPath: /auth/callback
+    biostox:
+      appUrls: []
+      callbackPath: /auth/callback
+    caxadia:
+      appUrls: []
+      callbackPath: /auth/callback
+    chaox:
+      appUrls: []
+      callbackPath: /auth/callback
+    ayrport:
+      appUrls: []
+      callbackPath: /auth/callback
+    xygnal:
+      appUrls: []
+      callbackPath: /auth/callback
+    accountCenter:
+      appUrls: []
+      callbackPath: /auth/callback
+  google:
+    # Sign in with Google. Needs clientId and the google-client-secret key,
+    # which Keycloak reads from its vault (never stored in the realm).
+    enabled: true
+    clientId: ""
+  smtp:
+    host: ""
+    port: 587
+    # Sender address, e.g. no-reply@jagveer.com.
+    from: ""
+    fromDisplayName: Jagveer
+    replyTo: ""
+    # With auth, the password comes from the smtp-password key, which
+    # Keycloak reads from its vault (never stored in the realm).
+    auth: true
+    user: ""
+    starttls: true
+    ssl: false
+  # Existing Secret with the realm's secrets. Required. With instances, a
+  # service key for each of them replaces the six below.
+  #   arxtic-service-client-secret    client secret of arxtic-service
+  #   biostox-service-client-secret   client secret of biostox-service
+  #   caxadia-service-client-secret   client secret of caxadia-service
+  #   chaox-service-client-secret     client secret of chaox-service
+  #   ayrport-service-client-secret  client secret of ayrport-service
+  #   xygnal-service-client-secret    client secret of xygnal-service
+  #   accounts-admin-client-secret    client secret of accounts-admin
+  #   google-client-secret            Google OAuth client secret (realm.google.enabled)
+  #   smtp-password                   SMTP password (realm.smtp.auth)
+  # The client secrets are substituted into the realm file by the config Job,
+  # which accepts only letters, digits, - and _, and no secret twice. The
+  # Google and SMTP secrets are mounted into Keycloak as vault files
+  # (/opt/keycloak/vault/jagveer_<key>), so they can contain anything.
+  existingSecret: ""
+
+# The realm Job: a post-install and post-upgrade hook that checks the client
+# secrets, applies the realm files baked into the image (identity/realm) and
+# then configCli.extraFiles with keycloak-config-cli, and grants accounts-admin
+# its admin permissions. It only changes what the files define.
+configCli:
+  enabled: true
+  image:
+    # 6.5.1, not 6.6.0: 6.6.0 substitutes after parsing YAML and fails on a variable that holds a list
+    # (adorsys/keycloak-config-cli#1796), which the realm's redirect URIs are.
+    repository: docker.io/adorsys/keycloak-config-cli
+    tag: 6.5.1-26.5.5
+    digest: sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274
+    pullPolicy: IfNotPresent
+  # Extra realm files applied after the image's, as {file name: YAML or
+  # JSON content}. Users and other unmanaged resources only: a file that
+  # lists clients, roles or client scopes replaces those of jagveer.yaml.
+  extraFiles: {}
+  # Re-apply files whose checksum hasn't changed (IMPORT_CACHE_ENABLED=false).
+  forceImport: false
+  # How long to wait for Keycloak to answer.
+  availabilityTimeout: 300s
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  annotations: {}
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  extraEnv: []
+  extraEnvFrom: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# -----------------------------------------------------------------------------
+# Traffic
+# -----------------------------------------------------------------------------
+
+# Path prefixes the Ingress or HTTPRoute sends to Keycloak. The defaults
+# expose the jagveer realm (sign-in, account console, OIDC endpoints) and
+# static resources, but not the admin console or the master realm; reach
+# those with `kubectl port-forward`. Health and metrics are on the
+# management port and never routed.
+routing:
+  paths:
+    - /realms/jagveer/
+    - /resources/
+  # Also route /admin/ and /realms/master/ (the admin console).
+  exposeAdminConsole: false
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Host names, e.g. [login.jagveer.com]. Empty matches any host.
+  hosts: []
+  # e.g. [{secretName: login-tls, hosts: [login.jagveer.com]}]
+  tls: []
+
+# Gateway API HTTPRoute.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # e.g. [{name: my-gateway, namespace: gateway-system}]
+  parentRefs: []
+  hostnames: []
+
+networkPolicy:
+  enabled: false
+  # Peers allowed to reach Keycloak's HTTP port, e.g. the gateway or ingress
+  # controller namespace. Empty allows all sources.
+  ingressFrom: []
+  # Peers allowed to scrape the management port (metrics). Empty allows none
+  # (probes come from the kubelet).
+  metricsFrom: []
+  # Let Keycloak reach the internet: the database when it is outside the
+  # cluster, SMTP, and Google sign-in. 169.254.169.254 (cloud metadata) is
+  # excluded; add it to extraEgress if workload identity needs it.
+  allowExternalEgress: true
+  # Extra egress rules for Keycloak (e.g. an in-cluster database).
+  extraEgress: []
+
+podDisruptionBudget:
+  enabled: false
+  # Set one of maxUnavailable or minAvailable.
+  maxUnavailable: 1
+  minAvailable: null
+
+# -----------------------------------------------------------------------------
+# Misc
+# -----------------------------------------------------------------------------
+
+tests:
+  # Image for `helm test`.
+  image: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+
+# Extra manifests rendered with the release (templated with tpl), e.g. an
+# ExternalSecret or a cloud-specific backend policy.
+extraObjects: []

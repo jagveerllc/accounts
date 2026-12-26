@@ -1,0 +1,54 @@
+# Accounts source and licensing
+
+Copyright (c) 2026 Jagveer Technologies LLC.
+
+The Accounts application, its identity configuration and charts are available
+under the GNU Affero General Public License version 3 only, in LICENSE
+(`AGPL-3.0-only`). External dependencies keep their own licenses. This includes
+Keycloak and the SecLists password list, whose license is
+`identity/password-blacklists/LICENSE.SecLists` in the repository.
+Keep their notices when redistributing images. The license grants no trademark
+rights. Configure your own sender, support, branding and policy links.
+
+## Offering source to users
+
+For a modified deployment, give every network user a prominent, free link
+to the complete corresponding source for that running version, including
+modifications and scripts required to build and install it. Configure
+`App:SourceUrl` with a public URL for the matching release. A private repository
+link or a moving branch head cannot serve as a public release archive. Check
+download access while signed out. Keep credentials, production data and
+site-specific secrets outside the source.
+
+Publishing an image requires a matching reviewed source release, third-party
+notices and a recorded source revision for each artifact. The build project's
+existing registries and hosted deployment credentials remain private.
+
+Pair the Accounts and Identity source with the exact AGPL-3.0-only source
+revision of `jzingh98/packages` used for the bundled shared libraries, build
+tools and charts. Run `packages/tools/sources.py` against the reviewed
+checkouts and include both archives and their checksums in the source offer.
+The Accounts archive alone omits the shared source.
+
+## Prepare a private review archive
+
+Use a clean Linux checkout with Node 22, Git and tar. Supply the full approved
+commit ID that matches the image revision labels. Write to a new directory
+outside the checkout. These commands do not publish a release.
+
+```sh
+node scripts/source-archive.mjs "$APPROVED_COMMIT" ../release-review
+(cd ../release-review && sha256sum -c SHA256SUMS)
+```
+
+The archive includes every tracked file from the commit and no Git history.
+The helper rejects a dirty tree, unresolved submodules and some classes of
+sensitive files. A clean tree can still contain confidential material. Review
+the entire archive, run the secret scan, confirm redistributed third-party
+licenses and match artifacts, sources and build instructions before release.
+Any additional corresponding source for locally modified dependencies must
+also accompany the release. The archive does not replace those checks.
+
+The runtime images contain the license and this notice under
+`/usr/share/doc/accounts`. Identity has an independent Docker build context.
+Keep its license and notice byte-identical to the root copies.

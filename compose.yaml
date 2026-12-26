@@ -1,0 +1,198 @@
+# Control plane with docker compose (development).
+#
+#   docker compose up --build        # open http://localhost:8300
+#
+# Runs PostgreSQL, Keycloak (dev mode, the dev realm in
+# deploy/keycloak/dev-realm.json), stripe-mock (billing never calls Stripe
+# here), the API and the account center. Sign in as
+# alice@example.com / dev-password-alice or bob@example.com / dev-password-bob
+# (carol@example.com / dev-password-carol has an unverified email). The
+# Keycloak admin console is at http://localhost:8380 (admin / admin).
+#
+# Keycloak issues tokens for http://localhost:${KEYCLOAK_PORT}, the URL the
+# browser uses. The API fetches discovery and keys, and calls the Admin API,
+# over the compose network; KC_HOSTNAME_BACKCHANNEL_DYNAMIC makes Keycloak hand
+# it back-channel URLs on that host while the issuer stays the browser URL.
+#
+# compose.release.yaml runs published images instead of building. For local
+# development, start only the database and Keycloak:
+#   docker compose up -d postgres keycloak
+
+name: accounts
+
+x-api-image: &api-image
+  image: accounts-backend:local
+  build:
+    context: .
+    dockerfile: docker/backend.Dockerfile
+    args:
+      VERSION: ${ACCOUNTS_BUILD_VERSION:-0.0.0-dev}
+  pull_policy: build
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-accounts}
+      POSTGRES_USER: ${POSTGRES_USER:-accounts}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-accounts}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      # Published for `dotnet run` during development. Localhost only.
+      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-15433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Development Keycloak with the dev realm. Production Keycloak (identity/,
+  # the realm as code) is a separate deployment.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4-1@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8380}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Substituted into the imported realm (Keycloak wants <realm>-realm.json).
+      ACCOUNTS_URL: ${APP_PUBLIC_URL:-http://localhost:${HTTP_PORT:-8300}}
+      ARXTIC_URL: ${ARXTIC_URL:-http://localhost:8080}
+      AYRPORT_URL: ${AYRPORT_URL:-http://localhost:18640}
+      ACCOUNTS_ADMIN_SECRET: ${ACCOUNTS_ADMIN_SECRET:-dev-accounts-admin-secret}
+    volumes:
+      - ./deploy/keycloak/dev-realm.json:/opt/keycloak/data/import/jagveer-realm.json:ro
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${KEYCLOAK_PORT:-8380}:8080"
+    healthcheck:
+      # The image has no curl; the management port serves /health/ready.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '^HTTP/1[.]1 200 ' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  # Stripe's API mock for billing in development. Stateless sample data: prices
+  # and Checkout URLs are samples, and no webhooks come; see docs/billing.md for
+  # testing against a Stripe test account instead.
+  stripe-mock:
+    image: stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf
+    restart: unless-stopped
+    ports:
+      # Published for the backend's stripe-mock tests (ACCOUNTS_TEST_STRIPE_MOCK).
+      - "${BIND_ADDRESS:-127.0.0.1}:${STRIPE_MOCK_PORT:-12111}:12111"
+
+  # The API, with the claim sync, Keycloak event and reservation expiry
+  # workers. Migrates the database on startup. The usage API (/v1) is
+  # cluster-internal: products call it on the compose network at
+  # http://api:8080; it is also published on localhost:${API_PORT} for scripts.
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    volumes:
+      # Placeholder catalog; deployments mount their own (Catalog:Path).
+      - ./deploy/catalog.example.json:/app/config/catalog.json:ro
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8301}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      App__PublicUrl: ${APP_PUBLIC_URL:-http://localhost:${HTTP_PORT:-8300}}
+      # Development turns on the credit grant endpoint; it is refused unless
+      # App__PublicUrl is on localhost.
+      App__Environment: Development
+      App__ReturnUrlOrigins__0: ${ARXTIC_URL:-http://localhost:8080}
+      App__ReturnUrlOrigins__1: http://localhost:4201
+      App__ReturnUrlOrigins__2: ${AYRPORT_URL:-http://localhost:18640}
+      # The apps that the Apps menu and the overview link to (App:ProductLinks). This stack doesn't run them.
+      App__ProductLinks__arxtic__AppUrl: ${ARXTIC_URL:-http://localhost:8080}
+      App__ProductLinks__ayrport__AppUrl: ${AYRPORT_URL:-http://localhost:18640}
+      # Alice of the development realm sees the operator's pages: Instance access and Reports.
+      Operator__Subjects__0: ${OPERATOR_SUBJECT:-a11ce000-0000-4000-8000-000000000001}
+      # Opt in to the connector issuer with at least one product origin.
+      Connectors__Enabled: ${CONNECTORS_ENABLED:-false}
+      App__ProductLinks__biostox__AppUrl: ${BIOSTOX_URL:-}
+      App__ProductLinks__chaox__AppUrl: ${CHAOX_URL:-}
+      App__ProductLinks__caxadia__AppUrl: ${CAXADIA_URL:-}
+      App__ProductLinks__xygnal__AppUrl: ${XYGNAL_URL:-}
+      Database__Host: postgres
+      Database__Port: "5432"
+      Database__Name: ${POSTGRES_DB:-accounts}
+      Database__Username: ${POSTGRES_USER:-accounts}
+      Database__Password: ${POSTGRES_PASSWORD:-accounts}
+      Database__SslMode: Disable
+      Database__Migrate: startup
+      Accounts__Issuer: http://localhost:${KEYCLOAK_PORT:-8380}/realms/jagveer
+      Accounts__MetadataAddress: http://keycloak:8080/realms/jagveer/.well-known/openid-configuration
+      Keycloak__BaseUrl: http://keycloak:8080
+      Keycloak__Realm: jagveer
+      Keycloak__ClientId: accounts-admin
+      Keycloak__ClientSecret: ${ACCOUNTS_ADMIN_SECRET:-dev-accounts-admin-secret}
+      Email__Provider: log
+      BugReports__Email: bugs@example.com
+      # Billing against stripe-mock (Stripe:ApiBase is refused outside
+      # App:Environment=Development). The keys are dummies.
+      Billing__Provider: stripe
+      Stripe__ApiBase: http://stripe-mock:12111
+      Stripe__ApiKey: sk_test_compose
+      Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET:-whsec_compose_development}
+      # Trust X-Forwarded-* from containers on the compose network (the web
+      # container's nginx).
+      ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
+      ForwardedHeaders__KnownNetworks__1: 192.168.0.0/16
+      ForwardedHeaders__KnownNetworks__2: 10.0.0.0/8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      stripe-mock:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "dotnet", "Accounts.Api.dll", "--healthcheck", "ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+      start_interval: 2s
+
+  # Account center. Proxies /api/ and /health/ to the API.
+  web:
+    image: accounts-frontend:local
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+      secrets: [npmrc]
+      args:
+        VERSION: ${ACCOUNTS_BUILD_VERSION:-0.0.0-dev}
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:8080
+      # The browser calls Keycloak's discovery and token endpoints directly.
+      CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-8380}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8300}:8080"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres-data:
+
+# The frontend build's login for the private registry of the shared packages: run
+# python3 -I cloudbuild/packages.py, then build with NPMRC=$HOME/.npmrc.
+secrets:
+  npmrc:
+    file: ${NPMRC:-/dev/null}
