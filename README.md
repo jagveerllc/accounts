@@ -20,8 +20,8 @@ installation of these apps needs one, and one can serve all of them:
 
 - **One sign-in** for every app, with [Keycloak](identity/README.md) and a page in each app's look.
 - **Workspaces**: a personal one for everybody, and teams with owners, admins, members and viewers, invited by email or a link.
-- **Plans and payments** with Stripe, if you want to charge ([billing](docs/billing.md)). Without it everyone is on the free plan,
-  and you set its limits.
+- **Plans and payments** with Stripe, if you want to charge ([billing](docs/billing.md)). Without it there are no
+  plans to buy and no limits, unless you set some.
 - **Usage** of all apps in one place, with included amounts, credit, alerts and a spend limit.
 - **Safety**: one queue for what people report, and who gets into which app ([instances](docs/instances.md)).
 - **Assistants**: ChatGPT, Claude, Gemini and others connect to an app here, with the permissions a person chooses
