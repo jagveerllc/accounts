@@ -4,7 +4,7 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
-## 0.31.0
+## 0.31.0 (2026-12-26)
 
 - **Urgent reports come first.** What someone calls unsafe, illegal or malware, and what several reports have hidden, is at the top of the
   moderators' list, and they get an email within the hour instead of the next day ([saas-design.md 12.18](docs/saas-design.md#1218-reports-and-moderation)).
