@@ -245,5 +245,5 @@ clone-siblings:
 	@for repo in $(ALL_APPS); do \
 	  dir='$(REPOS_DIR)'/$$repo; \
 	  if [ -d "$$dir" ]; then echo "$$repo: $$dir exists"; \
-	  else gh repo clone jzingh98/$$repo "$$dir" || exit 1; fi; \
+	  else gh repo clone jagveerllc/$$repo "$$dir" || exit 1; fi; \
 	done

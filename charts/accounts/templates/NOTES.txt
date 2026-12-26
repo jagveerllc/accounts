@@ -10,4 +10,4 @@ from the namespaces in networkPolicy.apiIngressFrom.
 WARNING: config.email.provider is log. Invitations and other emails aren't sent, and their links are in the API's log.
 {{- end }}
 
-Documentation: https://github.com/jzingh98/accounts/tree/main/docs
+Documentation: https://github.com/jagveerllc/accounts/tree/main/docs

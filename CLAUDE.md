@@ -81,7 +81,7 @@ make -C dev up DEV_APP=arxtic && make -C dev seed    # every app, one of them on
 - The account center has no build-time configuration (`/api/config`) and no inline scripts. Pages use `rxResource` with
   `<app-loading>` and `<app-load-error>`, `OneAtATime` for actions and `Confirmation` for dialogs. Every route has a title.
   `?return=` counts only for origins in `App:ReturnUrlOrigins`.
-- Shared code is in `jzingh98/packages`: design, Angular and .NET packages, and the originals of the build scripts, lint
+- Shared code is in `jagveerllc/packages`: design, Angular and .NET packages, and the originals of the build scripts, lint
   rules and image digests that are copied here. Change it there. Its `CLAUDE.md` and `docs/standards.md` say what belongs
   there and how to upgrade.
 - CI is Cloud Build ([README](README.md#ci-and-releases)). A new check goes into `checks.sh` under `cb_check`. Scripts that

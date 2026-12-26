@@ -25,7 +25,7 @@ notices and a recorded source revision for each artifact. The build project's
 existing registries and hosted deployment credentials remain private.
 
 Pair the Accounts and Identity source with the exact AGPL-3.0-only source
-revision of `jzingh98/packages` used for the bundled shared libraries, build
+revision of `jagveerllc/packages` used for the bundled shared libraries, build
 tools and charts. Run `packages/tools/sources.py` against the reviewed
 checkouts and include both archives and their checksums in the source offer.
 The Accounts archive alone omits the shared source.

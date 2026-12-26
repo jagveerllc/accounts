@@ -9,9 +9,9 @@ annotations:
 version: 0.1.0
 appVersion: "0.1.0"
 kubeVersion: ">=1.27.0-0"
-home: https://github.com/jzingh98/accounts
+home: https://github.com/jagveerllc/accounts
 sources:
-  - https://github.com/jzingh98/accounts
+  - https://github.com/jagveerllc/accounts
 maintainers:
-  - name: jzingh98
-    url: https://github.com/jzingh98
+  - name: jagveerllc
+    url: https://github.com/jagveerllc
