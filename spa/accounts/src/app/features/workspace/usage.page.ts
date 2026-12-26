@@ -6,7 +6,12 @@ import { APP_CONFIG } from '@/core/config/app-config';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { UsageBreakdown } from '@/core/services/api.types';
 import { type ChartColumn, type ChartSeries, ColumnChart } from '@jagveerllc/platform/charts';
-import { attachmentName, LoadErrorComponent, saveBlob, ToastService } from '@jagveerllc/platform/ui';
+import {
+  attachmentName,
+  LoadErrorComponent,
+  saveBlob,
+  ToastService,
+} from '@jagveerllc/platform/ui';
 import { type DateValue, formatDate, formatNumber } from '@jagveerllc/platform/i18n';
 import { formatAvailable, formatChartUsd, formatPeriod, formatUsd, utcDays } from '@/core/format';
 import { CurrentWorkspace } from './current-workspace';
