@@ -1,11 +1,11 @@
 /*
  * The Jagveer UI kit on top of keycloak.v2 (PatternFly 5, dark): the same canvas, surfaces, borders, text colours,
- * fonts, inputs and buttons as the apps (@jagveer/design in each product). Only the accent and the
+ * fonts, inputs and buttons as the apps (@jagveerllc/design in each product). Only the accent and the
  * logo change per theme: css/accent.css and img/logo.svg.
  */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-/* Kit tokens (@jagveer/design), and the accent's tints derived from css/accent.css. */
+/* Kit tokens (@jagveerllc/design), and the accent's tints derived from css/accent.css. */
 :root {
   color-scheme: dark;
   --jv-canvas: #080b11;

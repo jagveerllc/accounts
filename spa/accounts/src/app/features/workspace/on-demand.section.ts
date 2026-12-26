@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, linkedSignal, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ToastService } from '@jagveer/platform/ui';
+import { ToastService } from '@jagveerllc/platform/ui';
 import { firstValueFrom } from 'rxjs';
 import { formatUsd } from '@/core/format';
 import { OneAtATime } from '@/core/one-at-a-time';

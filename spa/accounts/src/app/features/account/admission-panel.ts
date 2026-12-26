@@ -1,9 +1,9 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
-import { LoadMore, pagedList } from '@jagveer/platform/lists';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
+import { LoadMore, pagedList } from '@jagveerllc/platform/lists';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { InstanceDecision, InstanceRequest, OperatorApi } from '@/core/services/operator-api';
 import { LoadingComponent } from '@/shared/loading';

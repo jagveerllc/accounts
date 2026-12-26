@@ -11,10 +11,10 @@ import {
   ROLE_LABELS,
   Workspace,
 } from '@/core/services/api.types';
-import { ConfirmDialogComponent, LoadErrorComponent, ToastService } from '@jagveer/platform/ui';
+import { ConfirmDialogComponent, LoadErrorComponent, ToastService } from '@jagveerllc/platform/ui';
 import { Confirmation } from '@/core/confirmation';
 import { OneAtATime } from '@/core/one-at-a-time';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { workspaceLabel } from '@/core/format';
 
 export const LINK_LIFETIMES = [1, 7, 14, 30] as const;

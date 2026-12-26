@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { AccountsApi } from '@/core/services/accounts-api';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import {
   Agent,
   Entitlements,
@@ -14,7 +14,7 @@ import {
   Workspace,
   WorkspaceRole,
 } from '@/core/services/api.types';
-import { ToastService } from '@jagveer/platform/ui';
+import { ToastService } from '@jagveerllc/platform/ui';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { CurrentWorkspace } from './current-workspace';
 import { activeLabel, MembersPage } from './members.page';

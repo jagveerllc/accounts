@@ -17,6 +17,7 @@ GitHub Release). The annotated tag's message is the release's summary below.
   `Links:source` to yours ([settings](docs/configuration.md)).
 - [TRADEMARKS.md](TRADEMARKS.md) says how the names and logos may be used.
 - `links.source` in an installation file is only for changed code, and for Accounts alone. Apps link to their own release.
+- Anyone can build this release from its source. What the apps share comes from npmjs.com and nuget.org, so a build needs no login.
 
 ## 0.30.1 (2026-12-26)
 
@@ -431,8 +432,8 @@ Fixes from the 22 December audit.
 The account center and the API now build on versioned shared packages. Plans, prices, claims, settings, the API and
 the database schema don't change.
 
-- The account center's design tokens, controls and shared app code come from `@jagveer/design` and
-  `@jagveer/platform`, and the workspace claim's types and validation from the `Jagveer.Platform` .NET packages. The
+- The account center's design tokens, controls and shared app code come from `@jagveerllc/design` and
+  `@jagveerllc/platform`, and the workspace claim's types and validation from the `Jagveer.Platform` .NET packages. The
   exact archives are in `spa/accounts/vendor/` and `backend/vendor/`, so a build needs no extra registry or token.
 - `scripts/shared-frontend.mjs check --all --packaged` verifies the package pins, archives and adapters of every app
   and of the public sites. Only ESLint, EditorConfig and `40-instance.sh` are still copied between repositories.

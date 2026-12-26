@@ -1,4 +1,4 @@
-import { region } from '@jagveer/platform/i18n';
+import { region } from '@jagveerllc/platform/i18n';
 import { formatUsd } from '@/core/format';
 import {
   BillingInterval,

@@ -6,7 +6,7 @@ import { Observable, of, throwError } from 'rxjs';
 import { AuthService } from '@/core/auth';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { provideTestWayBack } from '@/core/navigation/way-back.testing';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { InvitationPreview, Workspace } from '@/core/services/api.types';
 import { WorkspaceStore } from '@/core/services/workspace.store';

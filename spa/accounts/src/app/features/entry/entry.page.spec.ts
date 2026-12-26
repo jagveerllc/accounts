@@ -1,5 +1,5 @@
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
-import { parseCustomization } from '@jagveer/platform/config';
+import { parseCustomization } from '@jagveerllc/platform/config';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { of } from 'rxjs';

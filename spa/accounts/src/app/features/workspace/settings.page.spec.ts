@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { UnsavedChanges } from '@jagveer/platform/ui';
+import { UnsavedChanges } from '@jagveerllc/platform/ui';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Member, Workspace } from '@/core/services/api.types';

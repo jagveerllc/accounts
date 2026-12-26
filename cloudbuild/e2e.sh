@@ -67,19 +67,14 @@ cleanup() {
 }
 
 run() {
-  local app directories="" dirs=(.)
+  local app directories=""
   for app in "${APPS[@]}"; do
     export "${app^^}_DIR=$REPOS/$app"
     directories+=" ${app^^}_DIR='$REPOS/$app'"
-    dirs+=("$REPOS/$app")
   done
   cb_compose_override -f e2e/compose.saas.yaml >"$CB_DIR/compose.engine.yaml"
   export COMPOSE_FILE="e2e/compose.saas.yaml:$CB_DIR/compose.engine.yaml"
   trap cleanup EXIT
-
-  # The shared packages every checkout locks; the frontend builds get the npm login as a build secret.
-  python3 -I cloudbuild/packages.py "${dirs[@]}"
-  export NPMRC="$HOME/.npmrc"
 
   docker compose config -q
   docker compose up --build --wait --wait-timeout 1800

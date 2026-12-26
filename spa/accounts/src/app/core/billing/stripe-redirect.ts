@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, computed, inject, signal } from '@angular/core';
-import { errorMessage } from '@jagveer/platform/http';
+import { errorMessage } from '@jagveerllc/platform/http';
 import { Observable, firstValueFrom } from 'rxjs';
 import { OneAtATime } from '@/core/one-at-a-time';
 

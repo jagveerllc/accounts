@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { ROLE_LABELS, Workspace } from '@/core/services/api.types';
 import { readLastWorkspace, resolveEntry } from '@/core/navigation/entry';
-import { initial as nameInitial } from '@jagveer/platform/ui';
+import { initial as nameInitial } from '@jagveerllc/platform/ui';
 import { LoadingComponent } from '@/shared/loading';
 
 /** Pages an entry point can open inside a workspace. */

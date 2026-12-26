@@ -512,7 +512,6 @@ services:
     build:
       context: ..
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://accounts-api:8080
@@ -616,7 +615,6 @@ services:
     build:
       context: ${ARXTIC_DIR:-../../arxtic}
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://arxtic-backend:8080
@@ -668,7 +666,6 @@ services:
     build:
       context: ${BIOSTOX_DIR:-../../biostox}
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://biostox-backend:8080
@@ -810,7 +807,6 @@ services:
     build:
       <<: *chaox-build
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://chaox-backend:8080
@@ -848,7 +844,6 @@ services:
     build:
       <<: *caxadia-build
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://caxadia-backend:8080
@@ -889,7 +884,6 @@ services:
     build:
       <<: *ayrport-build
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://ayrport-backend:8080
@@ -931,7 +925,6 @@ services:
     build:
       <<: *xygnal-build
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
     pull_policy: build
     environment:
       API_UPSTREAM: http://xygnal-backend:8080
@@ -951,7 +944,6 @@ services:
     build:
       context: ${MARKETING_DIR:-../../marketing}
       dockerfile: sites/jagveer/docker/Dockerfile
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_JAGVEER_PORT:-18650}:8080"
   site-chaox:
@@ -962,7 +954,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: chaox
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_CHAOX_PORT:-18651}:8080"
   site-arxtic:
@@ -973,7 +964,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: arxtic
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_ARXTIC_PORT:-18652}:8080"
   site-biostox:
@@ -984,7 +974,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: biostox
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_BIOSTOX_PORT:-18653}:8080"
   site-caxadia:
@@ -995,7 +984,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: caxadia
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_CAXADIA_PORT:-18654}:8080"
   site-ayrport:
@@ -1006,7 +994,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: ayrport
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_AYRPORT_PORT:-18655}:8080"
   site-xygnal:
@@ -1017,7 +1004,6 @@ services:
       dockerfile: packages/site-kit/docker/Dockerfile
       args:
         SITE: xygnal
-      secrets: [npmrc]
     ports:
       - "127.0.0.1:${SITE_XYGNAL_PORT:-18656}:8080"
 
@@ -1025,8 +1011,3 @@ volumes:
   postgres-data:
   minio-data:
   ayrport-data:
-
-# The frontend builds' login for the private registry of the shared packages (cloudbuild/packages.py).
-secrets:
-  npmrc:
-    file: ${NPMRC:-/dev/null}

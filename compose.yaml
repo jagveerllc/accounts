@@ -52,7 +52,7 @@ services:
   # Development Keycloak with the dev realm. Production Keycloak (identity/,
   # the realm as code) is a separate deployment.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.4-1@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+    image: quay.io/keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     command: ["start-dev", "--import-realm"]
     restart: unless-stopped
     environment:
@@ -173,7 +173,6 @@ services:
     build:
       context: .
       dockerfile: docker/frontend.Dockerfile
-      secrets: [npmrc]
       args:
         VERSION: ${ACCOUNTS_BUILD_VERSION:-0.0.0-dev}
     pull_policy: build
@@ -190,9 +189,3 @@ services:
 
 volumes:
   postgres-data:
-
-# The frontend build's login for the private registry of the shared packages: run
-# python3 -I cloudbuild/packages.py, then build with NPMRC=$HOME/.npmrc.
-secrets:
-  npmrc:
-    file: ${NPMRC:-/dev/null}

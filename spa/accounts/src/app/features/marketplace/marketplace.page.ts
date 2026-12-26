@@ -11,10 +11,10 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { problemCode } from '@jagveer/platform/http';
+import { problemCode } from '@jagveerllc/platform/http';
 import { AuthService } from '@/core/auth';
 import { APP_CONFIG } from '@/core/config/app-config';
-import { formatDate, formatMoney } from '@jagveer/platform/i18n';
+import { formatDate, formatMoney } from '@jagveerllc/platform/i18n';
 import { OneAtATime } from '@/core/one-at-a-time';
 import {
   MarketplaceApi,

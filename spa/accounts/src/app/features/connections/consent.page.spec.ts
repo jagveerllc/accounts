@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
-import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveer/platform/testing';
+import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { ConnectionProduct, ConnectionRequest } from '@/core/services/api.types';
 import { ConsentPage, isCallback } from './consent.page';

@@ -25,9 +25,6 @@ You need Docker Desktop, GNU Make, Node 22.22.3+ in the 22.x series, the .NET 10
 next to this repository (`make clone-siblings` clones whatever is missing with `gh`). From a git worktree or another
 layout, set `REPOS_DIR` to the folder that holds them (or `<APP>_DIR` for each).
 
-`make up` gets the shared packages that each checkout locks. They come from a private registry until they are published:
-the top of `cloudbuild/packages.py` lists the settings it needs.
-
 ```bash
 cd dev
 make clone-siblings      # once

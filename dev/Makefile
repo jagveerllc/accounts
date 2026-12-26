@@ -9,7 +9,6 @@
 #   make host-spa DEV_APP=...     DEV_APP's SPA with ng serve
 #   make host-collab DEV_APP=arxtic   Arxtic's collab service from its checkout
 #   make urls                     every URL and login (apps, sign-in, Mailpit, services)
-#   make packages                 get the shared packages (make up does it too)
 #   make logs [SERVICE=...]   make ps   make down   make reset   make clone-siblings
 #
 # Works with the GNU Make 3.81 that macOS ships.
@@ -124,12 +123,9 @@ export $(foreach app,$(AI_APPS),$(UPPER_$(app))_AI_PROVIDER $(UPPER_$(app))_AI_B
 COMPOSE := docker compose -f '$(DEV_DIR)/compose.yaml'
 # Every service, whatever DEV_APP is (for down, logs and ps).
 COMPOSE_ALL := COMPOSE_PROFILES='*' $(COMPOSE)
-# The frontend builds' login for the private registry of the shared packages (make packages writes it).
-export NPMRC ?= $(HOME)/.npmrc
-PACKAGES := python3 -I '$(REPO_DIR)/cloudbuild/packages.py'
 STACK_DIRS := $(foreach app,$(STACK_APPS),$($(UPPER_$(app))_DIR)) $(if $(SITES),$(MARKETING_DIR))
 
-.PHONY: help packages up down reset logs ps seed urls host-env host-api host-spa host-collab clone-siblings checkouts need-dev-app config site-docs
+.PHONY: help up down reset logs ps seed urls host-env host-api host-spa host-collab clone-siblings checkouts need-dev-app config site-docs
 
 help:
 	@sed -n '1,15p' '$(DEV_DIR)/Makefile' | sed 's/^# \{0,1\}//'
@@ -151,11 +147,7 @@ site-docs: checkouts
 	@cd '$(MARKETING_DIR)' && node scripts/fetch-docs.mjs $(ALL_APPS) || \
 	  echo 'Warning: the product docs could not be fetched; the sites keep what they had, or a placeholder.' >&2
 
-# The shared packages every checkout locks (cloudbuild/packages.py): the npm login lasts an hour.
-packages: checkouts
-	@$(PACKAGES) '$(REPO_DIR)' $(foreach dir,$(STACK_DIRS),'$(dir)')
-
-up: checkouts packages $(if $(SITES),site-docs)
+up: checkouts $(if $(SITES),site-docs)
 ifneq ($(DEV_APP),)
 	@$(COMPOSE_ALL) rm --stop --force $(SERVICES_$(DEV_APP)) >/dev/null 2>&1 || true
 endif
@@ -227,9 +219,9 @@ host-api: need-dev-app checkouts
 	cd '$(APP_DIR)/backend' && eval "$$(node '$(DEV_DIR)/host-env.mjs' '$(DEV_APP)')" && \
 	  DOTNET_WATCH_RESTART_ON_RUDE_EDIT=1 dotnet watch --project $(if $(filter accounts,$(DEV_APP)),Accounts,$(NAME_$(DEV_APP))).Api $(if $(filter ayrport,$(DEV_APP)),--no-launch-profile)
 
-# The first run gets the shared packages. ng serve itself, not npm start: Caxadia's start script fixes its own port (4205).
+# ng serve itself, not npm start: Caxadia's start script fixes its own port (4205).
 host-spa: need-dev-app checkouts
-	cd '$(APP_DIR)/spa/$(DEV_APP)' && { [ -d node_modules ] || { $(PACKAGES) '$(APP_DIR)' && npm ci --no-audit --no-fund; }; } && \
+	cd '$(APP_DIR)/spa/$(DEV_APP)' && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && \
 	  NG_CLI_ANALYTICS=false ./node_modules/.bin/ng serve --port $(HOST_SPA_PORT)
 
 # Arxtic's collab service from its checkout (CONTRIBUTING.md there), with the environment of make host-env: /collab on

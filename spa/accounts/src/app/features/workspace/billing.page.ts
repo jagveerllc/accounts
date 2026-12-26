@@ -1,12 +1,12 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { errorMessage } from '@jagveer/platform/http';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { errorMessage } from '@jagveerllc/platform/http';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { catchError, of } from 'rxjs';
 import { formatPrice, listPrice, runningSubscription } from '@/core/billing/plans';
 import { StripeRedirect } from '@/core/billing/stripe-redirect';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Billing } from '@/core/services/api.types';
 import { PricingTableComponent } from '@/features/billing/pricing-table';

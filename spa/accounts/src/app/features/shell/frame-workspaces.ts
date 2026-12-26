@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { Workspace, WorkspaceRole, Workspaces, WorkspacesStatus } from '@jagveer/platform/shell';
+import { Workspace, WorkspaceRole, Workspaces, WorkspacesStatus } from '@jagveerllc/platform/shell';
 import { AuthService } from '@/core/auth';
 import { readLastWorkspace } from '@/core/navigation/entry';
 import type { Workspace as AccountWorkspace } from '@/core/services/api.types';

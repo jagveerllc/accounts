@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideTestApi } from '@jagveer/platform/testing';
+import { provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { InstanceDirectory } from '@/core/navigation/instance-directory';
 import { WorkspaceStore } from '@/core/services/workspace.store';

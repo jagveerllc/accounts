@@ -1,8 +1,8 @@
 import { Component, inject, OnDestroy, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage, problemCode } from '@jagveer/platform/http';
-import { type DateValue, formatDate, formatMoney } from '@jagveer/platform/i18n';
+import { errorMessage, problemCode } from '@jagveerllc/platform/http';
+import { type DateValue, formatDate, formatMoney } from '@jagveerllc/platform/i18n';
 import { OneAtATime } from '@/core/one-at-a-time';
 import {
   HeldPayment,

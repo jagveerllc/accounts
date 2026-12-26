@@ -1,8 +1,8 @@
 @import 'tailwindcss';
-@import '@jagveer/design/tailwind.css';
-@import '@jagveer/design/instance.css';
+@import '@jagveerllc/design/tailwind.css';
+@import '@jagveerllc/design/instance.css';
 @import './accent.css';
-@source '../node_modules/@jagveer/platform/fesm2022/*.mjs';
+@source '../node_modules/@jagveerllc/platform/fesm2022/*.mjs';
 
 /* A product's agent in a member list: a square mark instead of a person's initials, so agents never look like people. */
 @utility agent-avatar {

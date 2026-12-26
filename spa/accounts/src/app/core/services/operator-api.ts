@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { inlineErrors } from '@jagveer/platform/http';
-import { Page } from '@jagveer/platform/lists';
+import { inlineErrors } from '@jagveerllc/platform/http';
+import { Page } from '@jagveerllc/platform/lists';
 import { Observable } from 'rxjs';
 
 /** A decision in the installation's access log: about an account (admission) or a workspace (grant). */

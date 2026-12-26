@@ -1,6 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideTestApi } from '@jagveer/platform/testing';
+import { provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { AccountsApi } from './accounts-api';
 

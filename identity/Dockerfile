@@ -22,7 +22,7 @@
 # /opt/keycloak is pure Java and identical in every architecture's image, so
 # the build runs on the build host's platform and multi-arch builds never run
 # Java under emulation; the runtime stage below only copies files.
-FROM --platform=$BUILDPLATFORM quay.io/keycloak/keycloak:26.8.4-1@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17 AS build
+FROM --platform=$BUILDPLATFORM quay.io/keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165 AS build
 
 # Build-time options. Changing one requires a rebuild. The file vault holds
 # the Google and SMTP secrets: the realm refers to them as ${vault.<key>} and
@@ -45,7 +45,7 @@ RUN cd /opt/keycloak/themes && v="$(cat */login/resources/*/* | sha256sum | cut 
 RUN mkdir -p /opt/keycloak/vault && /opt/keycloak/bin/kc.sh build
 
 
-FROM quay.io/keycloak/keycloak:26.8.4-1@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+FROM quay.io/keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
 
 ARG VERSION=0.0.0-dev
 ARG REVISION=""

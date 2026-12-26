@@ -1,9 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
-import { LoadMore, pagedList } from '@jagveer/platform/lists';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
+import { LoadMore, pagedList } from '@jagveerllc/platform/lists';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { CaseSummary, ModerationApi, itemLabel } from '@/core/services/moderation-api';
 import { LoadingComponent } from '@/shared/loading';

@@ -3,14 +3,14 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, firstValueFrom, map } from 'rxjs';
-import { errorMessage } from '@jagveer/platform/http';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
+import { errorMessage } from '@jagveerllc/platform/http';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
 import {
   LoadErrorComponent,
   ToastService,
   initial,
   trackUnsavedChanges,
-} from '@jagveer/platform/ui';
+} from '@jagveerllc/platform/ui';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { Profile, ProfilesApi } from '@/core/services/profiles-api';
 import { WorkspaceStore } from '@/core/services/workspace.store';

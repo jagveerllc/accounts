@@ -1,6 +1,6 @@
 import { inject, provideEnvironmentInitializer } from '@angular/core';
 import { RouteReuseStrategy } from '@angular/router';
-import { startApp } from '@jagveer/platform/start';
+import { startApp } from '@jagveerllc/platform/start';
 import { routes } from './app/app.routes';
 import type { Settings } from './app/core/config/app-config';
 import { FreshPageForEachPath } from './app/core/navigation/route-reuse';

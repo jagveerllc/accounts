@@ -2,7 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage, problemCode } from '@jagveer/platform/http';
+import { errorMessage, problemCode } from '@jagveerllc/platform/http';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Workspace } from '@/core/services/api.types';

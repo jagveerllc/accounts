@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { errorMessage } from '@jagveer/platform/http';
+import { errorMessage } from '@jagveerllc/platform/http';
 
 /**
  * Runs one request at a time and keeps the status line beside it: a second click while the first request is in flight

@@ -1,7 +1,7 @@
 import { DOCUMENT, Injectable, Signal, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationStart, Router } from '@angular/router';
-import { AuthService } from '@jagveer/platform/auth';
+import { AuthService } from '@jagveerllc/platform/auth';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { InstanceDirectory } from './instance-directory';
 import { ProductReturn, resolveProductReturn } from './product-return';

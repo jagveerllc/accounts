@@ -1,7 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { checkoutWorkspace } from '@/core/billing/plans';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { PricingTableComponent } from './pricing-table';

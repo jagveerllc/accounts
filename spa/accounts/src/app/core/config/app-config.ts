@@ -1,4 +1,4 @@
-import { type PlatformConfig, platformConfigToken } from '@jagveer/platform/config';
+import { type PlatformConfig, platformConfigToken } from '@jagveerllc/platform/config';
 
 /** What `GET /api/config` says about the account center alone. The rest is the same in every app. */
 export interface Settings {

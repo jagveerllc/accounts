@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Page } from '@jagveer/platform/lists';
+import { Page } from '@jagveerllc/platform/lists';
 import { of, throwError } from 'rxjs';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { AccountsApi } from '@/core/services/accounts-api';

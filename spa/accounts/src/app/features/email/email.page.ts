@@ -1,8 +1,8 @@
 import { Component, computed, inject, linkedSignal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage } from '@jagveer/platform/http';
-import { LoadErrorComponent, ToastService, trackUnsavedChanges } from '@jagveer/platform/ui';
+import { errorMessage } from '@jagveerllc/platform/http';
+import { LoadErrorComponent, ToastService, trackUnsavedChanges } from '@jagveerllc/platform/ui';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { DigestFrequency, NotificationPreferences } from '@/core/services/api.types';

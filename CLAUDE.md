@@ -35,11 +35,10 @@ docs/               Guides
 ## Commands
 
 ```bash
-python3 -I cloudbuild/packages.py            # first: the locked shared packages, and an hour's npm login
 ./test.sh                                    # backend and frontend tests
 
 # The account center on http://localhost:8300 (alice@example.com / dev-password-alice)
-NPMRC="$HOME/.npmrc" docker compose up -d --build --wait
+docker compose up -d --build --wait
 # or only what it needs, with the API and the SPA on the host
 docker compose up -d --wait postgres keycloak stripe-mock
 dotnet run --project backend/Accounts.Api    # http://localhost:5280
@@ -99,4 +98,3 @@ make -C dev up DEV_APP=arxtic && make -C dev seed    # every app, one of them on
 - Don't define the stack twice: change `stack/compose.saas.yaml`; `dev/overlay.yaml` only adds what it needs.
 - Don't put development values (the host URLs of `dev/`) into the realm's defaults.
 - Don't reuse Keycloak's built-in client names `account` and `account-console`.
-- Don't commit a package archive or a `resolved` address for `@jagveer/*`.

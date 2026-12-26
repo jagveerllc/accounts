@@ -2,14 +2,14 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage, problemCode } from '@jagveer/platform/http';
+import { errorMessage, problemCode } from '@jagveerllc/platform/http';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { EmailDomain, Workspace } from '@/core/services/api.types';
 import { WorkspaceStore } from '@/core/services/workspace.store';
-import { ConfirmDialogComponent, LoadErrorComponent, ToastService } from '@jagveer/platform/ui';
+import { ConfirmDialogComponent, LoadErrorComponent, ToastService } from '@jagveerllc/platform/ui';
 import { Confirmation } from '@/core/confirmation';
 import { OneAtATime } from '@/core/one-at-a-time';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { workspaceLabel } from '@/core/format';
 
 /** Refusals that are about the domain typed. */

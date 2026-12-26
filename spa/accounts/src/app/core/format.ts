@@ -1,4 +1,4 @@
-import { formatBytes, formatDate, formatNumber, region } from '@jagveer/platform/i18n';
+import { formatBytes, formatDate, formatNumber, region } from '@jagveerllc/platform/i18n';
 import type { Workspace } from './services/api.types';
 
 /** Consequential actions must identify the team even if the account sees only one matching name. */

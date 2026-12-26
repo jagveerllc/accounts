@@ -22,8 +22,6 @@ You need Docker with compose, Node.js 22.22.3+ (22.x) or 24.15+ (24.x), Chrome, 
 whatever those checkouts hold. Set `CHROME` to the path of your Chrome or Chromium executable.
 
 ```bash
-python3 -I cloudbuild/packages.py . ../arxtic ../biostox ../caxadia ../chaox ../ayrport ../xygnal
-export NPMRC="$HOME/.npmrc"
 docker compose -f e2e/compose.saas.yaml up -d --build --wait --wait-timeout 1800
 npm install --prefix /tmp/pw --no-save playwright-core
 PLAYWRIGHT_CORE=/tmp/pw/node_modules/playwright-core \

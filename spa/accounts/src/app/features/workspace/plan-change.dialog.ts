@@ -1,10 +1,10 @@
 import { Component, computed, inject, input, output } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { errorMessage } from '@jagveer/platform/http';
-import { Dialog, LoadErrorComponent, ToastService } from '@jagveer/platform/ui';
+import { errorMessage } from '@jagveerllc/platform/http';
+import { Dialog, LoadErrorComponent, ToastService } from '@jagveerllc/platform/ui';
 import { firstValueFrom } from 'rxjs';
 import { formatPrice } from '@/core/billing/plans';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Billing, OfferRequest, PlanRequest } from '@/core/services/api.types';

@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { errorMessage } from '@jagveer/platform/http';
+import { errorMessage } from '@jagveerllc/platform/http';
 import { firstValueFrom } from 'rxjs';
 import { AccountsApi } from './accounts-api';
 import { Me, Workspace } from './api.types';

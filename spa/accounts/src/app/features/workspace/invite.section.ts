@@ -1,11 +1,11 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { problemCode } from '@jagveer/platform/http';
+import { problemCode } from '@jagveerllc/platform/http';
 import { firstValueFrom } from 'rxjs';
 import { requestOf } from '@/core/billing/plans';
 import { APP_CONFIG } from '@/core/config/app-config';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { workspaceLabel } from '@/core/format';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';

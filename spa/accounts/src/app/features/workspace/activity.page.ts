@@ -1,8 +1,8 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
-import { LoadMore, pagedList } from '@jagveer/platform/lists';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
+import { LoadMore, pagedList } from '@jagveerllc/platform/lists';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { firstValueFrom } from 'rxjs';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { ProductInfo } from '@/core/config/app-config';

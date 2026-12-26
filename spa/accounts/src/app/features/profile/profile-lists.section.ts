@@ -9,9 +9,9 @@ import {
   untracked,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
-import { LoadMore, pagedList } from '@jagveer/platform/lists';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
+import { LoadMore, pagedList } from '@jagveerllc/platform/lists';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { LinkedProfile, Profile, ProfileList, ProfilesApi } from '@/core/services/profiles-api';
 import { LoadingComponent } from '@/shared/loading';

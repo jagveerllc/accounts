@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { StubAuthProvider, provideStubAuth } from '@jagveer/platform/testing';
+import { StubAuthProvider, provideStubAuth } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { WayBack, injectWayBack } from './way-back';
 

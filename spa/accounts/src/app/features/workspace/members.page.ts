@@ -15,10 +15,10 @@ import {
   initial,
   LoadErrorComponent,
   ToastService,
-} from '@jagveer/platform/ui';
+} from '@jagveerllc/platform/ui';
 import { Observable, firstValueFrom, forkJoin, of } from 'rxjs';
 import { Confirmation } from '@/core/confirmation';
-import { type DateValue, formatDate } from '@jagveer/platform/i18n';
+import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
 import { AccountsApi } from '@/core/services/accounts-api';
 import {
   AGENT_ROLES,

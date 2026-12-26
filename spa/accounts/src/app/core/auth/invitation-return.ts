@@ -1,4 +1,4 @@
-import { signInReturnUrl } from '@jagveer/platform/auth';
+import { signInReturnUrl } from '@jagveerllc/platform/auth';
 
 const key = 'oidc.invitation.account-center';
 const lifetime = 5 * 60 * 1000;

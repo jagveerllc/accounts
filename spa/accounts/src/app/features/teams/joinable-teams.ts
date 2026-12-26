@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { JoinableTeam } from '@/core/services/api.types';
 import { WorkspaceStore } from '@/core/services/workspace.store';
-import { ToastService } from '@jagveer/platform/ui';
+import { ToastService } from '@jagveerllc/platform/ui';
 
 /**
  * "Teams you can join": Teams that allow the domain of the signed-in person's verified email (docs/api.md, "Joining

@@ -9,10 +9,10 @@ import {
   output,
   viewChild,
 } from '@angular/core';
-import { ConfirmDialogComponent, ToastService } from '@jagveer/platform/ui';
+import { ConfirmDialogComponent, ToastService } from '@jagveerllc/platform/ui';
 import { firstValueFrom } from 'rxjs';
 import { Confirmation } from '@/core/confirmation';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { workspaceLabel } from '@/core/format';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';

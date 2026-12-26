@@ -1,5 +1,5 @@
 import type { Provider } from '@angular/core';
-import { type TestSettings, provideTestConfig } from '@jagveer/platform/testing';
+import { type TestSettings, provideTestConfig } from '@jagveerllc/platform/testing';
 import type { ProductInfo, Settings } from './app-config';
 
 /** A product of the catalog for tests, without links. */

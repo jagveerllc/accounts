@@ -1,6 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
-import { AppShell, UserMenuItem } from '@jagveer/platform/shell';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { AppShell, UserMenuItem } from '@jagveerllc/platform/shell';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { InstanceDirectory } from '@/core/navigation/instance-directory';
 import { WorkspaceStore } from '@/core/services/workspace.store';

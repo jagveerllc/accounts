@@ -2,7 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { APP_CONFIG } from '@/core/config/app-config';
-import { LoadErrorComponent } from '@jagveer/platform/ui';
+import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { forkJoin, of } from 'rxjs';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Agent } from '@/core/services/api.types';

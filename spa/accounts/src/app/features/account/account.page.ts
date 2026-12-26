@@ -3,7 +3,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage, problemCode } from '@jagveer/platform/http';
+import { errorMessage, problemCode } from '@jagveerllc/platform/http';
 import { AuthService } from '@/core/auth';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { AccountsApi } from '@/core/services/accounts-api';
@@ -11,7 +11,7 @@ import { AccountDeletionWorkspace, ROLE_LABELS } from '@/core/services/api.types
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { formatUsd, workspaceLabel } from '@/core/format';
 import { OneAtATime } from '@/core/one-at-a-time';
-import { Dialog, LoadErrorComponent } from '@jagveer/platform/ui';
+import { Dialog, LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { DataExportSection } from './data-export.section';
 import { IconComponent } from '@/shared/icon';
 import { LoadingComponent } from '@/shared/loading';

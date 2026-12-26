@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { NotificationPreferences } from '@/core/services/api.types';
-import { ToastService, UnsavedChanges } from '@jagveer/platform/ui';
+import { ToastService, UnsavedChanges } from '@jagveerllc/platform/ui';
 import { EmailPage } from './email.page';
 
 const saved: NotificationPreferences = {

@@ -1,9 +1,9 @@
 import { inject } from '@angular/core';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { CanActivateFn, Router, Routes } from '@angular/router';
-import { settingsPages } from '@jagveer/platform/settings';
-import { type SettingsPart, signInRoutes } from '@jagveer/platform/shell';
-import { unsavedChangesGuard } from '@jagveer/platform/ui';
+import { settingsPages } from '@jagveerllc/platform/settings';
+import { type SettingsPart, signInRoutes } from '@jagveerllc/platform/shell';
+import { unsavedChangesGuard } from '@jagveerllc/platform/ui';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { authGuard } from '@/core/auth';
 import { handleGuard } from '@/features/profile/handle.guard';

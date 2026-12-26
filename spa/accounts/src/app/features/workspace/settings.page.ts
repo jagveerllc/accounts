@@ -14,7 +14,7 @@ import {
   LoadErrorComponent,
   ToastService,
   trackUnsavedChanges,
-} from '@jagveer/platform/ui';
+} from '@jagveerllc/platform/ui';
 import { formatUsd } from '@/core/format';
 import { CurrentWorkspace } from './current-workspace';
 import { EmailDomainsSection } from './email-domains.section';

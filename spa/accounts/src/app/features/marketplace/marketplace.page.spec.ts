@@ -5,7 +5,7 @@ import { By } from '@angular/platform-browser';
 import { MarketplaceOperator } from './marketplace-operator';
 import { ActivatedRoute, convertToParamMap, Params, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
-import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveer/platform/testing';
+import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig, testProduct } from '@/core/config/app-config.testing';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { testMe } from '@/core/services/workspace.testing';

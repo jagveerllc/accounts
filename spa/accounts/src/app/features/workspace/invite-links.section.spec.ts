@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { InviteLink, Workspace } from '@/core/services/api.types';
-import { ToastService } from '@jagveer/platform/ui';
+import { ToastService } from '@jagveerllc/platform/ui';
 import { InviteLinksSection, lifetimeDays } from './invite-links.section';
 
 const team: Workspace = {

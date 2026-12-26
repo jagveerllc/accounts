@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { consumeInvitation } from './invitation-return';
-import { AuthService, SIGN_IN_PATH } from '@jagveer/platform/auth';
+import { AuthService, SIGN_IN_PATH } from '@jagveerllc/platform/auth';
 
 /**
  * Requires a signed-in account; otherwise starts sign-in and comes back to the requested URL. When sign-in can't start,

@@ -2,7 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { provideTestApi, provideStubAuth, StubAuthProvider } from '@jagveer/platform/testing';
+import { provideTestApi, provideStubAuth, StubAuthProvider } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { CaseSummary, ContentDecision, ModerationCase } from '@/core/services/moderation-api';
 import { testProfile } from '@/core/services/profiles.testing';

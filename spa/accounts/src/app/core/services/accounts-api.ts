@@ -1,7 +1,7 @@
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { inlineErrors } from '@jagveer/platform/http';
-import { Page } from '@jagveer/platform/lists';
+import { inlineErrors } from '@jagveerllc/platform/http';
+import { Page } from '@jagveerllc/platform/lists';
 import { Observable } from 'rxjs';
 import {
   AccountDeletionPreview,

@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { MenuKeysDirective } from '@jagveer/platform/ui';
+import { MenuKeysDirective } from '@jagveerllc/platform/ui';
 import { InstanceDirectory } from '@/core/navigation/instance-directory';
 import { IconComponent } from '@/shared/icon';
 

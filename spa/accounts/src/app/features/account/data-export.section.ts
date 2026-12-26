@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { errorMessage } from '@jagveer/platform/http';
-import { attachmentName, saveBlob } from '@jagveer/platform/ui';
+import { errorMessage } from '@jagveerllc/platform/http';
+import { attachmentName, saveBlob } from '@jagveerllc/platform/ui';
 import { AccountsApi } from '@/core/services/accounts-api';
 
 /**

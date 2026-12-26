@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 import { formatPrice } from '@/core/billing/plans';
-import { formatDate } from '@jagveer/platform/i18n';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { Invoice } from '@/core/services/api.types';
 
 const STATUSES: Record<string, { label: string; badge: string }> = {
