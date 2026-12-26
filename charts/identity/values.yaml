@@ -209,7 +209,7 @@ realm:
   smtp:
     host: ""
     port: 587
-    # Sender address, e.g. no-reply@jagveer.com.
+    # Sender address, e.g. no-reply@example.com.
     from: ""
     fromDisplayName: Jagveer
     replyTo: ""
@@ -315,8 +315,8 @@ networkPolicy:
   # (probes come from the kubelet).
   metricsFrom: []
   # Let Keycloak reach the internet: the database when it is outside the
-  # cluster, SMTP, and Google sign-in. 169.254.169.254 (cloud metadata) is
-  # excluded; add it to extraEgress if workload identity needs it.
+  # cluster, SMTP, and Google sign-in, but not the cloud's metadata server;
+  # add 169.254.169.254/32 to extraEgress if workload identity needs it.
   allowExternalEgress: true
   # Extra egress rules for Keycloak (e.g. an in-cluster database).
   extraEgress: []

@@ -150,7 +150,7 @@ check_compose_smoke() {
   docker compose up --no-build --wait --wait-timeout 400
   # Published on the VM's 127.0.0.1 only: the requests run on its network.
   cb_host_run "$CB_DOCKER_IMAGE" 'set -euo pipefail
-    curl -fsS http://localhost:8300/health/ready; echo
+    [[ $(curl -s -o /dev/null -w "%{http_code}" http://localhost:8300/health/ready) == 404 ]]
     curl -fsS http://localhost:8300/api/config | tee /tmp/config.json; echo
     python3 -I -c "import json, sys; c = json.load(open(\"/tmp/config.json\"));
 sys.exit(0 if c[\"signIn\"][\"clientId\"] == \"account-center\" and sorted(p[\"key\"] for p in c[\"settings\"][\"products\"]) == [\"arxtic\", \"ayrport\", \"biostox\", \"caxadia\", \"chaox\", \"xygnal\"] else \"unexpected /api/config\")"

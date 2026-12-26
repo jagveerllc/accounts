@@ -477,7 +477,7 @@ networkPolicy:
   # Who scrapes /metrics, e.g. the monitoring namespace. Only needed with ingressFrom.
   metricsFrom: []
   # Let the API reach the internet (Keycloak, SMTP, Stripe, a managed database).
-  # 169.254.169.254 (cloud metadata) is excluded.
+  # The addresses of the cloud's metadata server are excluded.
   allowExternalEgress: true
   # Extra egress rules for the API and the migration Job (e.g. an in-cluster
   # database or Keycloak).

@@ -40,8 +40,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      # Published for `dotnet run` during development. Localhost only.
-      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-15433}:5432"
+      # Published for `dotnet run` during development: on this computer only, also when BIND_ADDRESS shares the app.
+      - "127.0.0.1:${POSTGRES_PORT:-15433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -70,7 +70,7 @@ services:
     volumes:
       - ./deploy/keycloak/dev-realm.json:/opt/keycloak/data/import/jagveer-realm.json:ro
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${KEYCLOAK_PORT:-8380}:8080"
+      - "127.0.0.1:${KEYCLOAK_PORT:-8380}:8080"
     healthcheck:
       # The image has no curl; the management port serves /health/ready.
       test:
@@ -92,7 +92,7 @@ services:
     restart: unless-stopped
     ports:
       # Published for the backend's stripe-mock tests (ACCOUNTS_TEST_STRIPE_MOCK).
-      - "${BIND_ADDRESS:-127.0.0.1}:${STRIPE_MOCK_PORT:-12111}:12111"
+      - "127.0.0.1:${STRIPE_MOCK_PORT:-12111}:12111"
 
   # The API, with the claim sync, Keycloak event and reservation expiry
   # workers. Migrates the database on startup. The usage API (/v1) is
@@ -105,7 +105,7 @@ services:
       # Placeholder catalog; deployments mount their own (Catalog:Path).
       - ./deploy/catalog.example.json:/app/config/catalog.json:ro
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8301}:8080"
+      - "127.0.0.1:${API_PORT:-8301}:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       App__PublicUrl: ${APP_PUBLIC_URL:-http://localhost:${HTTP_PORT:-8300}}
@@ -167,7 +167,7 @@ services:
       start_period: 120s
       start_interval: 2s
 
-  # Account center. Proxies /api/ and /health/ to the API.
+  # Account center. Proxies /api/ to the API.
   web:
     image: accounts-frontend:local
     build:

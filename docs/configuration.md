@@ -56,7 +56,7 @@ to that client. The apps' servers call the service APIs with client-credentials 
 
 | Key | Default | Notes |
 |---|---|---|
-| `Accounts:Issuer` | (required) | The Keycloak realm as browsers see it, e.g. `https://login.jagveer.com/realms/jagveer`. `http` is accepted only for a realm on this computer. |
+| `Accounts:Issuer` | (required) | The Keycloak realm as browsers see it, e.g. `https://login.example.com/realms/jagveer`. `http` is accepted only for a realm on this computer. |
 | `Accounts:MetadataAddress` | from the issuer | Where the API reads the realm's metadata when it can't use the issuer's own address (compose: `http://keycloak:8080/realms/jagveer/.well-known/openid-configuration`). |
 | `Accounts:LinkedAccounts` | `false` | Show Linked accounts in the security settings. Only for a realm with an external sign-in provider such as Google. |
 
@@ -334,7 +334,7 @@ for `scripts/stripe-bootstrap`. The account center displays and charges the acti
 {
   "Billing": {
     "Currency": "usd",
-    "ContactUrl": "mailto:info@jagveer.com",
+    "ContactUrl": "mailto:billing@example.com",
     "Items": {
       "chaox_pro_monthly": { "Product": "chaox", "Tier": "pro", "Interval": "monthly", "UnitAmountUsd": 20, "IncludedUsageUsd": 10 },
       "chaox_team_yearly": { "Product": "chaox", "Tier": "team", "Interval": "yearly", "UnitAmountUsd": 300, "IncludedUsageUsd": 120 },
@@ -460,7 +460,7 @@ and the non-development API set one year of HSTS including subdomains. The front
 
 | Variable | Notes |
 |---|---|
-| `API_UPSTREAM` | When set (compose), nginx proxies `/api/`, `/.well-known/oauth-authorization-server` and `/health/` there. Empty in Kubernetes, where the route sends `/api` and the exact metadata path to the API. `/v1/` and `/metrics` are never proxied (404). nginx accepts headers up to 32 KB (`large_client_header_buffers 4 32k`). |
+| `API_UPSTREAM` | When set (compose), nginx proxies `/api/` and `/.well-known/oauth-authorization-server` there. Empty in Kubernetes, where the route sends `/api` and the exact metadata path to the API. `/v1/`, `/metrics` and `/health/` are never proxied (404). nginx accepts headers up to 32 KB (`large_client_header_buffers 4 32k`). |
 | `CSP_CONNECT_SRC` | Extra Content-Security-Policy sources; must include the Keycloak origin. The chart takes it from `config.accounts.issuer`. |
 | `CSP_FRAME_SRC`, `CSP_SCRIPT_SRC` | More sources, if you need any. |
 | `INSTANCE_NAME`, `INSTANCE_DESCRIPTION`, `INSTANCE_FAVICON`, `INSTANCE_SOCIAL_IMAGE`, `INSTANCE_ORIGIN` | The page's title, description, icon and link preview, before the app starts. The origin makes the preview image's address absolute. The chart sets them from `config.instance`, `config.branding` and `config.publicUrl`. |
@@ -493,6 +493,11 @@ PostgreSQL is for trying it out: set `postgresql.enabled: false` and `externalDa
 | `keycloak-client-secret` | always |
 | `smtp-password` | when the SMTP server wants one |
 | `stripe-api-key`, `stripe-webhook-secret` | with `config.billing.provider: stripe` |
+| `privacy-hash-secret` | in a Secret of your own, see [Privacy keys](#privacy-keys) |
+
+The chart makes up the bundled database's password and `privacy-hash-secret` where you leave them out, and reads them back from the
+cluster at each upgrade. Tools that render a chart without the cluster (Argo CD, `helm template`) can't, so each would be new every time.
+Set them there, or use `secrets.existingSecret`.
 
 The products call the service API through the Service `<release>-api`, inside the cluster only. With `networkPolicy.enabled`
 and `ingressFrom`, their namespaces go into `networkPolicy.apiIngressFrom`, and whoever scrapes `/metrics` into `metricsFrom`.

@@ -68,14 +68,21 @@ spec:
       to:
         {{- include "identity.networkPolicy.peer" (merge (dict "component" "keycloak") $peer) | nindent 8 }}
     {{- if $np.allowExternalEgress }}
-    # The database outside the cluster, SMTP and Google sign-in.
+    # The database outside the cluster, SMTP and Google sign-in, but not what only the machine itself should ask: the link-local
+    # addresses, where most clouds have the metadata server, and those that some have for it elsewhere (as in the accounts chart).
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
-              - 169.254.169.254/32
+              - 169.254.0.0/16
+              - 168.63.129.16/32
+              - 100.100.100.200/32
         - ipBlock:
             cidr: ::/0
+            except:
+              - fe80::/10
+              - fd00:ec2::254/128
+              - fd20:ce::254/128
     {{- end }}
     {{- with $np.extraEgress }}
     {{- tpl (toYaml .) $ | nindent 4 }}

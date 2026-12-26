@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# The hosted stack's end-to-end test (e2e/README.md) for cloudbuild/e2e.yaml, in the docker builder image:
+# The hosted stack's end-to-end test (e2e/README.md) for cloudbuild/e2e.yaml:
 #
-#   cloudbuild/e2e.sh checkout   clone the app repositories at their refs into $CB_DIR/repos/<app>, with read
-#                                tokens from the build project's GitHub connection (CONNECTION)
-#   cloudbuild/e2e.sh run        build and start the stack (e2e/compose.saas.yaml), run e2e/run.mjs in headless
-#                                Chrome; the stack's logs on a failure, then remove it. Screenshots go to
-#                                reports/e2e-screenshots.
+#   cloudbuild/e2e.sh checkout   in the Python image: clone the app repositories at their refs into
+#                                $CB_DIR/repos/<app>, with read tokens from the build project's GitHub connection
+#                                (CONNECTION)
+#   cloudbuild/e2e.sh run        in the docker builder image: build and start the stack (e2e/compose.saas.yaml), run
+#                                e2e/run.mjs in headless Chrome; the stack's logs on a failure, then remove it.
+#                                Screenshots go to reports/e2e-screenshots.
 #
 # Environment (e2e.yaml's options.env passes them from its substitutions): ARXTIC_REF, BIOSTOX_REF, CAXADIA_REF,
 # CHAOX_REF, AYRPORT_REF and XYGNAL_REF: a branch, tag or full commit SHA (main when unset).
