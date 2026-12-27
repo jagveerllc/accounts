@@ -96,23 +96,6 @@ to register a client whose callbacks aren't known". If a provider issues another
 `ChatGPT`) and `RedirectUri`. Use an exact HTTPS URI without credentials, wildcards, query or fragment. Changing
 issuer or callback changes the client ID. Enabling the protocol does not submit an app to any provider's directory.
 
-### An app listed with Google
-
-In [Connected Apps](https://developers.google.com/connected-apps) you publish one app for all users of Gemini. It has six callbacks of
-its own, which end with `<app ID>-<domain>` instead of a person's connection. Google's console shows them under **Access credentials**.
-Accounts refuses them until you name that end, so do this before you choose **Register client** there:
-
-```yaml
-config:
-  connectors:
-    geminiApps:
-      - { product: chaox, callback: <app ID>-app_example_com }
-```
-
-`product` is a key of `productLinks`, and `callback` is what follows `/r/`. The console's five other addresses follow from it. All
-people who connect through the listed app share its client ID, as they do with ChatGPT's and Claude's directories, and each approves for
-themselves.
-
 1. `POST /api/oauth/register` accepts JSON with one entry in `redirect_uris` (Gemini: its six) and
    `token_endpoint_auth_method: "none"`. Successful registration returns `201` with the public client ID.
 2. `GET /api/oauth/authorize` requires `response_type=code`, `client_id`, `redirect_uri`, `state`, `resource`,
@@ -141,6 +124,23 @@ themselves.
    connection metadata. Tokens, request references and codes are stored as SHA-256 digests.
    Expired grants fail immediately. The existing expiry worker prunes them in batches. Revocation, account
    deletion, workspace deletion and leaving a workspace remove the associated grants and refresh history.
+
+### An app listed with Google
+
+In [Connected Apps](https://developers.google.com/connected-apps) you publish one app for all users of Gemini. It has six callbacks of
+its own, which end with `<app ID>-<domain>` instead of a person's connection. Google's console shows them under **Access credentials**.
+Accounts refuses them until you name that end, so do this before you choose **Register client** there:
+
+```yaml
+config:
+  connectors:
+    geminiApps:
+      - { product: chaox, callback: <app ID>-app_example_com }
+```
+
+`product` is a key of `productLinks`, and `callback` is what follows `/r/`. The console's five other addresses follow from it. All
+people who connect through the listed app share its client ID, as they do with ChatGPT's and Claude's directories, and each approves for
+themselves.
 
 ## Permissions and resource servers
 
