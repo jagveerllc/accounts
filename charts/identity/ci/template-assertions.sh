@@ -121,11 +121,13 @@ expect_refused "the Caxadia client needs app URLs too" "realm.clients.caxadia.ap
   "${defaults[@]}" --set 'realm.clients.caxadia.appUrls=null' --skip-schema-validation
 expect_refused "app URLs must be URLs" "appUrls" \
   "${defaults[@]}" --set 'realm.clients.chaox.appUrls={app.chaox.io}'
-# keycloak-config-cli puts both into the realm's YAML as they are.
+# keycloak-config-cli puts both into the realm's YAML as they are, and fills in `$(...)` itself.
+# shellcheck disable=SC2016 # the text is for keycloak-config-cli
 for url in 'https://app.example.com/path' 'https://app.example.com\" enabled: \"false' 'https://$(env:SMTP_HOST)'; do
   expect_refused "app URLs are plain origins ($url)" "appUrls" \
     "${defaults[@]}" --set-json "realm.clients.chaox.appUrls=[\"$url\"]"
 done
+# shellcheck disable=SC2016 # as above
 for path in '/' '/auth/callback\"]' '/auth/*' '/$(env:SMTP_HOST)'; do
   expect_refused "a callback is a plain path ($path)" "callbackPath" \
     "${defaults[@]}" --set-json "realm.clients.chaox.callbackPath=\"$path\""

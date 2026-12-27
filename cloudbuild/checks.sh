@@ -149,6 +149,7 @@ check_compose_smoke() {
   trap compose_cleanup EXIT
   docker compose up --no-build --wait --wait-timeout 400
   # Published on the VM's 127.0.0.1 only: the requests run on its network.
+  # shellcheck disable=SC2016 # expanded by the inner bash
   cb_host_run "$CB_DOCKER_IMAGE" 'set -euo pipefail
     [[ $(curl -s -o /dev/null -w "%{http_code}" http://localhost:8300/health/ready) == 404 ]]
     curl -fsS http://localhost:8300/api/config | tee /tmp/config.json; echo
