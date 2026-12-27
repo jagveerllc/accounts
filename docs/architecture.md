@@ -55,7 +55,10 @@ Entitlements are a pure function: `EntitlementCalculator.Compute(catalog, kind, 
 catalog (its fingerprint is in `SystemStates`) raises every `v` it affects and queues everyone's sync. A process that still has
 the old catalog stands aside until it is replaced.
 
-**Deleting an account** needs a sign-in within the last 15 minutes and the typed confirmation. It deletes the Personal
+**A recent sign-in**, within the last 15 minutes, is needed to delete an account or a Team, to transfer a Team or make someone its
+Owner, and for what creators, operators and moderators do (`HttpContext.RequireRecent`).
+
+**Deleting an account** needs that and the typed confirmation. It deletes the Personal
 workspace and the Teams nobody else is in, and keeps the account's row as a tombstone (`DeletedAt`) so that later usage
 reports still match and the person isn't provisioned again. The `AccountDeletions` row is both the apps' feed and the outbox for
 deleting the Keycloak user.

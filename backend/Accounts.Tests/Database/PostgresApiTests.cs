@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Accounts.Application.Abstractions;
 using Accounts.Infrastructure;
 using Accounts.Infrastructure.Persistence;
@@ -136,6 +137,20 @@ public class PostgresApiTests
         (await bob.Client.GetJsonAsync($"/api/workspaces/{team}/usage")).GetProperty("byMeter").EnumerateArray()
             .Sum(m => m.GetProperty("records").GetInt64()).Should().Be(20);
         summary.GetProperty("periods").GetArrayLength().Should().Be(1);
+    }
+
+    [PostgresFact]
+    public async Task TeamsCreatedAtOnce_AreCountedOneByOne()
+    {
+        await using var database = TemporaryDatabase.Create();
+        await using var factory = new AccountsApiFactory(postgresConnectionString: database.ConnectionString);
+        var ada = new TestUser(factory, "Ada");
+        await ada.MeAsync();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => ada.Client.PostAsJsonAsync("/api/workspaces", new { name = $"Team {i}" })));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.Created).Should().Be(3, "one person owns three Teams on Free");
+        answers.Where(a => a.StatusCode != HttpStatusCode.Created).Should().OnlyContain(a => a.StatusCode == HttpStatusCode.Conflict);
     }
 
     [PostgresFact]

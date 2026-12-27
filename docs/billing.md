@@ -152,7 +152,7 @@ refunds may add up to the full amount. The previous period's on-demand usage, bi
   payment for several things. Look at the invoice in Stripe and decide. For an immediate stop, suspend the app's access
   ([instances.md](instances.md#who-gets-in)).
 - A dispute (chargeback) of a subscription payment never changes the plan, because it may still be won. It is logged as
-  `dispute-review`. If you accept it, cancel the subscription in Stripe.
+  `dispute-review`, and as `dispute-lost` when you have lost it. If the plan should end, cancel the subscription in Stripe.
 - A pending refund, or a subscription that isn't synced yet, answers with an error so that Stripe sends the event again.
   When Stripe has given up, resend it from the dashboard. An event that was already handled does nothing.
 

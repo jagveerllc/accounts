@@ -1,7 +1,7 @@
-import { inject } from '@angular/core';
+import { EnvironmentInjector, inject, runInInjectionContext } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { consumeInvitation } from './invitation-return';
-import { AuthService, SIGN_IN_PATH } from '@jagveerllc/platform/auth';
+import { AuthService, signInRedirect } from '@jagveerllc/platform/auth';
 
 /**
  * Requires a signed-in account; otherwise starts sign-in and comes back to the requested URL. When sign-in can't start,
@@ -10,6 +10,7 @@ import { AuthService, SIGN_IN_PATH } from '@jagveerllc/platform/auth';
 export const authGuard: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
+  const injector = inject(EnvironmentInjector);
   await auth.init();
   const invitation = state.url === '/' ? consumeInvitation() : null;
   if (auth.isAuthenticated()) {
@@ -19,6 +20,7 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   // Not awaited: it settles only when the browser didn't leave, or came back with its Back button.
   void auth
     .login(returnUrl)
-    .then(() => router.navigate([SIGN_IN_PATH], { queryParams: { returnUrl } }));
+    .then(() => runInInjectionContext(injector, () => signInRedirect(returnUrl)))
+    .then((page) => page && router.navigateByUrl(page));
   return false;
 };

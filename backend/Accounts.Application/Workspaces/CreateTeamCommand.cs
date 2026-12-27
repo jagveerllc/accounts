@@ -40,22 +40,25 @@ public sealed class CreateTeamCommandHandler : IRequestHandler<CreateTeamCommand
     }
 
     public Task<WorkspaceDto> Handle(CreateTeamCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async attempt =>
+        _db.RetryOnConflictAsync(attempt => _db.InTransactionAsync(async ct =>
         {
-            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, cancellationToken)
+            _db.ClearChanges();
+            // One new Team of a person at a time, so that each counts the ones before it.
+            await _db.LockLiveAccountAsync(request.AccountId, ct);
+            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
             var now = _time.GetUtcNow().UtcDateTime;
-            await _db.EnsureMayCreateTeamAsync(_entitlements, account.Id, now, cancellationToken);
+            await _db.EnsureMayCreateTeamAsync(_entitlements, account.Id, now, ct);
             var personalId = await _db.Workspaces.Where(w => w.Kind == WorkspaceKind.Personal && w.DeletedAt == null &&
-                w.Members.Any(m => m.AccountId == account.Id)).Select(w => w.Id).SingleAsync(cancellationToken);
-            await _db.RequireVisibleAsync(personalId, personalId, cancellationToken);
+                w.Members.Any(m => m.AccountId == account.Id)).Select(w => w.Id).SingleAsync(ct);
+            await _db.RequireVisibleAsync(personalId, personalId, ct);
             var slug = string.IsNullOrEmpty(request.Slug)
-                ? await _handles.SuggestAsync(request.Name, attempt, cancellationToken)
+                ? await _handles.SuggestAsync(request.Name, attempt, ct)
                 : request.Slug;
             var team = Workspace.CreateTeam(account, request.Name, slug, now);
-            await _handles.TakeAsync(team.Id, slug, account.Sub, cancellationToken);
+            await _handles.TakeAsync(team.Id, slug, account.Sub, ct);
             _db.Workspaces.Add(team);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(team, account.Id);
-        }, cancellationToken);
+        }, cancellationToken), cancellationToken);
 }

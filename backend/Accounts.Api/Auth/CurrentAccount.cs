@@ -45,10 +45,10 @@ public static class CurrentAccountExtensions
     /// <summary>The signed-in account's ID (set by <see cref="ProvisionAccountFilter"/>).</summary>
     public static string AccountId(this HttpContext context) => ProvisionAccountFilter.AccountId(context);
 
+    /// <summary>For what can't be undone, or gives power or money away: the person signed in within the last 15 minutes.</summary>
     public static void RequireRecent(this HttpContext http)
     {
-        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-        if (http.User.AuthTime() is not { } at || at < now.AddMinutes(-10) || at > now.AddMinutes(1))
+        if (AccountDeletionRules.NeedsRecentSignIn(http.User.AuthTime(), http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow()))
             throw DomainException.Forbidden("sign-in-needed", "Sign in again to continue.");
     }
 

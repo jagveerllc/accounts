@@ -103,6 +103,8 @@ an offer changes. Checkout links go to the account center (12.6), where Stripe s
 | Viewer | reads | reads the plan and their own usage | no |
 
 - A workspace always has an Owner. The last one can't leave or be demoted.
+- Deleting a Team, transferring it and making or inviting an Owner need a sign-in within the last 15 minutes, so that a
+  browser somebody left open can't give a Team away.
 - Someone who isn't a member gets `404 workspace-not-found`, never a hint that the workspace exists.
 - Role checks live in the domain (`Workspace`), not in endpoints; products apply the role from the claim or the
   service APIs and keep their own finer rules within it. Viewers cannot use metered features or edit shared

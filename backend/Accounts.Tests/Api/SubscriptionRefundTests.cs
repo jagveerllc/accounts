@@ -183,6 +183,11 @@ public sealed class SubscriptionRefundTests
 
         (await setup.SendEventAsync("charge.dispute.created", dispute)).Should().Be("dispute-review");
         BillingSetup.TierOf(await owner.Client.GetJsonAsync($"/api/workspaces/{id}/entitlements"), "chaox").Should().Be("pro");
+        setup.Stripe.Disputes["dp_period"] = setup.Stripe.Disputes["dp_period"] with { Status = "won" };
+        (await setup.SendEventAsync("charge.dispute.closed", dispute)).Should().Be("ignored");
+        setup.Stripe.Disputes["dp_period"] = setup.Stripe.Disputes["dp_period"] with { Status = "lost" };
+        (await setup.SendEventAsync("charge.dispute.closed", dispute)).Should().Be("dispute-lost");
+        BillingSetup.TierOf(await owner.Client.GetJsonAsync($"/api/workspaces/{id}/entitlements"), "chaox").Should().Be("pro");
         setup.Stripe.Charges["ch_period"] = setup.Stripe.Charges["ch_period"] with { CustomerId = "cus_somebody" };
         (await setup.SendEventAsync("charge.dispute.created", dispute)).Should().Be("ignored");
     }

@@ -91,17 +91,17 @@ Who may do what follows saas-design.md 12.4. People who aren't members of a work
 | `POST /api/workspaces` `{name, slug?}` | signed in | `201` the new Team; the caller is its Owner. `slug` is its handle; without one it is made of the name. `409 too-many-free-teams` for someone who owns as many Teams on Free as the catalog allows (`TeamsPerOwner`); `429 too-many-teams` after 10 new Teams in 30 days, deleted ones included; `409 too-many-workspaces` for someone in 50. |
 | `GET /api/workspaces/{workspace}` | member | The workspace with the caller's `role` and `permissions` (`canRename`, `canManageMembers`: members, invitations and invite links; `canDelete`, `canTransferOwnership`, `canLeave`, `canManageEmailDomains`), `memberCount` (people) and `agentCount` (the products' agents). |
 | `PATCH /api/workspaces/{workspace}` `{name}` | Owner, Admin | The updated workspace. Its handle changes on its [profile](#profiles). |
-| `DELETE /api/workspaces/{workspace}` | Owner | `204`. Teams only (soft delete). With billing, the team's open Stripe Checkout Sessions (plan and credit packs) are expired first, under its billing lock; `409 checkout-completed` when one was paid meanwhile. |
+| `DELETE /api/workspaces/{workspace}` | Owner, [recent sign-in](#recent-sign-in) | `204`. Teams only (soft delete). With billing, the team's open Stripe Checkout Sessions (plan and credit packs) are expired first, under its billing lock; `409 checkout-completed` when one was paid meanwhile. |
 | `POST /api/workspaces/{workspace}/leave` | member | `204`. Not the last Owner; not a Personal workspace. |
-| `POST /api/workspaces/{workspace}/transfer-ownership` `{accountId}` | Owner | The target becomes Owner, the caller Admin. `409 too-many-free-teams` when the target can't own another Team on Free; the same for `PATCH .../members/{accountId}` and an accepted invitation that make an Owner. |
+| `POST /api/workspaces/{workspace}/transfer-ownership` `{accountId}` | Owner, [recent sign-in](#recent-sign-in) | The target becomes Owner, the caller Admin. `409 too-many-free-teams` when the target can't own another Team on Free; the same for `PATCH .../members/{accountId}` and an accepted invitation that make an Owner. |
 | `GET /api/workspaces/{workspace}/members` | member | Members (people) with `role`, `billable`, `joinedAt`, `isYou`, and `lastActiveAt`: the later of their last sign-in in any product (from Keycloak's LOGIN and REGISTER events) and their last account-center request; only Owners and Admins get it, `null` for everyone else. |
 | `GET /api/workspaces/{workspace}/agents` | member | The products' agents in the Team: `id`, `product`, `productName`, `name`, `role` (`member` or `viewer`), `billable`, `createdByName` and `createdByEmail` (the person who added it, both empty once they aren't a member of the Team; their identity provider subject is never shown), `createdAt`; Members first, then by name. Only the products add agents (the workspace service API). |
 | `PATCH /api/workspaces/{workspace}/agents/{agentId}` `{role?, name?}` | Owner, Admin | The agent, as in the list. `role` is `member` or `viewer` (else `400 invalid-role`); at least one field (else `400 validation`). Raising a Viewer to Member needs the agent's product to include `agent_members` (`402 feature-not-included`) and a free seat (`409 seat-limit`); lowering to Viewer and renaming always work, also after a downgrade. |
 | `DELETE /api/workspaces/{workspace}/agents/{agentId}` | Owner, Admin | `204`, also when the agent is already gone. The product stops the agent's access when it next reads the Team (every few minutes). |
-| `PATCH /api/workspaces/{workspace}/members/{accountId}` `{role}` | Owner, Admin | Admins can't change Owners or make Owners; the last Owner can't be demoted. |
+| `PATCH /api/workspaces/{workspace}/members/{accountId}` `{role}` | Owner, Admin | Admins can't change Owners or make Owners; the last Owner can't be demoted. Making an Owner needs a [recent sign-in](#recent-sign-in). |
 | `DELETE /api/workspaces/{workspace}/members/{accountId}` | Owner, Admin | `204`. Admins can't remove Owners. Removing yourself is leaving. |
 | `GET /api/workspaces/{workspace}/invitations?all=true` | Owner, Admin | Pending invitations (all of them with `all=true`, the newest 200), each `{id, email, role, status, invitedBy, createdAt, expiresAt, lastSentAt}`. |
-| `POST /api/workspaces/{workspace}/invitations` `{email, role}` | Owner, Admin | `201 {invitation, acceptUrl, emailSent}`. Only Owners invite Owners. Returns `409 invitation-exists` if a pending invitation exists for the address, including when two requests race. Needs a verified email of the caller (`403 email-not-verified`): the invitation names it. `emailSent` is `false` when the email failed or the address turned invitations off: share the link by hand. `429 too-many-invitations` when the address got five today, or the caller sent 50 in 24 hours, from the apps too. Sending one again counts as well. |
+| `POST /api/workspaces/{workspace}/invitations` `{email, role}` | Owner, Admin | `201 {invitation, acceptUrl, emailSent}`. Only Owners invite Owners, with a [recent sign-in](#recent-sign-in). Returns `409 invitation-exists` if a pending invitation exists for the address, including when two requests race. Needs a verified email of the caller (`403 email-not-verified`): the invitation names it. `emailSent` is `false` when the email failed or the address turned invitations off: share the link by hand. `429 too-many-invitations` when the address got five today, or the caller sent 50 in 24 hours, from the apps too. Sending one again counts as well. |
 | `DELETE /api/workspaces/{workspace}/invitations/{id}` | Owner, Admin | `204` (revoke). Only Owners may revoke an Owner invitation (`403 owner-only`). |
 | `POST /api/workspaces/{workspace}/invitations/{id}/resend` | Owner, Admin | `200 {invitation, acceptUrl, emailSent}`: a pending or expired invitation sent again with a new link (the old one stops working) and a new 7-day expiry; `lastSentAt` records when. The rules of inviting apply (only Owners resend an Owner invitation, room in the workspace, not a member yet); `409 invitation-exists` when the address has another pending invitation, `invitation-accepted` or `invitation-revoked` for those. |
 | `POST /api/invitations/preview` `{token}` | anyone | Workspace name, role, inviter, masked email (`emailHint`), `status`, `expiresAt`. |
@@ -146,6 +146,12 @@ again to request a new price. Invite links and allowed email domains add people 
 (saas-design.md 12.4, "Joining a Team"). Ended invitations and invite links (accepted, revoked, expired or used up)
 are deleted 90 days after they ended; deleting a Team revokes its pending invitations and links and drops its allowed
 domains.
+
+### Recent sign-in
+
+What can't be undone, or gives a Team, money or power away, needs a sign-in within the last 15 minutes: the token's `auth_time`.
+Otherwise the answer is `403 sign-in-needed`. Send the person to the sign-in page with `prompt=login`, then ask again.
+Deleting an account has its own code for it, `recent-sign-in-required`.
 
 ### Profiles
 
@@ -298,7 +304,7 @@ customer isn't the workspace's stored customer is ignored and logged. Handled:
 | `customer.subscription.created`, `.updated`, `.deleted` | The subscription is read and recorded: items, seats, status, period, cancel at period end. A second live subscription for a workspace is recorded, its latest payment refunded, then it is cancelled (outcome `duplicate-cancelled`, logged as an error); if Stripe refuses a step, the outcome is `duplicate-pending` and the billing worker retries. For a deleted workspace, a live subscription other than its recorded one is refunded and cancelled the same way (`deleted-workspace-cancelled`, or `deleted-workspace-pending`), and its recorded one is set to end at its period end again if it would renew (`deleted-workspace-ending`). |
 | `invoice.paid`, `invoice.payment_failed` | The invoice's subscription is read and recorded (past due starts the grace period; paid ends it). A paid first or renewal invoice (`billing_reason` `subscription_create` or `subscription_cycle`) also records how far the subscription is paid (its lines' latest service period end), which restores the period's included usage. So does an interval change that charges the period starting then in full (`subscription_update`), wherever it was made. Other prorations and manual invoices don't. |
 | `customer.subscription.trial_will_end` | Logged. |
-| `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed` | For a credit-pack payment, the credit is taken back in proportion to the amount refunded or disputed, once; the balance may go negative. A won dispute or a closed inquiry gives back what it took (`credit-restored`). For a subscription payment, a full refund of the current period ends its plan, and what isn't clear is left to a person: outcome `refund-review`, or `dispute-review` for a dispute ([billing.md](billing.md#refunded-subscriptions)). Payments of deleted workspaces (`deleted-workspace`) and others are ignored. |
+| `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed` | For a credit-pack payment, the credit is taken back in proportion to the amount refunded or disputed, once; the balance may go negative. A won dispute or a closed inquiry gives back what it took (`credit-restored`). For a subscription payment, a full refund of the current period ends its plan, and what isn't clear is left to a person: outcome `refund-review`, or `dispute-review` for a dispute and `dispute-lost` when it is lost ([billing.md](billing.md#refunded-subscriptions)). Payments of deleted workspaces (`deleted-workspace`) and others are ignored. |
 
 Other events, and subscriptions of workspaces this control plane doesn't have, are acknowledged (`200`) and logged.
 A `5xx` makes Stripe retry. With the creator marketplace on, events about its own orders are stored for its worker
@@ -310,7 +316,7 @@ Mapped only with `Marketplace:Enabled=true` ([marketplace.md](marketplace.md)); 
 account-center token. Amounts are Stripe's minor units (1500 is $15.00). When Stripe is unreachable, or its answer
 doesn't match the installation's records, the answer is `502 billing-unavailable`.
 
-"Recent sign-in" means within the last 10 minutes, else `403 sign-in-needed`.
+"Recent sign-in" is [the same as everywhere](#recent-sign-in).
 
 | Method and path (after `/api/marketplace`) | Who | Result |
 |---|---|---|
@@ -928,7 +934,7 @@ Every code the API answers (`scripts/error-codes.test.mjs` compares this table w
 | `billing-disabled`, `subscription-exists`, `checkout-completed`, `no-subscription`, `subscription-not-active`, `subscription-canceling`, `subscription-ended`, `subscription-ending`, `period-unpaid`, `period-refunded`, `pending-change`, `seats-below-members`, `plan-required`, `no-customer`, `price-unavailable`, `subscription-active`, `on-demand-unavailable` (the catalog offers no on-demand price for the interval), `unknown-plan` (the subscription's prices aren't in the catalog) | 409 | Billing. |
 | `invalid-decision`, `personal-role` | 400 | Operator API: a request ID, target, decision or reason is missing or wrong, or a Personal workspace was given a role limit. |
 | `already-registered`, `operator-conflict`, `request-reused` | 409 | Operator API: the person already has an account, someone else decided first, or the request ID was used for another decision. |
-| `sign-in-needed` | 403 | Sign in again within the last 10 minutes to manage payments, use `/api/operator/*` or change content through `/api/moderation/*`. |
+| `sign-in-needed` | 403 | What was asked needs a [recent sign-in](#recent-sign-in). |
 | `operator-required`, `creator-required`, `creator-approval-required`, `verification-required`, `invalid-seller`, `product-check-required` | 403 | Marketplace (`operator-required` also the operator API and the moderators' routes). |
 | `route-unavailable` | 400 | Marketplace: no approved payout route for the creator's country. |
 | `payment-not-held` | 404 | Marketplace: the payment isn't waiting for a decision. |

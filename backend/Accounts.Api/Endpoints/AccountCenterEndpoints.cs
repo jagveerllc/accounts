@@ -119,6 +119,7 @@ public static class AccountCenterEndpoints
             .RequireRateLimiting(RateLimits.Writes);
         workspaces.MapDelete("/{workspace}", async (string workspace, HttpContext http, IMediator mediator, CancellationToken ct) =>
         {
+            http.RequireRecent();
             await mediator.Send(new DeleteWorkspaceCommand(http.AccountId(), workspace), ct);
             return Results.NoContent();
         }).RequireRateLimiting(RateLimits.Writes);
@@ -128,14 +129,18 @@ public static class AccountCenterEndpoints
             return Results.NoContent();
         }).RequireRateLimiting(RateLimits.Writes);
         workspaces.MapPost("/{workspace}/transfer-ownership", (string workspace, TransferOwnershipRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
-            mediator.Send(new TransferOwnershipCommand(http.AccountId(), workspace, body.AccountId ?? ""), ct))
-            .RequireRateLimiting(RateLimits.Writes);
+        {
+            http.RequireRecent();
+            return mediator.Send(new TransferOwnershipCommand(http.AccountId(), workspace, body.AccountId ?? ""), ct);
+        }).RequireRateLimiting(RateLimits.Writes);
 
         workspaces.MapGet("/{workspace}/members", (string workspace, HttpContext http, IMediator mediator, CancellationToken ct) =>
             mediator.Send(new ListMembersQuery(http.AccountId(), workspace), ct));
         workspaces.MapPatch("/{workspace}/members/{accountId}", (string workspace, string accountId, ChangeRoleRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
-            mediator.Send(new ChangeMemberRoleCommand(http.AccountId(), workspace, accountId, body.Role), ct))
-            .RequireRateLimiting(RateLimits.Writes);
+        {
+            if (body.Role == WorkspaceRole.Owner) http.RequireRecent();
+            return mediator.Send(new ChangeMemberRoleCommand(http.AccountId(), workspace, accountId, body.Role), ct);
+        }).RequireRateLimiting(RateLimits.Writes);
         workspaces.MapDelete("/{workspace}/members/{accountId}", async (string workspace, string accountId, HttpContext http, IMediator mediator, CancellationToken ct) =>
         {
             await mediator.Send(new RemoveMemberCommand(http.AccountId(), workspace, accountId), ct);
@@ -157,6 +162,7 @@ public static class AccountCenterEndpoints
             mediator.Send(new ListInvitationsQuery(http.AccountId(), workspace, all == true), ct));
         workspaces.MapPost("/{workspace}/invitations", async (string workspace, CreateInvitationRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
         {
+            if (body.Role == WorkspaceRole.Owner) http.RequireRecent();
             var created = await mediator.Send(new CreateInvitationCommand(http.AccountId(), workspace, body.Email ?? "", body.Role), ct);
             return Results.Created($"/api/workspaces/{workspace}/invitations/{created.Invitation.Id}", created);
         }).RequireRateLimiting(RateLimits.Writes);

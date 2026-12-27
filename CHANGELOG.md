@@ -4,6 +4,19 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.33.0 (2026-12-27)
+
+- **Deleting a Team, transferring it, and making or inviting an Owner need a sign-in within the last 15 minutes**, as deleting an account does.
+  The account center offers to sign in again and comes back. The API answers `403 sign-in-needed`
+  ([API](docs/api.md#recent-sign-in)). Creators', operators' and moderators' pages follow the same rule: it was 10 minutes there.
+- A lost dispute of a payment for a plan is logged for a person to look at, because the plan isn't taken away by itself
+  ([billing](docs/billing.md)).
+- Several Teams made at the same moment count one by one against the limits for new Teams.
+- After signing in from an assistant's request, the request stays behind the hash of the address.
+- The accounts chart refuses a Gemini callback that belongs to a connection a person added, as the server does.
+- The sign-in guide says why registering somebody else's address gives nothing, and the realm's tests check it.
+- The shared packages are 0.1.3.
+
 ## 0.32.0 (2026-12-27)
 
 - **An app that you list with Google can connect.** `Connectors:GeminiApps` (chart `config.connectors.geminiApps`) names the callbacks of your

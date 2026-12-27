@@ -544,6 +544,28 @@ describe('MembersPage paid seat offers', () => {
   });
 });
 
+it('asks for a new sign-in when making someone an Owner needs one', async () => {
+  const refused = () =>
+    throwError(
+      () => new HttpErrorResponse({ status: 403, error: { code: 'sign-in-needed', detail: 'No.' } })
+    );
+  const changeRole = vi.fn(refused);
+  const api = fakeApi({ changeRole, invite: vi.fn(refused) });
+  const { el, settle, invite } = await render('owner', api);
+  const question = () => el.querySelector<HTMLElement>('[role=alertdialog]');
+  const select = el.querySelector<HTMLSelectElement>('select[aria-label*="Bob"]')!;
+  select.value = 'owner';
+  select.dispatchEvent(new Event('change'));
+  await settle();
+  expect(changeRole).toHaveBeenCalledWith('ws_1', 'acc_bob', 'owner');
+  expect(question()?.textContent).toContain('Sign in again first');
+  question()!.querySelector<HTMLButtonElement>('.btn-secondary, .btn-ghost')!.click();
+  await settle();
+  expect(question()).toBeNull();
+  await invite('eve@example.com', 'owner');
+  expect(question()?.textContent).toContain('Sign in again first');
+});
+
 it('offers a retry when the members query fails instead of reporting an empty team', async () => {
   const api = fakeApi();
   api.members.mockReturnValueOnce(throwError(() => new Error('offline')));

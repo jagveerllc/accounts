@@ -62,6 +62,38 @@ public class WorkspaceTests
     }
 
     [Fact]
+    public async Task DeletingATeamAndChoosingItsOwners_NeedARecentSignIn()
+    {
+        await using var factory = new AccountsApiFactory();
+        var (ada, bob) = (new TestUser(factory, "Ada"), new TestUser(factory, "Bob"));
+        var team = $"/api/workspaces/{(await ada.CreateTeamAsync("Acme")).Str("id")}";
+        await ada.AddMemberAsync(team.Split('/')[^1], bob, "admin");
+        var accountId = await bob.AccountIdAsync();
+        using var stale = ada.SignedInAt(factory.Time.GetUtcNow().AddMinutes(-16));
+        using var unknown = ada.SignedInAt(null);
+
+        foreach (var client in new[] { stale, unknown })
+        {
+            foreach (var answer in new[]
+                     {
+                         await client.DeleteAsync(team, HttpStatusCode.Forbidden),
+                         await client.PostJsonAsync($"{team}/transfer-ownership", new { accountId }, HttpStatusCode.Forbidden),
+                         await client.PatchJsonAsync($"{team}/members/{accountId}", new { role = "owner" }, HttpStatusCode.Forbidden),
+                         await client.PostJsonAsync($"{team}/invitations", new { email = "eve@example.com", role = "owner" }, HttpStatusCode.Forbidden),
+                     })
+                answer.Code().Should().Be("sign-in-needed");
+        }
+
+        // Every other role is given without one.
+        await stale.PatchJsonAsync($"{team}/members/{accountId}", new { role = "member" }, HttpStatusCode.OK);
+        await stale.PostJsonAsync($"{team}/invitations", new { email = "eve@example.com", role = "admin" }, HttpStatusCode.Created);
+
+        using var recent = ada.SignedInAt(factory.Time.GetUtcNow().AddMinutes(-14));
+        await recent.PatchJsonAsync($"{team}/members/{accountId}", new { role = "owner" }, HttpStatusCode.OK);
+        await recent.DeleteAsync(team, HttpStatusCode.NoContent);
+    }
+
+    [Fact]
     public async Task APersonOwnsThreeFreeTeams_PaidAndJoinedOnesAside()
     {
         await using var s = BillingSetup.Create();

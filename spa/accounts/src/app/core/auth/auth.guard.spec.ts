@@ -20,18 +20,16 @@ function setUp(signedIn: boolean) {
       return new Promise<void>(() => undefined);
     }),
   };
-  const router = { navigate: vi.fn() };
   TestBed.configureTestingModule({
-    providers: [
-      { provide: AuthService, useValue: auth },
-      { provide: Router, useValue: router },
-    ],
+    providers: [{ provide: AuthService, useValue: auth }],
   });
+  const router = TestBed.inject(Router);
+  const navigated = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
   const run = (url: string) =>
     TestBed.runInInjectionContext(() =>
       authGuard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot)
     );
-  return { auth, order, router, run };
+  return { auth, order, navigated, run };
 }
 
 describe('authGuard', () => {
@@ -72,13 +70,15 @@ describe('authGuard', () => {
   });
 
   it('opens the sign-in page, to try again, when sign-in can’t start', async () => {
-    const { auth, router, run } = setUp(false);
+    const { auth, navigated, run } = setUp(false);
     auth.login.mockResolvedValue(undefined);
 
-    await expect(run('/billing')).resolves.toBe(false);
-    await Promise.resolve();
-    expect(router.navigate).toHaveBeenCalledWith(['/signin'], {
-      queryParams: { returnUrl: '/billing' },
-    });
+    await expect(run('/connect/consent?app=chaox#request=secret')).resolves.toBe(false);
+    // What follows the hash stays there: the server must not see it.
+    await vi.waitFor(() =>
+      expect(String(navigated.mock.calls[0]?.[0])).toBe(
+        '/signin?returnUrl=%2Fconnect%2Fconsent%3Fapp%3Dchaox#request=secret'
+      )
+    );
   });
 });

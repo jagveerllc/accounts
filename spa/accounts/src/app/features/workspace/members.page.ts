@@ -35,6 +35,7 @@ import {
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { IconComponent } from '@/shared/icon';
 import { LoadingComponent } from '@/shared/loading';
+import { SignInAgain } from '@/shared/sign-in-again';
 import { CurrentWorkspace } from './current-workspace';
 import { InvitationsSection } from './invitations.section';
 import { InviteLinksSection } from './invite-links.section';
@@ -56,6 +57,7 @@ import { InviteSection } from './invite.section';
     LoadErrorComponent,
     LoadingComponent,
     RouterLink,
+    SignInAgain,
   ],
   template: `
     @if (people.error()) {
@@ -263,6 +265,7 @@ import { InviteSection } from './invite.section';
           (cancelled)="removingAgent.cancel()"
         />
       }
+      <app-sign-in-again />
     }
   `,
 })
@@ -272,6 +275,7 @@ export class MembersPage {
   private readonly toast = inject(ToastService);
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly signInAgain = viewChild(SignInAgain);
   readonly current = inject(CurrentWorkspace);
   private readonly id = this.current.id()!;
 
@@ -361,8 +365,9 @@ export class MembersPage {
     try {
       const { role } = await firstValueFrom(request);
       this.toast.success(`${who.name} is now ${ROLE_LABELS[role]}.`);
-    } catch {
+    } catch (error) {
       // The error interceptor says why. The select goes back to the saved role.
+      this.signInAgain()?.after(error);
       select.value = who.role;
     }
     this.people.reload();

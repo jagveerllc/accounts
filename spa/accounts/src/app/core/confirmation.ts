@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { errorMessage } from '@jagveerllc/platform/http';
 import { OneAtATime } from './one-at-a-time';
 
 /**
@@ -6,10 +7,17 @@ import { OneAtATime } from './one-at-a-time';
  * once the action is done. When it fails, the dialog stays open and says why.
  */
 export class Confirmation<T = true> {
-  private readonly requests = new OneAtATime();
+  private readonly requests: OneAtATime;
   readonly target = signal<T | null>(null);
-  readonly busy = this.requests.busy;
-  readonly error = this.requests.message;
+  readonly busy: OneAtATime['busy'];
+  readonly error: OneAtATime['message'];
+
+  /** @param failure Says what went wrong, and may react to it. The server's own words by default. */
+  constructor(failure: (error: unknown) => string = errorMessage) {
+    this.requests = new OneAtATime(failure);
+    this.busy = this.requests.busy;
+    this.error = this.requests.message;
+  }
 
   ask(target: T): void {
     if (this.busy()) return;

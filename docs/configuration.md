@@ -514,8 +514,8 @@ and tests. The control plane assumes:
   `Bearer` (Keycloak's default; ID tokens say `ID`): both APIs refuse any other `typ`, so don't bind access tokens
   with DPoP (`typ` `DPoP`) for these clients.
 - Public client `account-center` (PKCE S256) whose access tokens have `aud` `account-center` (an audience mapper),
-  the `profile` and `email` scopes (`email_verified` included) and `auth_time` (the `basic` scope's mapper): deleting
-  an account needs a sign-in within 15 minutes, so without `auth_time` nobody can delete theirs.
+  the `profile` and `email` scopes (`email_verified` included) and `auth_time` (the `basic` scope's mapper): without
+  it nobody can delete their account or a Team, or do anything else that needs a [recent sign-in](api.md#recent-sign-in).
 - Bearer-only client `accounts-api`: the audience of the `/v1` APIs.
 - A confidential client `<app>-service` for each app of the catalog, whose client-credentials tokens carry
   `aud: accounts-api` and `azp`, the client's ID. No other client may get that audience.

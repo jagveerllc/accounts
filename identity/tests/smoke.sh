@@ -16,7 +16,8 @@
 #      refused;
 #   c. users can't see or change workspaces_*: account REST API, registration
 #      and update-profile forms; registration sends a verification email and
-#      the control plane can read the REGISTER event;
+#      the control plane can read the REGISTER event; nobody holds a password
+#      or a session for an address before its owner has confirmed it;
 #   d. re-running the realm configuration changes nothing (when
 #      RERUN_CONFIG_CLI is set to a command that re-runs it);
 #   plus the common-password list, admin rights (accounts-admin can't map
@@ -246,6 +247,13 @@ status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bear
 check "account API: an update with workspaces_* leaves them unchanged (HTTP $status)" "$(attributes_of "$user_id")" \
   ". == $expected"
 
+# An account can't be moved onto an address that its owner hasn't confirmed: Google's sign-in would later join it.
+moved=$(jq -c '.email = "smoke-moved@example.com" | .username = .email | del(.userProfileMetadata)' <<<"$account")
+curl -sS -o /dev/null -X POST -H "Authorization: Bearer $account_token" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json' -d "$moved" "$KEYCLOAK_URL/realms/$REALM/account/"
+check "account API: nobody can change the address of their account" "$(user_json "$user_id")" \
+  ".email == \"$email\" and .username == \"$email\" and .emailVerified == true"
+
 # The update-profile form, as shown when the update-profile action is pending.
 user=$(user_json "$user_id" | jq -c '.requiredActions = ["UPDATE_PROFILE"]')
 curl -fsS -o /dev/null -X PUT -H "Authorization: Bearer $admin_token" -H 'Content-Type: application/json' \
@@ -329,6 +337,44 @@ else
   not_ok "registration form: not shown"
 fi
 rm -f "$COOKIE_JAR"
+
+# Somebody registers another person's address and waits. When its owner confirms it, with this link or by linking Google,
+# nothing of the first person may be left: no password from the form, and no browser that goes on where it stopped.
+taken="smoke-taken-$(openssl rand -hex 4)@example.com"
+pkce_start chaox "$APP_REDIRECT_URI"
+waiting_jar=$COOKIE_JAR
+if action=$(html_form_action "$(browser_get "${AUTH_URL/\/auth\?//registrations?}")" kc-register-form); then
+  waiting=$(browser_post "$action" "email=$taken" "firstName=Not" "lastName=Theirs" \
+    "password=smoke-test-password" "password-confirm=smoke-test-password")
+  browser_open "$waiting" >/dev/null
+  taken_id=$(curl -fsS -H "Authorization: Bearer $admin_token" "$(admin_api)/users?exact=true&email=$(uri "$taken")" |
+    jq -r '.[0].id // empty')
+  [[ -n "$taken_id" ]] && created_users+=("$taken_id")
+  if [[ -n "$KEYCLOAK_ADMIN_CLIENT_ID" ]]; then
+    master_token=$(client_credentials_token "$KEYCLOAK_ADMIN_CLIENT_ID" "$KEYCLOAK_ADMIN_CLIENT_SECRET" master)
+    check "registration: a password sent with the form isn't kept" \
+      "$(curl -fsS -H "Authorization: Bearer $master_token" "$(admin_api)/users/$taken_id/credentials")" 'length == 0'
+  fi
+  if [[ -n "$MAILPIT_URL" ]]; then
+    sleep 2
+    mail=$(curl -fsS "$MAILPIT_URL/api/v1/search?query=$(uri "to:$taken")" | jq -r '.messages[0].ID')
+    link=$(curl -fsS "$MAILPIT_URL/api/v1/message/$mail" | jq -r .Text |
+      grep -o "$KEYCLOAK_URL/realms/$REALM/login-actions/action-token[^[:space:]]*" | head -1)
+    COOKIE_JAR=$(mktemp)
+    page=$(browser_open "$link")
+    confirm=$(grep -o 'href="[^"]*login-actions/action-token[^"]*"' <<<"$page" | head -1 | sed -e 's/^href="//' -e 's/"$//' -e 's/&amp;/\&/g')
+    page=$(browser_open "$confirm")
+    rm -f "$COOKIE_JAR"
+    check "registration: the owner confirms the address in another browser and is asked for a password" \
+      "$(jq -Rs . <<<"$page")" 'contains("kc-passwd-update-form")'
+    COOKIE_JAR=$waiting_jar
+    check "registration: the browser that registered doesn't go on after that" "$(jq -Rs . <<<"$(browser_open "$waiting")")" \
+      "(contains(\"kc-passwd-update-form\") | not) and (startswith(\"$APP_REDIRECT_URI\") | not)"
+  fi
+else
+  not_ok "registration of another person's address: no form"
+fi
+rm -f "$waiting_jar"
 
 echo "# Audit trail"
 check "the Admin API write is an admin event accounts-admin can read" \

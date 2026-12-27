@@ -340,10 +340,10 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     // A refund is not a cancellation. Suppress only the verified current period, without modifying
     // Stripe, scheduled changes, other invoices or independent operator grants. The marker survives
     // a replay of invoice.paid, but cannot follow a new subscription or renewal.
-    private async Task<string> SubscriptionRefundAsync(StripeEventInfo e, StripeCharge charge, CancellationToken ct)
+    private async Task<string> SubscriptionRefundAsync(StripeEventInfo e, StripeCharge charge, StripeDispute? dispute, CancellationToken ct)
     {
-        if (e.Type == "charge.dispute.created")
-            return await SubscriptionDisputeAsync(e, charge, ct);
+        if (e.Type == "charge.dispute.created" || dispute?.Status == "lost")
+            return await SubscriptionDisputeAsync(e, charge, dispute?.Status == "lost", ct);
         if (e.Type is not ("charge.refunded" or "refund.updated") || charge.AmountRefundedCents != charge.AmountCents ||
             charge.VerifiedCustomerId is not { Length: > 0 } customer || charge.PaymentIntentId is not { Length: > 0 } intent ||
             charge.Metadata.ContainsKey("marketplace_order"))
@@ -407,18 +407,18 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     }
 
     /// <summary>
-    /// A chargeback may still be won, so the plan stays until a person has looked. A dispute of anything else than a
-    /// workspace's payment isn't ours.
+    /// A chargeback may still be won, so the plan stays until a person has looked: when it comes, and when it is lost. A
+    /// dispute of anything else than a workspace's payment isn't ours.
     /// </summary>
-    private async Task<string> SubscriptionDisputeAsync(StripeEventInfo e, StripeCharge charge, CancellationToken ct)
+    private async Task<string> SubscriptionDisputeAsync(StripeEventInfo e, StripeCharge charge, bool lost, CancellationToken ct)
     {
         if (charge.CustomerId is not { } customer || charge.Metadata.ContainsKey("marketplace_order") ||
             await _db.WorkspaceBillings.AsNoTracking().Where(b => b.StripeCustomerId == customer)
                 .Select(b => b.WorkspaceId).SingleOrDefaultAsync(ct) is not { } workspaceId)
             return await RecordAsync(e, "ignored", ct);
-        _logger.LogError(LogEvents.CorrectByHand, "Dispute of charge {ChargeId} needs a decision for workspace {WorkspaceId}; its plan stays",
-            charge.Id, workspaceId);
-        return await RecordAsync(e, "dispute-review", ct);
+        _logger.LogError(LogEvents.CorrectByHand, "{Dispute} dispute of charge {ChargeId} needs a decision for workspace {WorkspaceId}; its plan stays",
+            lost ? "The lost" : "A new", charge.Id, workspaceId);
+        return await RecordAsync(e, lost ? "dispute-lost" : "dispute-review", ct);
     }
 
     /// <summary>
@@ -449,9 +449,10 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     /// </summary>
     private async Task<string> ReversalAsync(StripeEventInfo e, string? chargeId, string? disputeId, CancellationToken cancellationToken)
     {
+        StripeDispute? dispute = null;
         if (disputeId is not null)
         {
-            var dispute = await _gateway.GetDisputeAsync(disputeId, cancellationToken);
+            dispute = await _gateway.GetDisputeAsync(disputeId, cancellationToken);
             if (dispute is null)
                 return await RecordAsync(e, "dispute-not-found", cancellationToken);
             chargeId = dispute.ChargeId;
@@ -460,7 +461,7 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
         if (charge is null || charge.Id != chargeId || charge.AmountCents <= 0)
             return await RecordAsync(e, "charge-not-found", cancellationToken);
         if (!long.TryParse(charge.Metadata.GetValueOrDefault("credit_micros"), out var credited) || credited <= 0)
-            return await SubscriptionRefundAsync(e, charge, cancellationToken);
+            return await SubscriptionRefundAsync(e, charge, dispute, cancellationToken);
         var workspaceId = await CreditWorkspaceAsync(charge.Metadata.GetValueOrDefault("workspace_id"), null, cancellationToken);
         if (workspaceId is null)
             return await RecordAsync(e, "unknown-workspace", cancellationToken);

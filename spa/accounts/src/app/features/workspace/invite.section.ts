@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { problemCode } from '@jagveerllc/platform/http';
@@ -19,6 +19,7 @@ import {
   Workspace,
   WorkspaceRole,
 } from '@/core/services/api.types';
+import { SignInAgain } from '@/shared/sign-in-again';
 import { PlanChangeDialog } from './plan-change.dialog';
 
 /**
@@ -27,7 +28,7 @@ import { PlanChangeDialog } from './plan-change.dialog';
  */
 @Component({
   selector: 'app-invite-section',
-  imports: [FormsModule, PlanChangeDialog, RouterLink],
+  imports: [FormsModule, PlanChangeDialog, RouterLink, SignInAgain],
   template: `
     <section class="card mb-8" aria-labelledby="invite-title">
       <h2 id="invite-title" class="section-title">Invite a member</h2>
@@ -135,6 +136,7 @@ import { PlanChangeDialog } from './plan-change.dialog';
         (closed)="addingSeat.set(false)"
       />
     }
+    <app-sign-in-again />
   `,
 })
 export class InviteSection {
@@ -155,6 +157,7 @@ export class InviteSection {
     this.workspace().role === 'owner' ? ROLES : ROLES.filter((role) => role !== 'owner')
   );
   readonly requests = new OneAtATime();
+  private readonly signInAgain = viewChild.required(SignInAgain);
   /** After a refusal: how agents take part in the limit. */
   readonly limitNote = signal<string | null>(null);
   /** After a refusal for want of a seat: the plan with one more, or that there is no plan to add it to. */
@@ -184,6 +187,7 @@ export class InviteSection {
         this.invited.emit(invitation);
       } catch (error) {
         const code = problemCode(error);
+        this.signInAgain().after(error);
         this.limitNote.set(limitNote(code, this.agents()));
         if (code === 'seat-limit' && this.role() !== 'viewer' && this.billed)
           await this.priceSeat();

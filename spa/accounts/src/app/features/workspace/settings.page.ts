@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -8,6 +8,8 @@ import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Member, ROLE_LABELS } from '@/core/services/api.types';
 import { WorkspaceStore } from '@/core/services/workspace.store';
+import { SignInAgain } from '@/shared/sign-in-again';
+import { errorMessage } from '@jagveerllc/platform/http';
 import {
   ConfirmDialogComponent,
   Dialog,
@@ -29,6 +31,7 @@ import { EmailDomainsSection } from './email-domains.section';
     Dialog,
     EmailDomainsSection,
     LoadErrorComponent,
+    SignInAgain,
   ],
   template: `
     @if (current.workspace(); as w) {
@@ -303,6 +306,7 @@ import { EmailDomainsSection } from './email-domains.section';
           </form>
         </app-dialog>
       }
+      <app-sign-in-again />
     }
   `,
 })
@@ -332,9 +336,18 @@ export class SettingsPage {
   readonly transferTarget = computed(
     () => this.others().find((m) => m.accountId === this.transferTo()) ?? null
   );
-  readonly transfer = new Confirmation<Member>();
+  private readonly signInAgain = viewChild(SignInAgain);
+  private readonly refused = (error: unknown): string => {
+    // The new sign-in is asked for in place of the open question, not on top of it.
+    if (this.signInAgain()?.after(error)) {
+      this.transfer.target.set(null);
+      this.deletion.target.set(null);
+    }
+    return errorMessage(error);
+  };
+  readonly transfer = new Confirmation<Member>(this.refused);
   readonly leaving = new Confirmation();
-  readonly deletion = new Confirmation();
+  readonly deletion = new Confirmation(this.refused);
   confirmName = '';
   /** The team's prepaid credit, formatted, when it has some: deleting the team forfeits it. */
   readonly lostCredit = signal<string | null>(null);

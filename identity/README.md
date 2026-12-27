@@ -21,7 +21,7 @@ Pinned versions (bump the tag and the digest together):
 
 | Image | Version | Where |
 |---|---|---|
-| `quay.io/keycloak/keycloak` | `26.8.4-1@sha256:2fb894a2…` | `Dockerfile` |
+| `quay.io/keycloak/keycloak` | `26.8.4-2@sha256:d6fa62cd…` | `Dockerfile` |
 | `docker.io/adorsys/keycloak-config-cli` | `6.5.1-26.5.5@sha256:0955d98c…` | `compose.identity.yaml`, `charts/identity/values.yaml`, `stack/compose.saas.yaml` |
 
 keycloak-config-cli 6.5.1 is built against Keycloak 26.5.5. CI tests it against the pinned server above.
@@ -202,6 +202,8 @@ The smoke tests create and delete their own accounts. They check:
   update-profile form or the registration form;
 - registration sends a verification email, the verified account can sign in,
   and `accounts-admin` can read the `REGISTER` event;
+- whoever registers somebody else's address gets nothing from it (see [Sign-in](#sign-in)),
+  and nobody can change the address of their account;
 - `accounts-admin` can't map roles or impersonate, no account holds a
   `realm-management` role, and the Admin API write is in the admin events;
 - the realm settings, and that re-applying the realm changes nothing.
@@ -316,7 +318,11 @@ client, which is why a separate script (Keycloak's `kcadm.sh`) applies it.
   password from the vault.
 - Google, when `GOOGLE_ENABLED` is true. Google accounts are trusted as
   verified. Keycloak's default first-login flow handles a Google sign-in for an
-  email that already has an account (it offers to link them).
+  email that already has an account (it offers to link them, and asks for that
+  account's password or a click in an email to it).
+- Registering somebody else's address gives nothing. Keycloak doesn't keep a
+  password until the address is confirmed: its owner chooses one after the
+  click in the email, and a browser that waits at that point stays out.
 - The required actions `VERIFY_EMAIL` and `VERIFY_PROFILE` are on. Keep
   `delete_account` off in Keycloak's account console. Use the account center
   for deletion (`POST /api/account/delete`) so workspace ownership and

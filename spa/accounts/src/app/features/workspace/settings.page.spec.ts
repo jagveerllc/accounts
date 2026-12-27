@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
+import { AuthService } from '@jagveerllc/platform/auth';
 import { UnsavedChanges } from '@jagveerllc/platform/ui';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { AccountsApi } from '@/core/services/accounts-api';
@@ -141,6 +143,25 @@ it('keeps the dialog open with the reason when the team can’t be deleted', asy
   await fixture.componentInstance.delete();
   fixture.detectChanges();
   expect(el.querySelector('[role=dialog] [role=alert]')).not.toBeNull();
+});
+
+it('asks for a new sign-in in place of the question when the last one is too long ago', async () => {
+  const { fixture, el, open, api } = await render(vi.fn(() => of({ creditUsd: '0.00' })));
+  const login = vi.spyOn(TestBed.inject(AuthService), 'login').mockResolvedValue();
+  api.deleteWorkspace.mockReturnValue(
+    throwError(
+      () => new HttpErrorResponse({ status: 403, error: { code: 'sign-in-needed', detail: 'No.' } })
+    )
+  );
+  await open();
+  fixture.componentInstance.confirmName = team.name;
+  await fixture.componentInstance.delete();
+  fixture.detectChanges();
+  expect(el.querySelectorAll('[role=dialog], [role=alertdialog]')).toHaveLength(1);
+  const question = el.querySelector<HTMLElement>('[role=alertdialog]')!;
+  expect(question.textContent).toContain('Sign in again first');
+  question.querySelector<HTMLButtonElement>('[data-testid=confirm]')!.click();
+  expect(login).toHaveBeenCalledWith('/', { reauthenticate: true });
 });
 
 it('renames the workspace, and leaves its handle to the profile', async () => {

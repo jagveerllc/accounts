@@ -57,6 +57,8 @@ expect_refused "...and an exact address" "redirectUri" \
   --set 'config.connectors.additionalRedirects[0].clientName=Claude,config.connectors.additionalRedirects[0].redirectUri=https://claude.ai/cb?x=1'
 expect_refused "a listed Gemini app has the end of its callbacks, not an address" "/config/connectors/geminiApps/0/callback" \
   --set 'config.connectors.geminiApps[0].product=chaox,config.connectors.geminiApps[0].callback=https://oauth-redirect.googleusercontent.com/r/x'
+expect_refused "...and not a connection that a person added" "/config/connectors/geminiApps/0/callback" \
+  --set 'config.connectors.geminiApps[0].product=chaox,config.connectors.geminiApps[0].callback=user_bound_custom-mcp-1a2b3c-example_org'
 service=$(doc Service t-accounts-api <<<"$live")
 expect_has "they call the API inside the cluster" "$service" "app.kubernetes.io/component: backend" "port: 8080" "type: ClusterIP"
 expect_has "...from their namespaces, like whoever reads the metrics" "$(doc NetworkPolicy t-accounts-service-api <<<"$live")" \
