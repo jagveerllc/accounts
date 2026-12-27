@@ -530,7 +530,7 @@ feed takes it from the client.
 ```json
 [{"workspaceId":"ws_01jbx...","workspaceState":"active","canServe":true,"paidThrough":"2026-12-25T00:00:00Z",
   "validUntil":"2026-12-25T00:00:00Z","permanent":false,
-  "limits":{"games":2000,"published_games":2000,"upload_bytes_mb":256,"retained_bytes_mb":51200,"monthly_delivery_mb":25600,"members":1},
+  "limits":{"games":2000,"published_games":2000,"upload_bytes_mb":256,"retained_bytes_mb":51200,"monthly_delivery_mb":51200,"members":1},
   "endedAt":null,"grantSource":"subscription","revision":14}]
 ```
 

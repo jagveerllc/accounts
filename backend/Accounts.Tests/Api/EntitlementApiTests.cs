@@ -82,7 +82,7 @@ public sealed class EntitlementApiTests
         limits.GetProperty("published_games").GetInt32().Should().Be(2000);
         limits.GetProperty("upload_bytes_mb").GetInt32().Should().Be(256);
         limits.GetProperty("retained_bytes_mb").GetInt32().Should().Be(51200);
-        limits.GetProperty("monthly_delivery_mb").GetInt32().Should().Be(25600);
+        limits.GetProperty("monthly_delivery_mb").GetInt32().Should().Be(51200);
 
         var mine = (await service.PostJsonAsync("/v1/entitlements/workspaces",
             new { product = "ayrport", accountSub = owner.Sub }, HttpStatusCode.OK))[0];

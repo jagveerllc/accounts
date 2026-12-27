@@ -339,7 +339,7 @@
             "published_games": 2000,
             "upload_bytes_mb": 256,
             "retained_bytes_mb": 51200,
-            "monthly_delivery_mb": 25600,
+            "monthly_delivery_mb": 51200,
             "members": 1
           }
         },

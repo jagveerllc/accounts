@@ -53,7 +53,7 @@ public sealed class AyrportPlanChangeTests
         limits.GetProperty("games").GetInt32().Should().Be(gameLimit);
         limits.GetProperty("published_games").GetInt32().Should().Be(gameLimit);
         limits.GetProperty("retained_bytes_mb").GetInt32().Should().Be(team ? 102400 : 51200);
-        limits.GetProperty("monthly_delivery_mb").GetInt32().Should().Be(team ? 102400 : 25600);
+        limits.GetProperty("monthly_delivery_mb").GetInt32().Should().Be(team ? 102400 : 51200);
         limits.GetProperty("upload_bytes_mb").GetInt32().Should().Be(256);
     }
 
