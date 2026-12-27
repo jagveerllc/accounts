@@ -322,8 +322,8 @@
             "publish_games"
           ],
           "Limits": {
-            "games": 25,
-            "published_games": 25,
+            "games": 100,
+            "published_games": 100,
             "upload_bytes_mb": 256,
             "retained_bytes_mb": 5120,
             "monthly_delivery_mb": 5120,

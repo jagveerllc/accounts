@@ -31,7 +31,7 @@ public sealed class FreePublishingTests
         status.Str("grantSource").Should().Be("free");
         foreach (var date in new[] { "paidThrough", "validUntil", "endedAt" })
             status.GetProperty(date).ValueKind.Should().Be(JsonValueKind.Null, date);
-        status.GetProperty("limits").GetProperty("published_games").GetInt32().Should().Be(25);
+        status.GetProperty("limits").GetProperty("published_games").GetInt32().Should().Be(100);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class FreePublishingTests
         var free = await StatusAsync(service, personal);
         var revision = free.GetProperty("revision").GetInt64();
         free.GetRawText().Should().Be(
-            $$"""{"workspaceId":"{{personal}}","workspaceState":"active","canServe":true,"paidThrough":null,"validUntil":null,"permanent":true,"limits":{"games":25,"members":5,"monthly_delivery_mb":5120,"published_games":25,"retained_bytes_mb":5120,"upload_bytes_mb":256},"endedAt":null,"grantSource":"free","revision":{{revision}}}""");
+            $$"""{"workspaceId":"{{personal}}","workspaceState":"active","canServe":true,"paidThrough":null,"validUntil":null,"permanent":true,"limits":{"games":100,"members":5,"monthly_delivery_mb":5120,"published_games":100,"retained_bytes_mb":5120,"upload_bytes_mb":256},"endedAt":null,"grantSource":"free","revision":{{revision}}}""");
         var workspaces = await service.PostJsonAsync("/v1/entitlements/workspaces",
             new { product = "ayrport", accountSub = owner.Sub }, HttpStatusCode.OK);
         workspaces[0].GetRawText().Should().Be(
