@@ -293,7 +293,7 @@ see the feature, or answers 400 `unknown-meter` for its usage). Startup checks t
 
 Ayrport reads no features and no claim: it asks the entitlement API ([api.md](api.md#entitlement-api-v1entitlements))
 on every check. `publish_games` is what makes `canServe` true there. Every tier of the example grants it.
-Each Free Personal or Team workspace can publish 25 titles, upload up to 256 MiB at once, store 5 GiB and
+Each Free Personal or Team workspace can publish 100 titles, upload up to 256 MiB at once, store 5 GiB and
 deliver 5 GiB of play traffic a month. Ayrport enforces its five limits itself (`null` is unlimited, except `upload_bytes_mb`, at most
 256); `members` is the control plane's, as for every product. The example's quotas are provisional: set approved ones
 before deployment.

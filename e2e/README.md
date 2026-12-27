@@ -125,7 +125,7 @@ Each scenario's full checks are in the comment above it in `run.mjs`.
 | 9 | Caxadia Pro | An article is published on Free. Pro · Caxadia adds the paid badge. |
 | 10 | Caxadia Team and agents | A Caxadia team gets seats, an invited member and agents up to the seat cap; badges follow membership, and removing an agent in the account center revokes it. |
 | 11 | Caxadia downgrade | Cancelling Team to its period end takes the team's badges away. Its agent, its publishing and its articles go on. |
-| 12 | Ayrport: publishing right | A new account can publish 25 games on Free. Ayrport checks the entitlement API for the higher limit immediately after upgrading to Pro. The test publishes and launches a game. |
+| 12 | Ayrport: publishing right | A new account can publish 100 games on Free. Ayrport checks the entitlement API for the higher limit immediately after upgrading to Pro. The test publishes and launches a game. |
 | 13 | Ayrport: serving losses | A cancelled plan and a deleted team each give one `serving_lost` event at the right moment, and Ayrport unpublishes their games. A Free team can publish. |
 | 14 | Account deletion | Account deletion waits while she is a team's only Owner, then erases her in every product; the shared team keeps its content. |
 | 15 | Team deletion | A Team deleted in the account center is hidden at once and erased by each product's next sweep. |
