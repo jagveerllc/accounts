@@ -82,7 +82,7 @@ export const PERMISSIONS: Record<ConnectionProduct, Permissions> = {
         scope: 'ayrport.write',
         label: 'Create and edit games, stories, poems, graphics and tracks',
         detail:
-          'New titles are private drafts. Uploads count toward your workspace storage limits.',
+          'Reads what is in your titles, also the files of your games, to change them. New titles are private drafts. Uploads count toward your workspace storage limits.',
       },
       {
         scope: 'ayrport.publish',
