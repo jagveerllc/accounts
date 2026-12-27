@@ -43,12 +43,14 @@ Something that an app needs too belongs in the shared packages. Files that say t
 `cloudbuild/lib.sh`, come from the shared packages' repository, with the versions of the images and of the .NET
 libraries. Change them there.
 
-There are no pull-request builds: run the checks that your change touches before you ask for a review.
+A pull request runs the tests of the server and the account center on GitHub
+([`pull-request.yml`](.github/workflows/pull-request.yml)), without any secret. The other checks run after the
+merge: run those that your change touches before you ask for a review.
 
 ## CI and releases
 
-CI and publishing run on Google Cloud Build, not on GitHub Actions. The triggers pass the registry, the reports
-bucket and the source connection; the configs never name them.
+CI and publishing run on Google Cloud Build. GitHub Actions only tests pull requests. The triggers pass the registry, the
+reports bucket and the source connection; the configs never name them.
 
 | Event | Config | What it does |
 |---|---|---|
