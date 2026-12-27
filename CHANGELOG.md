@@ -9,6 +9,7 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - **An app that you list with Google can connect.** `Connectors:GeminiApps` (chart `config.connectors.geminiApps`) names the callbacks of your
   own apps in Google's Connected Apps. All others on Google's hosts are still refused
   ([connectors](docs/connectors.md#an-app-listed-with-google)).
+- The shared packages are 0.1.2.
 
 ## 0.31.3 (2026-12-27)
 
