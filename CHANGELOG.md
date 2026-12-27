@@ -4,6 +4,10 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.31.4 (2026-12-27)
+
+- The page where you connect an assistant to Ayrport says that an assistant that may write also reads what is in your titles.
+
 ## 0.31.3 (2026-12-27)
 
 - The web server's log leaves out an invite link also when its path is written in capitals or with a second slash, and the page keeps
