@@ -17,6 +17,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - The limit for a message from Stripe counts bytes. It counted characters when the message didn't say its length.
 - The example catalog and the examples in the guides have no address of ours.
 - The settings page says what a chart makes up by itself, and what that means for Argo CD.
+- Only a token that says it is an access token signs anyone in (`typ` is `Bearer` or `at+jwt`), as Keycloak's do.
+- The request limits count an IPv6 network as one visitor.
 
 ## 0.31.0 (2026-12-26)
 

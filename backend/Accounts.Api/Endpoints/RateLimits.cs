@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Accounts.Application.Common;
+using Jagveer.Platform.Runtime.RateLimits;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Accounts.Api.Endpoints;
@@ -54,7 +55,7 @@ public static class RateLimits
 
     private static RateLimitPartition<string> Window(HttpContext context, int permits, TimeSpan? window = null) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            context.User.FindFirst("sub")?.Value ?? RateLimitSetup.AddressOf(context),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permits, Window = window ?? TimeSpan.FromMinutes(1), QueueLimit = 0
