@@ -187,6 +187,19 @@ public sealed class ConnectorTests
         {
             AdditionalRedirects = [new ConnectorRedirect { ClientName = "Other", RedirectUri = "https://example.com/cb" }]
         }).FailureMessage.Should().Contain("Connectors callback");
+
+        app.Value.ProductLinks["chaox"] = new() { AppUrl = "https://app.chaox.test" };
+        ValidateOptionsResult Listed(params (string Product, string Callback)[] apps) => validator.Validate(null, new ConnectorOptions
+        {
+            Enabled = true, GeminiApps = [.. apps.Select(a => new ConnectorGeminiApp { Product = a.Product, Callback = a.Callback })]
+        });
+        Listed(("chaox", "id-app_chaox_test")).Succeeded.Should().BeTrue();
+        foreach (var apps in new (string, string)[][]
+                 {
+                     [("arxtic", "id-app_arxtic_test")], [("chaox", "")], [("chaox", "id/../other")], [("chaox", "https://oauth-redirect.googleusercontent.com/r/id")],
+                     [("chaox", Connection)], [("chaox", "id"), ("chaox", "id")]
+                 })
+            Listed(apps).FailureMessage.Should().Contain("Connectors:GeminiApps");
     }
 
     [Fact]
@@ -469,6 +482,42 @@ public sealed class ConnectorTests
             (await browser.GetAsync(Authorize(client, "ayrport.read", Ayrport, other))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await browser.GetAsync(Authorize("jg_gemini_my-project", "ayrport.read", Ayrport, Relay + "my-project")))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task An_app_listed_with_Google_connects_everyone_through_the_callbacks_of_that_app_alone()
+    {
+        const string listed = "example-app-id-app_chaox_test";
+        var settings = Settings();
+        settings["Connectors:GeminiApps:0:Product"] = "chaox";
+        settings["Connectors:GeminiApps:0:Callback"] = listed;
+        await using var app = new AccountsApiFactory(settings);
+        var browser = Browser(app);
+        Task<JsonElement> Registration(string[] uris, HttpStatusCode expected) =>
+            browser.PostJsonAsync(Api + "/register", new { redirect_uris = uris }, expected);
+
+        var registered = await Registration(Relays(listed), HttpStatusCode.Created);
+        registered.Str("client_name").Should().Be("Gemini");
+        registered.GetProperty("redirect_uris").EnumerateArray().Select(uri => uri.GetString()).Should().Equal(Relay + listed);
+        var client = registered.Str("client_id");
+        foreach (var uris in new string[][]
+                 { Relays("other-app-id-app_chaox_test"), Relays(listed + "x"), Relays(listed.ToUpperInvariant()), [.. Relays(listed)[..5], Relay + Connection] })
+            (await Registration(uris, HttpStatusCode.BadRequest)).Str("error").Should().Be("invalid_redirect_uri");
+        (await Registration(Relays(Connection), HttpStatusCode.Created)).Str("client_id").Should().NotBe(client, "people still add servers of their own");
+
+        foreach (var name in new[] { "Alice", "Bob" })
+        {
+            var user = new TestUser(app, name);
+            var sent = await browser.GetAsync(Authorize(client, "chaox.read offline_access", redirect: Relay + listed)
+                .Replace("&resource=" + Uri.EscapeDataString(Chaox), "", StringComparison.Ordinal));
+            var ticket = Request(sent.Headers.Location!);
+            var preview = await Open(user, ticket);
+            preview.Str("resource").Should().Be(Chaox);
+            var code = await Decide(user, ticket, preview.GetProperty("workspaces")[0].Str("id"), "chaox.read offline_access", Relay + listed);
+            var issued = await Exchange(browser, client, code, redirect: Relay + listed);
+            (await Refresh(browser, client, issued.Str("refresh_token"))).Str("refresh_token").Should().Be(issued.Str("refresh_token"));
+            (await user.Client.GetJsonAsync(Api + "/connections")).GetProperty("connections").GetArrayLength().Should().Be(1);
+        }
     }
 
     [Fact]

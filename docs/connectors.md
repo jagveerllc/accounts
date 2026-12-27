@@ -53,7 +53,7 @@ are ignored. No external metadata is fetched.
 |---|---|
 | Claude | `https://claude.ai/api/mcp/auth_callback` |
 | ChatGPT | `https://chatgpt.com/connector_platform_oauth_redirect` or `https://chatgpt.com/connector/oauth/<callback ID>` |
-| Gemini | `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<connection>` |
+| Gemini | `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<connection>`, or `/r/<callback>` of an [app listed with Google](#an-app-listed-with-google) |
 | Desktop client | `http://127.0.0.1:<port>/callback` or `http://localhost:<port>/callback` |
 
 Codex and Claude Code pick a loopback port when starting an authorization. Each literal host has a
@@ -81,11 +81,12 @@ given to.
 
 The Gemini app registers each connection of each person with six callbacks at once: the `/r/` and `/a/` paths of Google's three relay
 hosts. All must name the same `user_bound_custom-mcp-` connection, which Google binds to the person who added the server. Other
-addresses on those hosts are refused, because they belong to any Cloud project. The client ID contains the connection, so
-nothing is stored for a registration. Three things differ for this client:
+addresses on those hosts are refused, because they belong to any Cloud project, unless they are those of your own
+[listed app](#an-app-listed-with-google). The client ID contains the connection, so nothing is stored for a registration.
+Three things differ for this client:
 
 - It asks for a client secret. The registration answers `token_endpoint_auth_method: "none"` and PKCE protects the code.
-- It can leave out `resource`, which then follows from the host at the end of its callback, and it can ask for the
+- It can leave out `resource`, which then follows from the host at the end of its callback or from the listed app, and it can ask for the
   permissions of every app. Only those of the chosen app are kept.
 - Its refresh token stays the same until the grant ends, because Google keeps the first one it gets.
 
@@ -93,7 +94,24 @@ A registration with any other callback answers `400` with `invalid_redirect_uri`
 to register a client whose callbacks aren't known". If a provider issues another callback, verify it in the provider console before adding a
 `Connectors:AdditionalRedirects` entry (chart `config.connectors.additionalRedirects`) with `ClientName` (`Claude` or
 `ChatGPT`) and `RedirectUri`. Use an exact HTTPS URI without credentials, wildcards, query or fragment. Changing
-issuer or callback changes the client ID. Enabling the protocol does not submit an app to either provider's directory.
+issuer or callback changes the client ID. Enabling the protocol does not submit an app to any provider's directory.
+
+### An app listed with Google
+
+In [Connected Apps](https://developers.google.com/connected-apps) you publish one app for all users of Gemini. It has six callbacks of
+its own, which end with `<app ID>-<domain>` instead of a person's connection. Google's console shows them under **Access credentials**.
+Accounts refuses them until you name that end, so do this before you choose **Register client** there:
+
+```yaml
+config:
+  connectors:
+    geminiApps:
+      - { product: chaox, callback: <app ID>-app_example_com }
+```
+
+`product` is a key of `productLinks`, and `callback` is what follows `/r/`. The console's five other addresses follow from it. All
+people who connect through the listed app share its client ID, as they do with ChatGPT's and Claude's directories, and each approves for
+themselves.
 
 1. `POST /api/oauth/register` accepts JSON with one entry in `redirect_uris` (Gemini: its six) and
    `token_endpoint_auth_method: "none"`. Successful registration returns `201` with the public client ID.

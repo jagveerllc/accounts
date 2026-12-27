@@ -46,6 +46,7 @@ These sections are the same in Accounts and every app. In the chart they are `co
 |---|---|---|
 | `Connectors:Enabled` | `false` | Workspace-scoped OAuth for assistants. Needs `App:PublicUrl` and at least one `App:ProductLinks:<product>:AppUrl` for an app, each a distinct HTTPS origin; startup fails otherwise. |
 | `Connectors:AdditionalRedirects` | `[]` | More hosted callbacks: entries with `ClientName` (`Claude` or `ChatGPT`) and `RedirectUri` (an exact HTTPS URI without credentials, wildcards, query or fragment). |
+| `Connectors:GeminiApps` | `[]` | Your own apps in Google's Connected Apps: entries with `Product` (a key of `App:ProductLinks`) and `Callback` (the end of the app's callbacks, after `/r/`). See [An app listed with Google](connectors.md#an-app-listed-with-google). |
 
 See [connector setup](connectors.md) for the callbacks, the consent flow, revocation and service access.
 

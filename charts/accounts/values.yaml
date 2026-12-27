@@ -101,6 +101,9 @@ config:
     # Hosted callbacks besides Claude's and ChatGPT's defaults, each an exact HTTPS URI, e.g.
     #   - { clientName: Claude, redirectUri: https://claude.com/api/mcp/auth_callback }
     additionalRedirects: []
+    # Your own apps in Google's Connected Apps, each with the end of the callbacks that Google's console shows for it, e.g.
+    #   - { product: chaox, callback: <app ID>-app_example_com }
+    geminiApps: []
 
   usage:
     # Empty values use the app defaults (00:15:00, 00:00:30 and 02:00:00, the

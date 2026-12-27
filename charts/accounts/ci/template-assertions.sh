@@ -39,7 +39,8 @@ expect_has "...whose password is optional" "$(setting Email__Smtp__Password -f "
 expect_refused "bug reports go to an address" "/config/bugReports/email" --set config.bugReports.email=bugs
 expect_has "each section is the server's of the same name" "$server" "name: App__Environment" 'value: "Staging"' "name: Operator__Subjects__0" \
   "name: Stripe__PortalConfigurationId" 'value: "bpc_1example"' "name: Billing__PastDueGracePeriod" 'value: "3.00:00:00"' "name: ClaimSync__BatchSize" 'value: "100"' \
-  "name: Email__Smtp__Security" 'value: "tls"' "name: BugReports__Email" 'value: "bugs@example.org"' "name: Usage__RememberDeletedAccounts" "name: Connectors__AdditionalRedirects__0__RedirectUri" "name: Worker__Enabled"
+  "name: Email__Smtp__Security" 'value: "tls"' "name: BugReports__Email" 'value: "bugs@example.org"' "name: Usage__RememberDeletedAccounts" "name: Connectors__AdditionalRedirects__0__RedirectUri" "name: Connectors__GeminiApps__0__Product" 'value: "chaox"' \
+  "name: Connectors__GeminiApps__0__Callback" "name: Worker__Enabled"
 expect_refused "Development, which gives credit away, is refused" "/config/appEnvironment" --set config.appEnvironment=Development
 expect_has "who gets in is a setting" "$(deployment backend --set 'config.instance.admission=invite,config.instance.invitedSubjects={someone}')" \
   "name: Instance__Admission" 'value: "invite"' "name: Instance__InvitedSubjects__0"
@@ -54,6 +55,8 @@ expect_refused "a callback is Claude's or ChatGPT's" "clientName" \
   --set 'config.connectors.additionalRedirects[0].clientName=Other,config.connectors.additionalRedirects[0].redirectUri=https://example.org/cb'
 expect_refused "...and an exact address" "redirectUri" \
   --set 'config.connectors.additionalRedirects[0].clientName=Claude,config.connectors.additionalRedirects[0].redirectUri=https://claude.ai/cb?x=1'
+expect_refused "a listed Gemini app has the end of its callbacks, not an address" "/config/connectors/geminiApps/0/callback" \
+  --set 'config.connectors.geminiApps[0].product=chaox,config.connectors.geminiApps[0].callback=https://oauth-redirect.googleusercontent.com/r/x'
 service=$(doc Service t-accounts-api <<<"$live")
 expect_has "they call the API inside the cluster" "$service" "app.kubernetes.io/component: backend" "port: 8080" "type: ClusterIP"
 expect_has "...from their namespaces, like whoever reads the metrics" "$(doc NetworkPolicy t-accounts-service-api <<<"$live")" \

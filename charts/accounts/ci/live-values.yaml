@@ -12,6 +12,8 @@ config:
     enabled: true
     additionalRedirects:
       - { clientName: Claude, redirectUri: https://claude.com/api/mcp/auth_callback }
+    geminiApps:
+      - { product: chaox, callback: example-app-id-app_chaox_example_org }
   usage:
     rememberDeletedAccounts: true
   billing:

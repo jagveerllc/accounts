@@ -4,6 +4,12 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.32.0 (2026-12-27)
+
+- **An app that you list with Google can connect.** `Connectors:GeminiApps` (chart `config.connectors.geminiApps`) names the callbacks of your
+  own apps in Google's Connected Apps. All others on Google's hosts are still refused
+  ([connectors](docs/connectors.md#an-app-listed-with-google)).
+
 ## 0.31.3 (2026-12-27)
 
 - The web server's log leaves out an invite link also when its path is written in capitals or with a second slash, and the page keeps

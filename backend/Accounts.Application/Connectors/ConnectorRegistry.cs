@@ -12,12 +12,22 @@ public sealed class ConnectorOptions
 {
     public bool Enabled { get; set; }
     public List<ConnectorRedirect> AdditionalRedirects { get; set; } = [];
+    public List<ConnectorGeminiApp> GeminiApps { get; set; } = [];
 }
 
 public sealed class ConnectorRedirect
 {
     public string ClientName { get; set; } = "";
     public string RedirectUri { get; set; } = "";
+}
+
+/// <summary>
+/// An app of yours in Google's Connected Apps. The six callbacks that its console shows for the app all end with one name.
+/// </summary>
+public sealed class ConnectorGeminiApp
+{
+    public string Product { get; set; } = "";
+    public string Callback { get; set; } = "";
 }
 
 /// <summary>
@@ -75,6 +85,7 @@ public sealed partial class ConnectorRegistry
 
     private readonly Dictionary<string, ConnectorClient> _clients = [];
     private readonly Dictionary<string, string> _products = [];
+    private readonly Dictionary<string, string> _geminiApps = [];
     private readonly Dictionary<string, string> _types = [];
 
     public ConnectorRegistry(IOptions<ConnectorOptions> options, IOptions<AppOptions> app, ProductCatalog? catalog = null)
@@ -85,6 +96,11 @@ public sealed partial class ConnectorRegistry
         Add(ChatGpt, "https://chatgpt.com/connector_platform_oauth_redirect");
         foreach (var client in options.Value.AdditionalRedirects)
             Add(client.ClientName, client.RedirectUri);
+        foreach (var listed in options.Value.GeminiApps)
+            if (!app.Value.ProductLinks.ContainsKey(listed.Product) || !GeminiApp().IsMatch(listed.Callback)
+                || !_geminiApps.TryAdd(GeminiConnections.IdPrefix + listed.Callback, listed.Product))
+                throw new InvalidOperationException("Invalid Connectors:GeminiApps. Each needs a Product of App:ProductLinks and a Callback of " +
+                    "its own, which is what follows /r/ in the addresses that Google's console shows.");
         // Native apps choose an ephemeral port when starting each authorization (RFC 8252).
         // A local process cannot prove its name. Use one unverified public client per literal host.
         foreach (var host in new[] { "127.0.0.1", "localhost" })
@@ -129,7 +145,7 @@ public sealed partial class ConnectorRegistry
 
     /// <summary>
     /// The client that registers with these callbacks. Gemini names the six relays of Google together, for one connection of
-    /// one person, and uses the first of them. Every other client has one callback.
+    /// one person or for one listed app, and uses the first of them. Every other client has one callback.
     /// </summary>
     public ConnectorClient? ForRegistration(string[]? uris) => uris switch
     {
@@ -171,31 +187,35 @@ public sealed partial class ConnectorRegistry
         if (PerConnection.FirstOrDefault(c => id.StartsWith(c.IdPrefix, StringComparison.Ordinal)) is not { } service)
             return _clients.GetValueOrDefault(id);
         var connection = id[service.IdPrefix.Length..];
-        return service.Connection.IsMatch(connection) ? new(id, service.Name, service.UriPrefix + connection) : null;
+        return service.Connection.IsMatch(connection) || _geminiApps.ContainsKey(id) ? new(id, service.Name, service.UriPrefix + connection) : null;
     }
 
     public string? Product(string? resource) => resource == null ? null : _products.GetValueOrDefault(resource);
 
     /// <summary>
-    /// The resource of a Gemini connection that didn't name one. Its callback ends with the host of the MCP address, with
-    /// underscores for the dots.
+    /// The resource of a Gemini connection that didn't name one. A listed app has its own. The callback of a person's connection
+    /// ends with the host of the MCP address, with underscores for the dots.
     /// </summary>
     public string? ResourceOf(ConnectorClient client)
     {
         if (client.Name != Gemini) return null;
+        if (_geminiApps.TryGetValue(client.Id, out var product))
+            return _products.FirstOrDefault(p => p.Value == product).Key;
         var id = client.Id.Replace('.', '_');
         var matches = _products.Keys.Where(resource =>
             id.EndsWith("-" + new Uri(resource).Host.Replace('.', '_'), StringComparison.Ordinal)).Take(2).ToArray();
         return matches is [var resource] ? resource : null;
     }
 
-    // Google binds these relays to the person who added the server (user_bound). Its others belong to any Cloud project.
-    private const string Connection = @"user_bound_custom-mcp-[A-Za-z0-9._-]{1,200}";
-
-    [GeneratedRegex(@"\A" + Connection + @"\z", RegexOptions.CultureInvariant)]
+    // Google binds these relays to the person who added the server (user_bound). Its others belong to any Cloud project, so
+    // only those of GeminiApps are known.
+    [GeneratedRegex(@"\Auser_bound_custom-mcp-[A-Za-z0-9._-]{1,200}\z", RegexOptions.CultureInvariant)]
     private static partial Regex GeminiConnection();
 
-    [GeneratedRegex(@"\Ahttps://oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com/[ra]/(" + Connection + @")\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?!user_bound_)[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex GeminiApp();
+
+    [GeneratedRegex(@"\Ahttps://oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com/[ra]/([A-Za-z0-9._-]+)\z", RegexOptions.CultureInvariant)]
     private static partial Regex GeminiRelay();
 
     // OpenAI calls it a callback ID and promises nothing about its form.
