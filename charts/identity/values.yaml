@@ -59,7 +59,7 @@ containerSecurityContext:
 # -----------------------------------------------------------------------------
 
 keycloak:
-  # Public URL of Keycloak (KC_HOSTNAME), e.g. https://login.jagveer.com.
+  # Public URL of Keycloak (KC_HOSTNAME), e.g. https://login.example.com.
   # When empty, it is https://{first httpRoute hostname or ingress host}.
   hostname: ""
   # URL of the admin console (KC_HOSTNAME_ADMIN), when it differs from
@@ -176,7 +176,7 @@ realm:
   #   gallery: { productId: ayrport, origin: https://gallery.example.com, name: Visual Arts }
   # Each instance needs a distinct <id>-service-client-secret in existingSecret.
   # Browser clients. appUrls are the origins of each web app, e.g.
-  # [https://app.chaox.io]; the first is the client's home URL. Each one gets
+  # [https://chaox.example.com]; the first is the client's home URL. Each one gets
   # the redirect URI {url}{callbackPath}, the post-logout redirect {url}/ and
   # its web origin.
   clients:
@@ -293,9 +293,9 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-  # Host names, e.g. [login.jagveer.com]. Empty matches any host.
+  # Host names, e.g. [login.example.com]. Empty matches any host.
   hosts: []
-  # e.g. [{secretName: login-tls, hosts: [login.jagveer.com]}]
+  # e.g. [{secretName: login-tls, hosts: [login.example.com]}]
   tls: []
 
 # Gateway API HTTPRoute.

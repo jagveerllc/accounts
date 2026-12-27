@@ -175,7 +175,7 @@ STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.js
 
 # Live mode needs --live.
 STRIPE_API_KEY=sk_live_... scripts/stripe-bootstrap --catalog path/to/catalog.json --live \
-  --portal-return-url https://account.jagveer.com/ --webhook-url https://account.jagveer.com/api/stripe/webhook
+  --portal-return-url https://account.example.com/ --webhook-url https://account.example.com/api/stripe/webhook
 ```
 
 It creates or updates:
@@ -223,7 +223,7 @@ Everything else: None. The API logs a warning when `Stripe:ApiKey` is a full sec
 
 If you didn't pass `--webhook-url`, create it in the Dashboard (Developers → Webhooks):
 
-- URL: `https://account.jagveer.com/api/stripe/webhook` (it is public through the `/api` route; nothing else of the
+- URL: `https://account.example.com/api/stripe/webhook` (it is public through the `/api` route; nothing else of the
   API needs to be).
 - API version: `2026-10-28.endive` (`StripeApi.Version`; an event of another version is logged with a warning). Stripe.net 53.3.0
   calls the API as `2026-12-16.endive`, a later monthly version of the same release; the version of an endpoint can't
@@ -260,7 +260,7 @@ portal), turn on only:
 - customer information: name, email, billing address, phone and tax ID;
 
 and turn off subscription cancellation, plan and quantity changes, and pausing. Set the business name, terms and
-privacy links and the default return URL `https://account.jagveer.com/`. Put the configuration's `bpc_...` ID in
+privacy links and the default return URL `https://account.example.com/`. Put the configuration's `bpc_...` ID in
 `Stripe:PortalConfigurationId` (or leave it empty to use the default configuration).
 
 ### 5. Dashboard settings

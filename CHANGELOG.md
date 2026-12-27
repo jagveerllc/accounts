@@ -4,6 +4,14 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.31.3 (2026-12-27)
+
+- The web server's log leaves out an invite link also when its path is written in capitals or with a second slash, and the page keeps
+  its strict headers.
+- The example catalog gives Ayrport's Free plan 100 works, as the hosted service does.
+- The examples in the guides of the API, billing, settings and sign-in use `example.com`.
+- Pull requests are tested with the locked versions, and fail when one has a known serious hole.
+
 ## 0.31.2 (2026-12-27)
 
 - The account center's link to its source code opens the source of the running version. Without an own `Links:source` it led to a page that
@@ -22,7 +30,7 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - The limit for a message from Stripe counts bytes. It counted characters when the message didn't say its length.
 - The example catalog and the examples in the guides have no address of ours.
 - The settings page says what a chart makes up by itself, and what that means for Argo CD.
-- Only a token that says it is an access token signs anyone in (`typ` is `Bearer` or `at+jwt`), as Keycloak's do.
+- Only a token that says it is an access token signs anyone in (`typ` is `Bearer`), as Keycloak's do.
 - The request limits count an IPv6 network as one visitor.
 
 ## 0.31.0 (2026-12-26)

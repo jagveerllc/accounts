@@ -238,7 +238,7 @@ no effect.
 | Client ID | Type | Purpose |
 |---|---|---|
 | `arxtic`, `ayrport`, `biostox`, `caxadia`, `chaox`, `xygnal` | public, authorization code with PKCE S256 | Product web apps. Login theme: the product's own |
-| `account-center` | public, authorization code with PKCE S256 | The account center (`account.jagveer.com`). Login theme `jagveer`. Its fixed home URL `/account` returns from security settings |
+| `account-center` | public, authorization code with PKCE S256 | The account center (`account.example.com`). Login theme `jagveer`. Its fixed home URL `/account` returns from security settings |
 | `arxtic-service`, `biostox-service`, `caxadia-service`, `chaox-service`, `ayrport-service`, `xygnal-service` | confidential, client credentials only | The apps' servers calling the control plane's service API (`/v1`) |
 | `accounts-admin` | confidential, client credentials only | The control plane: reads `REGISTER` and `LOGIN` events and writes the `workspaces_*` attributes through the Admin API |
 | `accounts-api` | bearer-only | The control plane API as a resource server, the audience of the apps' service clients |
@@ -333,9 +333,9 @@ before keycloak-config-cli runs.
 | Variable | Default | What |
 |---|---|---|
 | `REALM_DISPLAY_NAME` | `Jagveer` | The realm's display name; emails say "a Jagveer account" |
-| `ARXTIC_ROOT_URL` | | The app's home URL, e.g. `https://app.arxtic.ai` |
-| `ARXTIC_REDIRECT_URIS` | | JSON list of redirect URIs, e.g. `["https://app.arxtic.ai/auth/callback"]` |
-| `ARXTIC_POST_LOGOUT_REDIRECT_URIS` | | Post-logout redirect URIs separated by `##`, e.g. `https://app.arxtic.ai/` |
+| `ARXTIC_ROOT_URL` | | The app's home URL, e.g. `https://arxtic.example.com` |
+| `ARXTIC_REDIRECT_URIS` | | JSON list of redirect URIs, e.g. `["https://arxtic.example.com/auth/callback"]` |
+| `ARXTIC_POST_LOGOUT_REDIRECT_URIS` | | Post-logout redirect URIs separated by `##`, e.g. `https://arxtic.example.com/` |
 | `BIOSTOX_*`, `CAXADIA_*`, `CHAOX_*`, `AYRPORT_*`, `XYGNAL_*`, `ACCOUNT_CENTER_*` | | The same three for `ayrport`, `biostox`, `caxadia`, `chaox`, `xygnal` and `account-center` |
 | `ARXTIC_SERVICE_CLIENT_SECRET` | | Secret of `arxtic-service` |
 | `BIOSTOX_SERVICE_CLIENT_SECRET` | | Secret of `biostox-service` |
@@ -405,7 +405,7 @@ minimum:
 global:
   imageRegistry: registry.example.com   # the image is <registry>/images/accounts-keycloak
 keycloak:
-  hostname: https://login.jagveer.com
+  hostname: https://login.example.com
   bootstrapAdmin:
     existingSecret: keycloak-bootstrap-admin   # client-id, client-secret (+ optional username, password)
 database:
@@ -414,19 +414,19 @@ database:
 realm:
   existingSecret: keycloak-realm  # *-service-client-secret, accounts-admin-client-secret (letters and digits), google-client-secret, smtp-password (vault)
   clients:
-    arxtic: {appUrls: [https://app.arxtic.ai]}
-    biostox: {appUrls: [https://app.biostox.ai]}
-    caxadia: {appUrls: [https://app.caxadia.com]}
-    chaox: {appUrls: [https://app.chaox.io]}
-    ayrport: {appUrls: [https://app.ayrport.com]}
-    xygnal: {appUrls: [https://app.xygnal.ai]}
-    accountCenter: {appUrls: [https://account.jagveer.com]}
+    arxtic: {appUrls: [https://arxtic.example.com]}
+    biostox: {appUrls: [https://biostox.example.com]}
+    caxadia: {appUrls: [https://caxadia.example.com]}
+    chaox: {appUrls: [https://chaox.example.com]}
+    ayrport: {appUrls: [https://ayrport.example.com]}
+    xygnal: {appUrls: [https://xygnal.example.com]}
+    accountCenter: {appUrls: [https://account.example.com]}
   google: {clientId: "....apps.googleusercontent.com"}
-  smtp: {host: smtp.example.com, from: no-reply@jagveer.com, user: apikey}
+  smtp: {host: smtp.example.com, from: no-reply@example.com, user: apikey}
 httpRoute:
   enabled: true
   parentRefs: [{name: gateway, namespace: gateway}]
-  hostnames: [login.jagveer.com]
+  hostnames: [login.example.com]
 ```
 
 - The bootstrap admin is created on the very first start only. The config Job

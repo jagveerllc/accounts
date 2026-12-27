@@ -365,8 +365,8 @@ Hold the estimated price before a metered action.
   ```json
   { "type": "usage-limit", "title": "Usage limit reached", "status": 402,
     "detail": "Usage limit reached. Add credit or upgrade the workspace's plan to continue.", "code": "usage-limit",
-    "links": { "usage": "https://account.jagveer.com/w/ws_01jbx.../usage?product=chaox",
-               "upgrade": "https://account.jagveer.com/w/ws_01jbx.../billing?product=chaox" },
+    "links": { "usage": "https://account.example.com/w/ws_01jbx.../usage?product=chaox",
+               "upgrade": "https://account.example.com/w/ws_01jbx.../billing?product=chaox" },
     "workspaceId": "ws_01jbx...", "product": "chaox", "requestedUsd": "0.006000", "availableUsd": "0.002000" }
   ```
 
@@ -595,8 +595,8 @@ the unsubscribe links, and sends it with retries. Any app's service client may c
   "kind": "activity",
   "subject": "Bob replied to you",
   "intro": "Bob wrote:\nLooks good.",
-  "items": [{ "title": "Launch plan", "text": "2 new comments", "url": "https://app.arxtic.ai/w/acme/d/1" }],
-  "action": { "label": "Open the document", "url": "https://app.arxtic.ai/w/acme/d/1#c2" },
+  "items": [{ "title": "Launch plan", "text": "2 new comments", "url": "https://arxtic.example.com/w/acme/d/1" }],
+  "action": { "label": "Open the document", "url": "https://arxtic.example.com/w/acme/d/1#c2" },
   "idempotencyKey": "comment-812"
 }
 ```
@@ -624,7 +624,7 @@ Someone shares an item with an email address, which may have no account:
   "fromSub": "5f0c...",
   "address": "guest@example.com",
   "title": "Launch plan",
-  "url": "https://app.arxtic.ai/shared/1",
+  "url": "https://arxtic.example.com/shared/1",
   "idempotencyKey": "share-77-1"
 }
 ```
@@ -693,7 +693,7 @@ client may call both ([Service clients](#service-clients-v1)).
     "id": "0193...",
     "version": "7",
     "author": { "sub": "81ab..." },
-    "url": "https://app.caxadia.com/p/0193...",
+    "url": "https://caxadia.example.com/p/0193...",
     "title": null,
     "text": "...",
     "context": "The post this one replies to",

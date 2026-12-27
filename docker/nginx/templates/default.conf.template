@@ -26,14 +26,6 @@ map $accounts_forwarded_proto $accounts_hsts {
     default "";
 }
 
-# Pages whose URL carries a secret (the tokens of invitations and unsubscribe links) send no Referer.
-map $request_uri $accounts_referrer {
-    ~^/join/ no-referrer;
-    ~^/invitations/accept no-referrer;
-    ~^/unsubscribe no-referrer;
-    default strict-origin-when-cross-origin;
-}
-
 # Strict policy plus the extra sources from CSP_*_SRC (the Keycloak origin in
 # connect-src). The SPA has no inline scripts; style-src needs 'unsafe-inline'
 # for Angular's component styles. Fonts are bundled with the app.
@@ -51,6 +43,9 @@ server {
     server_tokens off;
     access_log /var/log/nginx/access.log requests;
     absolute_redirect off;
+
+    # What security-headers.conf says as Referrer-Policy.
+    set $accounts_referrer strict-origin-when-cross-origin;
 
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
     resolver_timeout 5s;
@@ -79,19 +74,18 @@ server {
     location = /.well-known/oauth-authorization-server {
         include /etc/nginx/snippets/api-proxy.conf;
     }
-    location ^~ /api/oauth/ {
+    # These URLs hold a token (/join/<token>, /invitations/accept?token=, /unsubscribe?token=), so no browser keeps the page or
+    # tells another site where it was. Also written in capitals, where they lead nowhere.
+    location ~* ^/join/ {
         include /etc/nginx/snippets/secret-path.conf;
-        include /etc/nginx/snippets/api-proxy.conf;
-    }
-    # These URLs hold a token (/join/<token>, /invitations/accept?token=, /unsubscribe?token=), so no browser keeps the page.
-    location ^~ /join/ {
-        include /etc/nginx/snippets/secret-path.conf;
+        set $accounts_referrer no-referrer;
         add_header Cache-Control "no-store" always;
         include /etc/nginx/snippets/security-headers.conf;
         root /tmp/instance-shell;
         try_files /index.html =404;
     }
-    location ~ ^/(invitations/accept|unsubscribe)$ {
+    location ~* ^/(invitations/accept|unsubscribe)/?$ {
+        set $accounts_referrer no-referrer;
         add_header Cache-Control "no-store" always;
         include /etc/nginx/snippets/security-headers.conf;
         root /tmp/instance-shell;

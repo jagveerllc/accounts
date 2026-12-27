@@ -476,7 +476,7 @@ try {
     /^accounts_worker_rounds_total\{worker="claim-sync"\} [1-9]/m.test(metrics) &&
       /^accounts_stripe_webhooks_total\{outcome="invalid-signature"\} [1-9]/m.test(metrics));
   check('/metrics is not served on the public host', (await fetch(`${BASE}/metrics`)).status === 404);
-  for (const path of ['/invitations/accept?token=t', '/join/lnk_t', '/unsubscribe?token=t&kind=product']) {
+  for (const path of ['/invitations/accept?token=t', '/join/lnk_t', '//Join/lnk_t', '/unsubscribe?token=t&kind=product']) {
     const page = await fetch(`${BASE}${path}`);
     check(`${path.split('?')[0]} sends no Referer and isn't cached`,
       page.status === 200 && page.headers.get('referrer-policy') === 'no-referrer' && page.headers.get('cache-control') === 'no-store');
