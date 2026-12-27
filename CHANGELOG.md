@@ -4,6 +4,11 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.31.2 (2026-12-27)
+
+- The account center's link to its source code opens the source of the running version. Without an own `Links:source` it led to a page that
+  doesn't exist.
+
 ## 0.31.1 (2026-12-27)
 
 - **A request to connect an assistant keeps its secret out of addresses.** It comes after the hash of the consent page's address and in the

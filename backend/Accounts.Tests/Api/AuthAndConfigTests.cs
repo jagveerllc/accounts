@@ -1,4 +1,5 @@
 using System.Net;
+using Accounts.Api.Endpoints;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
 
@@ -44,6 +45,22 @@ public class AuthAndConfigTests
         config.GetProperty("customization").GetProperty("links").Str("source").Should().Be("https://example.org/source");
         config.GetRawText().Should().NotContain("sub-private");
     }
+
+    [Fact]
+    public async Task Config_LinksToTheSourceOfTheRunningVersion()
+    {
+        await using var factory = new AccountsApiFactory();
+        var config = await factory.CreateClient().GetJsonAsync("/api/config");
+        config.GetProperty("customization").GetProperty("links").Str("source").Should()
+            .Be("https://github.com/jagveerllc/accounts/tree/" + ConfigEndpoints.GitRef(config.GetProperty("app").Str("version")!));
+    }
+
+    [Theory]
+    [InlineData("0.31.2", "v0.31.2")]
+    [InlineData("0.0.0-main.sha-071e1df", "071e1df")]
+    [InlineData("0.0.0-dev", "main")]
+    public void ALinksRef_IsTheTagOrTheCommit(string version, string expected) =>
+        ConfigEndpoints.GitRef(version).Should().Be(expected);
 
     [Fact]
     public async Task Config_AdvertisesLinkedAccounts_WhenTheRealmSupportsThem()

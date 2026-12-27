@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Accounts.Api.Auth;
 using Accounts.Application.Billing;
 using Accounts.Application.BugReports;
@@ -22,6 +23,7 @@ public static class ConfigEndpoints
     public static void MapConfigEndpoints(this IEndpointRouteBuilder app)
     {
         var instance = InstanceConfigurationReader.ReadAccounts(app.ServiceProvider.GetRequiredService<IConfiguration>());
+        instance = instance with { Links = instance.Links.ToDictionary(link => link.Key, link => link.Value.Replace("{ref}", GitRef(AppVersion))) };
         app.MapGet("/config", (IOptions<AppOptions> options, IOptions<SignInOptions> signIn, IOptions<BillingOptions> billing,
                 IOptions<MarketplaceOptions> marketplace, IOptions<BugReportOptions> bugReports, ProductCatalog catalog, ConnectorRegistry connectors) => new
             {
@@ -35,6 +37,14 @@ public static class ConfigEndpoints
             .AllowAnonymous()
             .WithTags("Config");
     }
+
+    /// <summary>
+    /// What <c>{ref}</c> in a link stands for, as in every app: the release's tag, the commit of a build between releases, or
+    /// <c>main</c> on a developer's computer.
+    /// </summary>
+    public static string GitRef(string version) =>
+        Regex.Match(version, @"\.sha-([0-9a-f]{7,40})\z") is { Success: true } build ? build.Groups[1].Value
+        : version.EndsWith("-dev", StringComparison.Ordinal) ? "main" : "v" + version;
 
     private static string ResolveVersion()
     {
