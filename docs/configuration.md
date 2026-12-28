@@ -39,7 +39,6 @@ These sections are the same in Accounts and every app. In the chart they are `co
 | `Branding:Logo`, `:Favicon`, `:SocialImage` | the Jagveer logo | Paths on this host. |
 | `Branding:AccentColor`, `:Theme`, `:AllowUserTheme`, `:FontFamily`, `:Tagline` | | `#rrggbb`; `dark`, `light` or `system`; `false` hides the theme picker; `system`, `sans`, `serif` or `mono`; one line of text. |
 | `Navigation:LandingPage`, `:ShowWorkspaceSwitcher`, `:ShowPoweredBy`, `:CustomLinks` | | The workspace page people start on (`overview`, `members`, `usage`, `billing` or `settings`), menus to leave out, and more footer links (`Label`, `Url`). |
-| `Analytics:Enabled` | `false` | Reserved for the apps; the account center has no analytics. |
 
 ### MCP connections
 
