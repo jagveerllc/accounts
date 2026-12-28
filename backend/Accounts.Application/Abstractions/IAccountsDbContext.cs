@@ -156,7 +156,13 @@ public interface IAccountsDbContext
     /// </summary>
     Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken);
 
-    /// <summary>Serializes membership additions with deletion of this account until the transaction commits.</summary>
+    /// <summary>
+    /// Until the transaction commits, nobody else deletes this account or changes how many workspaces and Teams it has.
+    /// False when it is deleted. Take it before reading what the change decides on.
+    /// </summary>
+    Task<bool> LockAccountAsync(string accountId, CancellationToken cancellationToken);
+
+    /// <summary><see cref="LockAccountAsync"/> for the person who asks: refuses with <c>account-deleted</c>, which signs them out.</summary>
     Task LockLiveAccountAsync(string accountId, CancellationToken cancellationToken);
 
     /// <summary>

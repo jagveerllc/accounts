@@ -99,7 +99,9 @@ Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plan
   A refund (`charge.refunded`) or a dispute (`charge.dispute.created`) of a credit-pack payment takes back the credit
   in proportion to the amount refunded or disputed, once; the balance may go negative, which blocks new reservations
   until it is covered. When a dispute closes (`charge.dispute.closed`) as won, or an inquiry closes without a
-  chargeback, credit is restored only to the extent that refunds and other open or lost disputes allow.
+  chargeback, credit is restored only to the extent that refunds and other open or lost disputes allow. Each event about a
+  dispute (`charge.dispute.updated` and `.funds_reinstated` too) reads the charge from Stripe again, so a later one also
+  corrects what an earlier one missed.
   For partial refunds alongside partial disputes, the charge total does not identify overlap. Accounts reverses
   the larger of the refund total and the combined dispute total, capped at the original purchase. The warning
   identifies the charge and event. `ReviewCents` is the maximum additional amount that might be due if the

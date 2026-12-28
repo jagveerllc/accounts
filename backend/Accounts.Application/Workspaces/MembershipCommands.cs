@@ -143,32 +143,35 @@ public sealed class MembershipCommandHandlers :
             w => w.RemoveMember(request.AccountId, request.TargetAccountId, Now), cancellationToken);
 
     public Task<WorkspaceDto> Handle(TransferOwnershipCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async _ =>
+        _db.RetryTransactionAsync(async (_, ct) =>
         {
-            var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-            var entitlements = await _entitlements.ForAsync(workspace, cancellationToken);
+            await _db.LockAccountAsync(request.TargetAccountId, ct);
+            var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, ct);
+            var entitlements = await _entitlements.ForAsync(workspace, ct);
             var owned = workspace.FindMember(request.TargetAccountId)?.Role == WorkspaceRole.Owner;
             workspace.TransferOwnership(request.AccountId, request.TargetAccountId, entitlements.Caps, Now);
             if (!owned)
-                await _db.EnsureMayOwnAsync(_entitlements, entitlements, request.TargetAccountId, cancellationToken);
-            await _db.SaveChangesAsync(cancellationToken);
+                await _db.EnsureMayOwnAsync(_entitlements, entitlements, request.TargetAccountId, ct);
+            await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(workspace, request.AccountId);
         }, cancellationToken);
 
     public Task<MemberDto> Handle(ChangeMemberRoleCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async _ =>
+        _db.RetryTransactionAsync(async (_, ct) =>
         {
-            var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-            var entitlements = await _entitlements.ForAsync(workspace, cancellationToken);
+            if (request.Role == WorkspaceRole.Owner)
+                await _db.LockAccountAsync(request.TargetAccountId, ct);
+            var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, ct);
+            var entitlements = await _entitlements.ForAsync(workspace, ct);
             var owned = workspace.FindMember(request.TargetAccountId)?.Role == WorkspaceRole.Owner;
             workspace.ChangeRole(request.AccountId, request.TargetAccountId, request.Role, entitlements.Caps, Now);
             if (!owned && request.Role == WorkspaceRole.Owner)
-                await _db.EnsureMayOwnAsync(_entitlements, entitlements, request.TargetAccountId, cancellationToken);
-            await _db.SaveChangesAsync(cancellationToken);
+                await _db.EnsureMayOwnAsync(_entitlements, entitlements, request.TargetAccountId, ct);
+            await _db.SaveChangesAsync(ct);
 
             var member = workspace.RequireMember(request.TargetAccountId);
             var account = await _db.Accounts.AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Id == member.AccountId, cancellationToken);
+                .FirstOrDefaultAsync(a => a.Id == member.AccountId, ct);
             return new MemberDto(member.AccountId, account?.Name ?? string.Empty, account?.Email ?? string.Empty,
                 member.Role, member.Role.IsBillable(), member.JoinedAt, member.AccountId == request.AccountId,
                 account?.LastActiveAt);

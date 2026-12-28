@@ -1,6 +1,7 @@
 using Accounts.Application.Abstractions;
 using Accounts.Application.Catalog;
 using Accounts.Application.ClaimSync;
+using Accounts.Application.Common;
 using Accounts.Application.Entitlements;
 using Accounts.Domain.Common;
 using Accounts.Domain.Workspaces;
@@ -8,7 +9,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Accounts.Application.Workspaces;
 
-/// <summary>How many workspaces one person can be in, and how many Teams they can create.</summary>
+/// <summary>
+/// How many workspaces one person can be in, and how many Teams they can create. The caller locks the account
+/// (<see cref="IAccountsDbContext.LockAccountAsync"/>) before it reads anything, so that each change counts those before it.
+/// </summary>
 public static class WorkspaceAllowance
 {
     /// <summary>New Teams a person creates in <see cref="TeamsPeriod"/>, deleted ones included: each keeps its handle for good.</summary>
@@ -51,7 +55,9 @@ public static class WorkspaceAllowance
         this IAccountsDbContext db, EntitlementService entitlements, WorkspaceEntitlements team, string accountId,
         CancellationToken cancellationToken)
     {
-        if (team.UsageTier == Tiers.Free && await db.FreeTeamsLimitAsync(entitlements, accountId, cancellationToken) is { } limit)
+        if (team.UsageTier != Tiers.Free)
+            return;
+        if (await db.FreeTeamsLimitAsync(entitlements, accountId, cancellationToken) is { } limit)
             throw DomainException.Conflict("too-many-free-teams",
                 $"One person can own {limit} teams on Free. Choose a plan for this team first.");
     }

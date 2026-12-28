@@ -51,6 +51,34 @@ public sealed class TemporaryDatabase : IAsyncDisposable
         return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
+    /// <summary>
+    /// Runs <paramref name="sql"/> about <c>@id</c>, which locks a row of <paramref name="table"/>, and commits it once
+    /// <paramref name="request"/> waits for that row: so the request read what it did before, and goes on with what is there now.
+    /// </summary>
+    public async Task<T> WhileItWaitsAsync<T>(string table, string id, string sql, Func<Task<T>> request)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("id", id);
+        await command.ExecuteNonQueryAsync();
+
+        var pending = request();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (await ScalarAsync($"""
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"{table}"%'
+            """) == 0)
+        {
+            if (pending.IsCompleted)
+                return await pending;
+            await Task.Delay(25, timeout.Token);
+        }
+        await transaction.CommitAsync();
+        return await pending;
+    }
+
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();

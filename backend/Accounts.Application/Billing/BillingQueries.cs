@@ -241,9 +241,7 @@ public sealed class GetInvoicesQueryHandler : IRequestHandler<GetInvoicesQuery, 
     public async Task<InvoicesDto> Handle(GetInvoicesQuery request, CancellationToken cancellationToken)
     {
         BillingRules.EnsureEnabled(_options);
-        var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-        if (!BillingRules.CanSpend(workspace.RequireMember(request.AccountId).Role))
-            throw BillingRules.OwnerOrAdmin("see invoices");
+        var workspace = await _db.RequireSpendAsync(request.WorkspaceRef, request.AccountId, "see invoices", cancellationToken);
 
         var customer = await _db.WorkspaceBillings.AsNoTracking().Where(b => b.WorkspaceId == workspace.Id)
             .Select(b => b.StripeCustomerId).FirstOrDefaultAsync(cancellationToken);
@@ -292,9 +290,7 @@ public sealed class GetUpcomingInvoiceQueryHandler : IRequestHandler<GetUpcoming
     public async Task<UpcomingInvoiceDto> Handle(GetUpcomingInvoiceQuery request, CancellationToken cancellationToken)
     {
         BillingRules.EnsureEnabled(_options);
-        var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-        if (!BillingRules.CanSpend(workspace.RequireMember(request.AccountId).Role))
-            throw BillingRules.OwnerOrAdmin("see invoices");
+        var workspace = await _db.RequireSpendAsync(request.WorkspaceRef, request.AccountId, "see invoices", cancellationToken);
 
         var billing = await _db.WorkspaceBillings.AsNoTracking()
             .FirstOrDefaultAsync(b => b.WorkspaceId == workspace.Id, cancellationToken);

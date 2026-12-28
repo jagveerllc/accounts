@@ -161,11 +161,12 @@ public sealed class EmailDomainHandlers :
     }
 
     public Task<WorkspaceDto> Handle(JoinTeamByDomainCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async _ =>
+        _db.RetryTransactionAsync(async (_, ct) =>
         {
-            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, cancellationToken)
+            await _db.LockLiveAccountAsync(request.AccountId, ct);
+            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
-            var workspace = await _db.FindActiveAsync(request.WorkspaceRef, cancellationToken)
+            var workspace = await _db.FindActiveAsync(request.WorkspaceRef, ct)
                 ?? throw Workspace.NotFound();
             if (workspace.FindMember(account.Id) is not null)
                 return WorkspaceDto.From(workspace, account.Id);
@@ -173,13 +174,13 @@ public sealed class EmailDomainHandlers :
             // Only a Team that allows the domain of the caller's verified email exists for this caller.
             var domain = account.EmailVerified ? EmailDomains.Of(account.Email) : null;
             if (domain is null || workspace.IsPersonal ||
-                !await _db.AllowedEmailDomains.AnyAsync(d => d.WorkspaceId == workspace.Id && d.Domain == domain, cancellationToken))
+                !await _db.AllowedEmailDomains.AnyAsync(d => d.WorkspaceId == workspace.Id && d.Domain == domain, ct))
                 throw Workspace.NotFound();
 
-            var entitlements = await _entitlements.ForAsync(workspace, cancellationToken);
-            await _db.EnsureRoomForWorkspaceAsync(account.Id, cancellationToken);
+            var entitlements = await _entitlements.ForAsync(workspace, ct);
+            await _db.EnsureRoomForWorkspaceAsync(account.Id, ct);
             workspace.JoinByEmailDomain(account, domain, entitlements.Caps, Now);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(workspace, account.Id);
         }, cancellationToken);
 }

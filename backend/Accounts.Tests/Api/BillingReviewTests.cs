@@ -412,10 +412,18 @@ public class BillingReviewTests
         (await chaox.PostJsonAsync("/v1/usage/reservations", Usage(personal, ada, 10, "blocked"), HttpStatusCode.PaymentRequired))
             .Code().Should().Be("usage-limit");
 
+        // Its amount changes while it is open. Evidence that is sent changes nothing.
+        var updated = new { id = "dp_1", @object = "dispute", charge = charge.Id };
+        s.Stripe.Disputes["dp_1"] = new StripeDispute("dp_1", charge.Id, 3000, "under_review");
+        (await s.SendEventAsync("charge.dispute.updated", updated)).Should().Be("credit-restored");
+        (await PoolAsync(ada, personal)).Str("creditUsd").Should().Be("-10.000000");
+        (await s.SendEventAsync("charge.dispute.updated", updated)).Should().Be("nothing-to-reverse");
+
         // The merchant wins the dispute: what it took is back; what the refund took stays taken.
         s.Stripe.Disputes["dp_1"] = new StripeDispute("dp_1", charge.Id, 5000, "won");
         var closed = new { id = "dp_1", @object = "dispute", charge = charge.Id };
-        (await s.SendEventAsync("charge.dispute.closed", closed, "evt_won")).Should().Be("credit-restored");
+        (await s.SendEventAsync("charge.dispute.funds_reinstated", closed)).Should().Be("credit-restored", "it may come before the closing one");
+        (await s.SendEventAsync("charge.dispute.closed", closed, "evt_won")).Should().Be("nothing-to-reverse");
         (await s.SendEventAsync("charge.dispute.closed", closed, "evt_won")).Should().Be("duplicate");
         (await PoolAsync(ada, personal)).Str("creditUsd").Should().Be("0.000000");
         (await s.SendEventAsync("charge.dispute.created", new { id = "dp_1", @object = "dispute", charge = charge.Id }, "evt_late"))
@@ -490,6 +498,8 @@ public class BillingReviewTests
         stored.ReviewChargeId.Should().Be(charge.Id);
         stored.ReviewCents.Should().Be(500);
         stored.ReviewedAt.Should().BeNull();
+        (await s.SendEventAsync("charge.dispute.updated", first)).Should().Be("nothing-to-reverse");
+        review.Amounts.Should().Equal([500L], "more evidence is nothing to look at again");
         s.Stripe.Disputes[first.id] = s.Stripe.Disputes[first.id] with { Status = "won" };
         (await s.SendEventAsync("charge.dispute.closed", first, "evt_won")).Should().Be("credit-restored");
         (await s.SendEventAsync("charge.dispute.closed", first, "evt_won")).Should().Be("duplicate");

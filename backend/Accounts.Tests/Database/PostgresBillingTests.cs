@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Accounts.Application.Billing;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
@@ -20,32 +22,66 @@ public class PostgresBillingTests
         var url = $"/api/workspaces/{team}/billing";
         await owner.Client.PostJsonAsync(url + "/cancel", null, HttpStatusCode.OK);
 
-        // Hold the same lock as DeleteWorkspace, leaving its soft delete uncommitted.
-        await using var connection = new NpgsqlConnection(database.ConnectionString);
-        await connection.OpenAsync();
-        await using var tx = await connection.BeginTransactionAsync();
-        await using var delete = new NpgsqlCommand("""
-            SELECT 1 FROM "WorkspaceBillings" WHERE "WorkspaceId" = @id FOR UPDATE;
-            UPDATE "Workspaces" SET "DeletedAt" = now() WHERE "Id" = @id;
-            """, connection, tx);
-        delete.Parameters.AddWithValue("id", team);
-        await delete.ExecuteNonQueryAsync();
-
-        var pending = owner.Client.PostJsonAsync(url + "/credit", new { pack = "credit_pack_10" }, HttpStatusCode.NotFound);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        while (await database.ScalarAsync("""
-            SELECT count(*) FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%WorkspaceBillings%'
-            """) == 0)
-        {
-            if (pending.IsCompleted)
-                await pending;
-            await Task.Delay(25, timeout.Token);
-        }
-        await tx.CommitAsync();
-        (await pending).Code().Should().Be("workspace-not-found");
+        var refused = await WhileItWaitsAsync(database, team, """UPDATE "Workspaces" SET "DeletedAt" = now() WHERE "Id" = @id""",
+            () => owner.Client.PostJsonAsync(url + "/credit", new { pack = "credit_pack_10" }, HttpStatusCode.NotFound));
+        refused.Code().Should().Be("workspace-not-found");
         s.Stripe.PaymentCheckouts.Should().BeEmpty();
     }
+
+    [PostgresFact]
+    public async Task A_change_that_waited_is_refused_to_whoever_lost_the_role_meanwhile()
+    {
+        await using var database = TemporaryDatabase.Create();
+        await using var s = BillingSetup.Create(postgresConnectionString: database.ConnectionString);
+        var owner = new TestUser(s.Factory, "Owner");
+        var ada = new TestUser(s.Factory, "Ada");
+        var team = (await owner.CreateTeamAsync("Acme")).Str("id");
+        await owner.AddMemberAsync(team, ada, "viewer");
+        var url = $"/api/workspaces/{team}/billing";
+        const string demote = """UPDATE "WorkspaceMembers" SET "Role" = 'Member' WHERE "WorkspaceId" = @id AND "Role" = 'Owner'""";
+        await using var data = NpgsqlDataSource.Create(database.ConnectionString);
+        async Task RefusedAsync(string code, Func<Task<HttpResponseMessage>> change)
+        {
+            var refused = await WhileItWaitsAsync(database, team, demote, async () => await ApiExtensions.ReadAsync(await change(), HttpStatusCode.Forbidden));
+            refused.Code().Should().Be(code);
+            await using var again = data.CreateCommand("""UPDATE "WorkspaceMembers" SET "Role" = 'Owner' WHERE "Role" = 'Member'""");
+            await again.ExecuteNonQueryAsync();
+        }
+
+        var plan = new { product = "chaox", tier = "team", interval = "monthly", seats = 1 };
+        await RefusedAsync("owner-only", () => owner.Client.PostAsJsonAsync(url + "/checkout", plan));
+        // Somebody takes a seat while it waits: one is too few now.
+        var few = await WhileItWaitsAsync(database, team, """UPDATE "WorkspaceMembers" SET "Role" = 'Admin' WHERE "WorkspaceId" = @id AND "Role" = 'Viewer'""",
+            () => owner.Client.PostJsonAsync(url + "/checkout", plan, HttpStatusCode.BadRequest));
+        few.Code().Should().Be("seats-below-members");
+        s.Stripe.SubscriptionCheckouts.Should().BeEmpty();
+
+        var subscription = await s.SubscribeAsync(owner, team, "chaox", "team", seats: 3);
+        var updates = s.Stripe.Updates.Count;
+        await RefusedAsync("owner-only", () => owner.Client.PostAsync(url + "/cancel", null));
+        await RefusedAsync("insufficient-role", () => owner.Client.PutAsJsonAsync(url + "/on-demand", new { enabled = true, spendLimitUsd = 100_000 }));
+        await RefusedAsync("insufficient-role", () => owner.Client.PostAsJsonAsync(url + "/credit", new { pack = "credit_pack_10" }));
+        s.Stripe.Updates.Should().HaveCount(updates);
+        subscription.CancelAtPeriodEnd.Should().BeFalse();
+
+        await owner.Client.PostJsonAsync(url + "/cancel", null, HttpStatusCode.OK);
+        await RefusedAsync("owner-only", () => owner.Client.PostAsync(url + "/resume", null));
+        subscription.CancelAtPeriodEnd.Should().BeTrue();
+        await owner.Client.PostJsonAsync(url + "/resume", null, HttpStatusCode.OK);
+
+        await owner.Client.ConfirmPlanAsync(url + "/changes", new { products = new[] { "chaox" }, interval = "monthly", seats = 2 }, HttpStatusCode.OK);
+        await RefusedAsync("owner-only", () => owner.Client.DeleteAsync(url + "/changes/pending"));
+        (await owner.Client.GetJsonAsync(url)).GetProperty("subscription").GetProperty("pending").GetProperty("seats").GetInt32().Should().Be(2);
+    }
+
+    /// <summary>Another change holds the team's billing lock, as one does while it talks to Stripe, and changes the team (<c>@id</c>).</summary>
+    private static Task<JsonElement> WhileItWaitsAsync(TemporaryDatabase database, string team, string change, Func<Task<JsonElement>> request) =>
+        database.WhileItWaitsAsync("WorkspaceBillings", team, $"""
+            INSERT INTO "WorkspaceBillings" ("WorkspaceId", "Status", "Items", "CancelAtPeriodEnd", "OnDemandEnabled", "SpendLimitMicros", "Version")
+            VALUES (@id, 'None', '[]', FALSE, FALSE, 0, 0) ON CONFLICT ("WorkspaceId") DO NOTHING;
+            SELECT 1 FROM "WorkspaceBillings" WHERE "WorkspaceId" = @id FOR UPDATE;
+            {change};
+            """, request);
 
     [PostgresFact]
     public async Task SubscriptionChangesWebhooksAndOnDemand_OnPostgres()

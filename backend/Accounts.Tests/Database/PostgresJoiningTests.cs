@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Accounts.Application.ClaimSync;
 using Accounts.Application.Joining;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
@@ -42,6 +43,93 @@ public class PostgresJoiningTests
         (await factory.WithScopeAsync(sp => sp.GetRequiredService<IMediator>().Send(new PruneEndedInvitationsCommand())))
             .Should().Be(1, "the link was used up 98 days ago (and expired 91 days ago)");
         (await database.ScalarAsync("SELECT count(*) FROM \"InviteLinks\"")).Should().Be(0);
+    }
+
+    [PostgresFact]
+    public async Task WhoeverComesInSeveralWaysAtOnceStaysWithinWhatOnePersonMayHave()
+    {
+        await using var database = TemporaryDatabase.Create();
+        await using var factory = new AccountsApiFactory(
+            postgresConnectionString: database.ConnectionString, configureServices: AccountsApiFactory.FreeMemberLimit(20));
+        var ada = new TestUser(factory, "Ada", email: "ada@acme.com");
+        var adaId = await ada.AccountIdAsync();
+        var teams = new List<(TestUser Owner, string Url)>();
+        foreach (var name in new[] { "Bob", "Cleo", "Dan", "Eve" })
+        {
+            var owner = new TestUser(factory, name, email: $"{name.ToLowerInvariant()}@acme.com");
+            teams.Add((owner, $"/api/workspaces/{(await owner.CreateTeamAsync(name + "s", name.ToLowerInvariant() + "s")).Str("id")}"));
+        }
+        static async Task<int> SucceededAsync(params Task<HttpResponseMessage>[] requests)
+        {
+            var answers = await Task.WhenAll(requests);
+            answers.Should().OnlyContain(a => a.IsSuccessStatusCode || a.StatusCode == HttpStatusCode.Conflict);
+            return answers.Count(a => a.IsSuccessStatusCode);
+        }
+
+        // Ada owns two Teams on Free and may own one more. Five ways to get it, at the same time.
+        await ada.CreateTeamAsync("One", "one");
+        await ada.CreateTeamAsync("Two", "two");
+        foreach (var (owner, url) in teams.Take(3))
+            await owner.AddMemberAsync(url.Split('/')[^1], ada, "admin");
+        var ownership = await teams[3].Owner.InviteAsync(teams[3].Url.Split('/')[^1], ada.Email, "owner");
+        (await SucceededAsync(
+            teams[0].Owner.Client.PatchAsJsonAsync($"{teams[0].Url}/members/{adaId}", new { role = "owner" }),
+            teams[1].Owner.Client.PatchAsJsonAsync($"{teams[1].Url}/members/{adaId}", new { role = "owner" }),
+            teams[2].Owner.Client.PostAsJsonAsync($"{teams[2].Url}/transfer-ownership", new { accountId = adaId }),
+            ada.Client.PostAsJsonAsync("/api/invitations/accept", new { token = TestUser.TokenFrom(ownership.Str("acceptUrl")) }),
+            ada.Client.PostAsJsonAsync("/api/workspaces", new { name = "Three", slug = "three" }))).Should().Be(1);
+        (await database.ScalarAsync($"""SELECT count(*) FROM "WorkspaceMembers" m JOIN "Workspaces" w ON w."Id" = m."WorkspaceId" WHERE m."AccountId" = '{adaId}' AND m."Role" = 'Owner' AND w."Kind" = 'Team'"""))
+            .Should().Be(3);
+
+        // Finn is in as many workspaces as the apps learn of, but one. Three Teams let them in, at the same time.
+        var finn = new TestUser(factory, "Finn", email: "finn@acme.com");
+        await finn.HasOldTeamsAsync(WorkspacesClaimBuilder.MaxWorkspaces - 2);
+        var invitation = await teams[0].Owner.InviteAsync(teams[0].Url.Split('/')[^1], finn.Email);
+        var link = await teams[1].Owner.Client.PostJsonAsync(teams[1].Url + "/invite-links", new { maxUses = 3 }, HttpStatusCode.Created);
+        await teams[2].Owner.Client.PostJsonAsync(teams[2].Url + "/email-domains", new { domain = "acme.com" }, HttpStatusCode.Created);
+        (await SucceededAsync(
+            finn.Client.PostAsJsonAsync("/api/invitations/accept", new { token = TestUser.TokenFrom(invitation.Str("acceptUrl")) }),
+            finn.Client.PostAsJsonAsync("/api/invite-links/join", new { token = new Uri(link.Str("url")).AbsolutePath["/join/".Length..] }),
+            finn.Client.PostAsync($"/api/joinable-teams/{teams[2].Url.Split('/')[^1]}/join", null))).Should().Be(1);
+    }
+
+    [PostgresFact]
+    public async Task WhoeverWaitsForAnotherChangeOfAnAccountGoesByWhatItLeft()
+    {
+        await using var database = TemporaryDatabase.Create();
+        await using var factory = new AccountsApiFactory(
+            postgresConnectionString: database.ConnectionString, configureServices: AccountsApiFactory.FreeMemberLimit(20));
+        var (owner, ada) = (new TestUser(factory, "Owner"), new TestUser(factory, "Ada"));
+        var adaId = await ada.AccountIdAsync();
+        var team = (await owner.CreateTeamAsync("Acme", "acme")).Str("id");
+        await owner.AddMemberAsync(team, ada);
+        await ada.CreateTeamAsync("One");
+        await ada.CreateTeamAsync("Two");
+        const string locked = """SELECT 1 FROM "Accounts" WHERE "Id" = @id FOR UPDATE; """;
+        var member = $"/api/workspaces/{team}/members/{adaId}";
+
+        // The first of two clicks makes her an Owner, and with that she has as many Teams as she can. The second one changes nothing.
+        (await database.WhileItWaitsAsync("Accounts", adaId,
+            locked + """UPDATE "WorkspaceMembers" SET "Role" = 'Owner' WHERE "AccountId" = @id AND "Role" = 'Member'""",
+            () => owner.Client.PatchJsonAsync(member, new { role = "owner" }, HttpStatusCode.OK))).Str("role").Should().Be("owner");
+
+        // The same for someone who joins with the last workspace they can have.
+        var finn = new TestUser(factory, "Finn");
+        var finnId = await finn.AccountIdAsync();
+        await finn.HasOldTeamsAsync(WorkspacesClaimBuilder.MaxWorkspaces - 2);
+        var link = await owner.Client.PostJsonAsync($"/api/workspaces/{team}/invite-links", new { maxUses = 3 }, HttpStatusCode.Created);
+        var joined = await database.WhileItWaitsAsync("Accounts", finnId,
+            locked + $"""INSERT INTO "WorkspaceMembers" SELECT (jsonb_populate_record(m, jsonb_build_object('AccountId', @id, 'Role', 'Member'))).* FROM "WorkspaceMembers" m WHERE m."WorkspaceId" = '{team}' AND m."AccountId" = '{adaId}'""",
+            () => finn.Client.PostJsonAsync("/api/invite-links/join", new { token = new Uri(link.Str("url")).AbsolutePath["/join/".Length..] }, HttpStatusCode.OK));
+        joined.Str("id").Should().Be(team);
+
+        // She deletes her account meanwhile. That is no news about the account of the Owner who asks.
+        const string deleted = """DELETE FROM "WorkspaceMembers" WHERE "AccountId" = @id; UPDATE "Accounts" SET "DeletedAt" = now() WHERE "Id" = @id""";
+        (await database.WhileItWaitsAsync("Accounts", adaId, locked + deleted,
+            () => owner.Client.PatchJsonAsync(member, new { role = "owner" }, HttpStatusCode.NotFound))).Code().Should().Be("member-not-found");
+        (await database.WhileItWaitsAsync("Accounts", finnId, locked + deleted,
+            () => owner.Client.PostJsonAsync($"/api/workspaces/{team}/transfer-ownership", new { accountId = finnId }, HttpStatusCode.NotFound)))
+            .Code().Should().Be("member-not-found");
     }
 
     [PostgresFact]

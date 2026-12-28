@@ -39,8 +39,10 @@ only PostgreSQL has stays in `Infrastructure`.
 Every outbox is counted in the metrics (`GetOutboxBacklogQuery`). A new table with something about a person also goes into
 "Download your data" (a test fails otherwise) and into account deletion.
 
-`WithLockedBillingAsync` and `WithLockedLedgerAsync` take a row lock per workspace. `AccountsExecutionStrategy` retries
-transient errors, never a lock timeout (55P03), which becomes `503 busy`.
+`WithLockedBillingAsync` and `WithLockedLedgerAsync` take a row lock per workspace. A command that waits for one checks the role
+again once it has it (`RequireManageAsync`, `RequireSpendAsync`). What one person may have in total (workspaces, Teams on Free)
+is counted in a transaction that locks their account before it reads anything (`LockAccountAsync` in `RetryTransactionAsync`).
+`AccountsExecutionStrategy` retries transient errors, never a lock timeout (55P03), which becomes `503 busy`.
 
 ## Accounts and the claim
 

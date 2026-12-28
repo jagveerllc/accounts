@@ -32,6 +32,18 @@ public static class Persistence
     }
 
     /// <summary>
+    /// <see cref="RetryOnConflictAsync"/> with the whole operation in one transaction, so that a lock it takes holds until its
+    /// changes are saved. It starts from fresh state each time, also after a lost connection.
+    /// </summary>
+    public static Task<T> RetryTransactionAsync<T>(
+        this IAccountsDbContext db, Func<int, CancellationToken, Task<T>> operation, CancellationToken cancellationToken) =>
+        db.RetryOnConflictAsync(attempt => db.InTransactionAsync(ct =>
+        {
+            db.ClearChanges();
+            return operation(attempt, ct);
+        }, cancellationToken), cancellationToken);
+
+    /// <summary>
     /// True when the save failed on a unique index or primary key (PostgreSQL 23505, SQLite constraint
     /// UNIQUE/PRIMARY KEY). Checked by shape so this layer needs no database driver.
     /// </summary>

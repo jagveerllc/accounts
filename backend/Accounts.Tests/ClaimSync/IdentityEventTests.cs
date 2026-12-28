@@ -376,4 +376,37 @@ public class ClaimSyncSignalTests
         await second;
         (DateTime.UtcNow - started).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(90), "two wakes count once");
     }
+
+    [Fact]
+    public async Task AChangeInATransaction_WakesTheWorkerOnceItIsCommitted()
+    {
+        await using var factory = new AccountsApiFactory();
+        var ada = new TestUser(factory, "Ada");
+        var (adaId, team) = (await ada.AccountIdAsync(), (await ada.CreateTeamAsync("Acme")).Str("id"));
+        var signal = factory.Services.GetRequiredService<ClaimSyncSignal>();
+        await signal.WaitAsync(TimeSpan.Zero, default); // what came before
+        var woken = signal.WaitAsync(Timeout.InfiniteTimeSpan, default);
+
+        await factory.WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AccountsDbContext>();
+            async Task RenameAsync(string name, bool commit)
+            {
+                await db.InTransactionAsync(async ct =>
+                {
+                    db.ClearChanges();
+                    var workspace = await db.Workspaces.Include(w => w.Members).SingleAsync(w => w.Id == team, ct);
+                    workspace.Rename(adaId, name, factory.Time.GetUtcNow().UtcDateTime);
+                    await db.SaveChangesAsync(ct);
+                    await Task.Delay(50, ct);
+                    woken.IsCompleted.Should().BeFalse("nobody else can see the change yet");
+                    return commit ? true : throw new InvalidOperationException("rolled back");
+                }, default);
+            }
+
+            await FluentActions.Awaiting(() => RenameAsync("Lost", commit: false)).Should().ThrowAsync<InvalidOperationException>();
+            await RenameAsync("Kept", commit: true);
+        });
+        await woken.WaitAsync(TimeSpan.FromSeconds(5));
+    }
 }

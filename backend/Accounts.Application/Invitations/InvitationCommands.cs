@@ -78,34 +78,35 @@ public sealed class AcceptInvitationCommandHandler : IRequestHandler<AcceptInvit
     }
 
     public Task<WorkspaceDto> Handle(AcceptInvitationCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async _ =>
+        _db.RetryTransactionAsync(async (_, ct) =>
         {
+            await _db.LockLiveAccountAsync(request.AccountId, ct);
             var now = _time.GetUtcNow().UtcDateTime;
             var hash = InvitationTokens.Hash(request.Token);
             // Read the workspace version before loading mutable invitation state. A concurrent
             // resend or revoke must either be visible here or conflict when the member is added.
             var workspaceId = await _db.Invitations.AsNoTracking().Where(i => i.TokenHash == hash)
-                .Select(i => i.WorkspaceId).FirstOrDefaultAsync(cancellationToken)
+                .Select(i => i.WorkspaceId).FirstOrDefaultAsync(ct)
                 ?? throw PreviewInvitationQueryHandler.NotFound();
-            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, cancellationToken)
+            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
             var workspace = await _db.Workspaces.Include(w => w.Members)
-                .FirstOrDefaultAsync(w => w.Id == workspaceId && w.DeletedAt == null, cancellationToken)
+                .FirstOrDefaultAsync(w => w.Id == workspaceId && w.DeletedAt == null, ct)
                 ?? throw DomainException.Conflict("workspace-deleted", "This workspace no longer exists.");
 
             var invitation = await _db.Invitations.FirstOrDefaultAsync(
-                i => i.WorkspaceId == workspaceId && i.TokenHash == hash, cancellationToken)
+                i => i.WorkspaceId == workspaceId && i.TokenHash == hash, ct)
                 ?? throw PreviewInvitationQueryHandler.NotFound();
             if (invitation.AcceptedByAccountId == account.Id && workspace.FindMember(account.Id) is not null)
                 return WorkspaceDto.From(workspace, account.Id);
 
             invitation.Accept(account, now);
-            await _db.EnsureRoomForWorkspaceAsync(account.Id, cancellationToken);
-            var entitlements = await _entitlements.ForAsync(workspace, cancellationToken);
+            await _db.EnsureRoomForWorkspaceAsync(account.Id, ct);
+            var entitlements = await _entitlements.ForAsync(workspace, ct);
             if (invitation.Role == WorkspaceRole.Owner)
-                await _db.EnsureMayOwnAsync(_entitlements, entitlements, account.Id, cancellationToken);
+                await _db.EnsureMayOwnAsync(_entitlements, entitlements, account.Id, ct);
             workspace.AddMember(account, invitation.Role, entitlements.Caps, now);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(workspace, account.Id);
         }, cancellationToken);
 }

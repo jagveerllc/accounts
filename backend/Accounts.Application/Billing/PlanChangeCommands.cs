@@ -303,10 +303,12 @@ public sealed class PlanChangeCommandHandlers :
     public async Task<BillingDto> Handle(DiscardPendingChangeCommand request, CancellationToken cancellationToken)
     {
         var (workspace, role) = await LoadAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
+        const string action = "change the plan";
         if (!BillingRules.CanManage(role))
-            throw BillingRules.OwnerOnly("change the plan");
+            throw BillingRules.OwnerOnly(action);
         await _db.WithLockedBillingAsync(workspace.Id, async billing =>
         {
+            await _db.RequireManageAsync(workspace.Id, request.AccountId, action, cancellationToken);
             if (billing.PendingItems is { } dropped)
             {
                 billing.ClearPending();
@@ -321,10 +323,12 @@ public sealed class PlanChangeCommandHandlers :
     public async Task<BillingDto> Handle(SetCancelAtPeriodEndCommand request, CancellationToken cancellationToken)
     {
         var (workspace, role) = await LoadAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
+        var action = request.Cancel ? "cancel the subscription" : "resume the subscription";
         if (!BillingRules.CanManage(role))
-            throw BillingRules.OwnerOnly(request.Cancel ? "cancel the subscription" : "resume the subscription");
+            throw BillingRules.OwnerOnly(action);
         await _db.WithLockedBillingAsync(workspace.Id, async billing =>
         {
+            await _db.RequireManageAsync(workspace.Id, request.AccountId, action, cancellationToken);
             if (!billing.HasLiveSubscription)
                 throw BillingRules.NoSubscription();
             // Past the period end of a cancellation the plan has ended, even before Stripe's deletion event: Stripe
@@ -349,13 +353,15 @@ public sealed class PlanChangeCommandHandlers :
     public async Task<BillingDto> Handle(SetOnDemandCommand request, CancellationToken cancellationToken)
     {
         var (workspace, role) = await LoadAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
+        const string action = "change on-demand usage";
         if (!BillingRules.CanSpend(role))
-            throw BillingRules.OwnerOrAdmin("change on-demand usage");
+            throw BillingRules.OwnerOrAdmin(action);
         var onDemand = _catalog.Billing.OnDemand
             ?? throw DomainException.Conflict("on-demand-unavailable", "On-demand usage isn't offered.");
 
         await _db.WithLockedBillingAsync(workspace.Id, async billing =>
         {
+            await _db.RequireSpendAsync(workspace.Id, request.AccountId, action, cancellationToken);
             if (!PlanCalculator.IsEntitled(billing, Now, _options.PastDueGracePeriod))
                 throw BillingRules.PlanRequired("On-demand usage");
             if (request.Enabled && billing.OnDemandItemId is null)

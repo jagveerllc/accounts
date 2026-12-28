@@ -40,10 +40,8 @@ public sealed class CreateTeamCommandHandler : IRequestHandler<CreateTeamCommand
     }
 
     public Task<WorkspaceDto> Handle(CreateTeamCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(attempt => _db.InTransactionAsync(async ct =>
+        _db.RetryTransactionAsync(async (attempt, ct) =>
         {
-            _db.ClearChanges();
-            // One new Team of a person at a time, so that each counts the ones before it.
             await _db.LockLiveAccountAsync(request.AccountId, ct);
             var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
@@ -60,5 +58,5 @@ public sealed class CreateTeamCommandHandler : IRequestHandler<CreateTeamCommand
             _db.Workspaces.Add(team);
             await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(team, account.Id);
-        }, cancellationToken), cancellationToken);
+        }, cancellationToken);
 }

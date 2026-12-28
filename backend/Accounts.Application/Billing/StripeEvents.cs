@@ -120,7 +120,8 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
                 "customer.subscription.trial_will_end" => await TrialWillEndAsync(e, cancellationToken),
                 "charge.refunded" => await ReversalAsync(e, e.ObjectId, null, cancellationToken),
                 "refund.updated" or "refund.failed" when e.Charge != null => await ReversalAsync(e, e.Charge, null, cancellationToken),
-                "charge.dispute.created" or "charge.dispute.closed" => await ReversalAsync(e, null, e.ObjectId, cancellationToken),
+                "charge.dispute.created" or "charge.dispute.updated" or "charge.dispute.funds_reinstated" or "charge.dispute.closed" =>
+                    await ReversalAsync(e, null, e.ObjectId, cancellationToken),
                 _ => await RecordAsync(e, "ignored", cancellationToken)
             };
             _logger.LogInformation("Stripe event {EventId} ({Type}): {Outcome}", e.Id, e.Type, outcome);
@@ -342,7 +343,7 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     // a replay of invoice.paid, but cannot follow a new subscription or renewal.
     private async Task<string> SubscriptionRefundAsync(StripeEventInfo e, StripeCharge charge, StripeDispute? dispute, CancellationToken ct)
     {
-        if (e.Type == "charge.dispute.created" || dispute?.Status == "lost")
+        if (e.Type == "charge.dispute.created" || e.Type == "charge.dispute.closed" && dispute?.Status == "lost")
             return await SubscriptionDisputeAsync(e, charge, dispute?.Status == "lost", ct);
         if (e.Type is not ("charge.refunded" or "refund.updated") || charge.AmountRefundedCents != charge.AmountCents ||
             charge.VerifiedCustomerId is not { Length: > 0 } customer || charge.PaymentIntentId is not { Length: > 0 } intent ||
@@ -445,7 +446,8 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     /// or disputed (once per amount: <c>reversal:{charge}:...</c> grants). The balance may go negative, which blocks new
     /// reservations until more credit or the next period's included usage covers it. A dispute the merchant won, an
     /// inquiry closed without a chargeback and a refund that failed take nothing: what they took is given back (a
-    /// positive <c>reversal:</c> grant), down to what the other refunds and disputes still take.
+    /// positive <c>reversal:</c> grant), down to what the other refunds and disputes still take. Every event reads the
+    /// charge anew, so any of them corrects what an earlier one missed.
     /// </summary>
     private async Task<string> ReversalAsync(StripeEventInfo e, string? chargeId, string? disputeId, CancellationToken cancellationToken)
     {
@@ -529,20 +531,24 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
                     workspaceId, Money.FormatUsd(-deduct), e.Type, charge.Id);
             }
             var processed = ProcessedStripeEvent.Create(e.Id, e.Type, outcome, Now);
-            if (refunded > 0 && disputed > 0)
+            if (refunded > 0 && disputed > 0 && !IsRoutine(e, outcome))
                 processed.RequireCreditReview(charge.Id, reviewCents);
             _db.ProcessedStripeEvents.Add(processed);
             await _db.SaveChangesAsync(cancellationToken);
             return outcome;
         }, cancellationToken), cancellationToken);
 
-        if (result != "duplicate" && reviewCents > 0)
+        if (result != "duplicate" && reviewCents > 0 && !IsRoutine(e, result))
             _logger.LogError(LogEvents.CorrectByHand, "Check partial refund and dispute overlap for charge {Charge} (event {EventId}): " +
                 "refunded {RefundedCents} cents, disputed {DisputedCents} cents, reversal target {ReversedCents} cents, " +
                 "review up to {ReviewCents} additional cents",
                 charge.Id, e.Id, refunded, disputed, reversedCents, reviewCents);
         return result;
     }
+
+    /// <summary>Stripe also reports each piece of evidence. One that changes nothing asks nobody to look again.</summary>
+    private static bool IsRoutine(StripeEventInfo e, string outcome) =>
+        outcome == "nothing-to-reverse" && e.Type is "charge.dispute.updated" or "charge.dispute.funds_reinstated";
 
     /// <summary>What the charge's refunds took back or still will: failed and cancelled ones return the money to us.</summary>
     private async Task<long> RefundedCentsAsync(StripeCharge charge, CancellationToken cancellationToken)

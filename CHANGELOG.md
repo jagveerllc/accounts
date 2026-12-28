@@ -4,6 +4,14 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.33.1 (2026-12-28)
+
+- **Every event about a dispute counts.** `charge.dispute.updated` and `charge.dispute.funds_reinstated` adjust credit too, not only the
+  opening and the closing one. Evidence that changes no amount opens no review ([billing](docs/billing.md)).
+- A checkout or plan change that waits for another one checks the role and the seats again before it goes to Stripe.
+- Joining, creating or taking over several Teams at the same moment counts one by one against the limits for one person.
+- The apps learn of a changed role or plan right after it is saved.
+
 ## 0.33.0 (2026-12-27)
 
 - **Deleting a Team, transferring it, and making or inviting an Owner need a sign-in within the last 15 minutes**, as deleting an account does.

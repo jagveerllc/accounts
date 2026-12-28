@@ -181,25 +181,26 @@ public sealed class InviteLinkHandlers :
     }
 
     public Task<WorkspaceDto> Handle(JoinByInviteLinkCommand request, CancellationToken cancellationToken) =>
-        _db.RetryOnConflictAsync(async _ =>
+        _db.RetryTransactionAsync(async (_, ct) =>
         {
+            await _db.LockLiveAccountAsync(request.AccountId, ct);
             var now = Now;
             var hash = InvitationTokens.Hash(request.Token);
-            var link = await _db.InviteLinks.FirstOrDefaultAsync(l => l.TokenHash == hash, cancellationToken)
+            var link = await _db.InviteLinks.FirstOrDefaultAsync(l => l.TokenHash == hash, ct)
                 ?? throw NotFound();
-            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, cancellationToken)
+            var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
             var workspace = await _db.Workspaces.Include(w => w.Members)
-                .FirstOrDefaultAsync(w => w.Id == link.WorkspaceId && w.DeletedAt == null, cancellationToken)
+                .FirstOrDefaultAsync(w => w.Id == link.WorkspaceId && w.DeletedAt == null, ct)
                 ?? throw NotFound();
 
             if (workspace.FindMember(account.Id) is not null)
                 return WorkspaceDto.From(workspace, account.Id);
 
-            var entitlements = await _entitlements.ForAsync(workspace, cancellationToken);
-            await _db.EnsureRoomForWorkspaceAsync(account.Id, cancellationToken);
+            var entitlements = await _entitlements.ForAsync(workspace, ct);
+            await _db.EnsureRoomForWorkspaceAsync(account.Id, ct);
             workspace.JoinByInviteLink(account, link, entitlements.Caps, now);
-            await _db.SaveChangesAsync(cancellationToken);
+            await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(workspace, account.Id);
         }, cancellationToken);
 

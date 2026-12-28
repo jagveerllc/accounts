@@ -17,6 +17,26 @@ public static class BillingRules
 
     public static bool CanSpend(WorkspaceRole role) => role is WorkspaceRole.Owner or WorkspaceRole.Admin;
 
+    /// <summary>
+    /// Refuses whoever may not manage billing now. A change can wait for the billing lock while another one talks to Stripe,
+    /// so its handler asks again with the lock: they may have lost their role meanwhile, and the team may be gone.
+    /// </summary>
+    /// <returns>The workspace as it is now.</returns>
+    public static async Task<Workspace> RequireManageAsync(
+        this IAccountsDbContext db, string workspaceRef, string accountId, string action, CancellationToken cancellationToken)
+    {
+        var workspace = await db.GetForMemberAsync(workspaceRef, accountId, cancellationToken);
+        return CanManage(workspace.RequireMember(accountId).Role) ? workspace : throw OwnerOnly(action);
+    }
+
+    /// <summary>The same for what Admins may do too (<see cref="RequireManageAsync"/>).</summary>
+    public static async Task<Workspace> RequireSpendAsync(
+        this IAccountsDbContext db, string workspaceRef, string accountId, string action, CancellationToken cancellationToken)
+    {
+        var workspace = await db.GetForMemberAsync(workspaceRef, accountId, cancellationToken);
+        return CanSpend(workspace.RequireMember(accountId).Role) ? workspace : throw OwnerOrAdmin(action);
+    }
+
     public static DomainException OwnerOnly(string action) =>
         DomainException.Forbidden("owner-only", $"Only an Owner can {action}.");
 

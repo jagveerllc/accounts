@@ -5,6 +5,7 @@ using Accounts.Domain.Common;
 using Accounts.Domain.Usage;
 using Accounts.Domain.Workspaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Accounts.Infrastructure.Persistence;
 
@@ -18,20 +19,34 @@ public sealed partial class AccountsDbContext
         {
             await using var transaction = await Database.BeginTransactionAsync(ct);
             var result = await work(ct);
-            await transaction.CommitAsync(ct);
+            await CommitAsync(transaction, ct);
             return result;
         }, cancellationToken);
     }
 
+    /// <summary>Commits, and wakes the claim sync worker for what was queued: it couldn't see that before.</summary>
+    private async Task CommitAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        await transaction.CommitAsync(cancellationToken);
+        if (_queuedInTransaction)
+            _signal?.Wake();
+        _queuedInTransaction = false;
+    }
+
     public async Task LockLiveAccountAsync(string accountId, CancellationToken cancellationToken)
+    {
+        if (!await LockAccountAsync(accountId, cancellationToken))
+            throw DomainException.Forbidden("account-deleted", "The account no longer exists.");
+    }
+
+    public async Task<bool> LockAccountAsync(string accountId, CancellationToken cancellationToken)
     {
         if (Database.CurrentTransaction is null)
             throw new InvalidOperationException("An account lock needs a transaction.");
         var account = Database.IsNpgsql()
             ? Accounts.FromSqlInterpolated($"""SELECT * FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""")
             : Accounts.Where(a => a.Id == accountId);
-        if (await account.AsNoTracking().SingleOrDefaultAsync(cancellationToken) is not { IsDeleted: false })
-            throw DomainException.Forbidden("account-deleted", "The account no longer exists.");
+        return await account.AsNoTracking().SingleOrDefaultAsync(cancellationToken) is { IsDeleted: false };
     }
 
     public Task<bool> HasOpenCreatorMembershipAsync(string accountId, CancellationToken cancellationToken)
@@ -61,6 +76,7 @@ public sealed partial class AccountsDbContext
         ChangeTracker.Clear();
         _workspacesToSync.Clear();
         _notified.Clear();
+        _queuedInTransaction = false;
     }
 
     /// <summary>How long a ledger operation waits for another one on the same workspace before giving up (503 busy).</summary>
@@ -123,7 +139,7 @@ public sealed partial class AccountsDbContext
                 await SaveChangesAsync(ct);
             if (version != await BillingVersionAsync())
                 throw new DbUpdateConcurrencyException("Billing changed during a ledger operation.");
-            await transaction.CommitAsync(ct);
+            await CommitAsync(transaction, ct);
             return result;
         }, cancellationToken);
     }
@@ -165,7 +181,7 @@ public sealed partial class AccountsDbContext
                 .FromSqlInterpolated($"""SELECT * FROM "WorkspaceBillings" WHERE "WorkspaceId" = {workspaceId} FOR UPDATE""")
                 .SingleAsync(ct);
             var result = await work(billing);
-            await transaction.CommitAsync(ct);
+            await CommitAsync(transaction, ct);
             return result;
         }, cancellationToken);
     }

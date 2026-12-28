@@ -31,6 +31,7 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
 {
     private readonly TimeProvider _time;
     private readonly ClaimSyncSignal? _signal;
+    private bool _queuedInTransaction;
     private readonly ProductCatalog? _catalog;
     private readonly bool _billingEnabled;
 
@@ -204,7 +205,9 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
                 ChangeTracker.AcceptAllChanges();
         }
         _workspacesToSync.Clear();
-        if (queued)
+        if (queued && Database.CurrentTransaction is not null)
+            _queuedInTransaction = true;
+        else if (queued)
             _signal?.Wake();
         return result;
     }

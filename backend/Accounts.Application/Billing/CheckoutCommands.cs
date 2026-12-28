@@ -74,16 +74,14 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
     public async Task<RedirectDto> Handle(StartCheckoutCommand request, CancellationToken cancellationToken)
     {
         BillingRules.EnsureEnabled(_options);
-        var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-        if (!BillingRules.CanManage(workspace.RequireMember(request.AccountId).Role))
-            throw BillingRules.OwnerOnly("choose this workspace's plan");
-
+        const string action = "choose this workspace's plan";
+        var workspace = await _db.RequireManageAsync(request.WorkspaceRef, request.AccountId, action, cancellationToken);
         var billable = workspace.BillableMemberCount;
         BillingItem item;
+        IReadOnlyList<PlanItem> selected = [];
         if (request.LookupKey is { } offerKey)
         {
-            var selected = OfferSelection.Select([offerKey], _catalog, workspace.Kind, request.Seats ?? billable, request.CatalogRevision);
-            OfferSelection.CheckCapacity(workspace, selected, _catalog);
+            selected = OfferSelection.Select([offerKey], _catalog, workspace.Kind, request.Seats ?? billable, request.CatalogRevision);
             item = _catalog.Billing.FindItem(offerKey)!;
             if (request.Product.Length > 0 && request.Product != item.Product ||
                 request.Tier.Length > 0 && request.Tier != item.Tier ||
@@ -110,10 +108,7 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
             if (!_catalog.ProductsOf(item).All(admitted.Contains))
                 throw DomainException.Forbidden("instance-admission", "Join the selected instances before subscribing.");
         }
-        var seats = item.PerSeat ? request.Seats ?? billable : 1;
-        if (item.PerSeat && seats < billable)
-            throw DomainException.Invalid("seats-below-members",
-                $"{billable} members take a seat, so the plan needs at least {billable} seats.");
+        _ = SeatsFor(workspace); // Refuses before it waits for Stripe or the lock.
 
         await _prices.EnsureLoadedAsync(_gateway, cancellationToken);
         var price = _prices.Find(item.Key) ?? throw PlanChanges.PriceUnavailable(item.Key);
@@ -122,8 +117,8 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
         return await _db.WithLockedBillingAsync(workspace.Id, async billing =>
         {
             // Deleting a workspace closes its checkouts under this lock: none may open after that.
-            if (await _db.Workspaces.AsNoTracking().AnyAsync(w => w.Id == workspace.Id && w.DeletedAt != null, cancellationToken))
-                throw Workspace.NotFound();
+            var team = await _db.RequireManageAsync(workspace.Id, request.AccountId, action, cancellationToken);
+            var seats = SeatsFor(team);
             if (billing.HasLiveSubscription && billing.CancelledAt(now))
             {
                 // Its plan ended at the period end, but Stripe's deletion event hasn't arrived: Stripe says whether the
@@ -158,7 +153,7 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
             var idempotencyKey = $"checkout-{workspace.Id}-{previous ?? "none"}-{key}-" +
                                  expiresAt.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
 
-            var customer = await CustomerAsync(billing, workspace, request.AccountId, cancellationToken);
+            var customer = await CheckoutCustomers.EnsureAsync(_db, _gateway, billing, team, request.AccountId, cancellationToken);
             var success = BillingLinks.BillingPage(_app, workspace.Id, "checkout=success");
             var cancel = BillingLinks.BillingPage(_app, workspace.Id, "checkout=cancelled");
             var started = await _gateway.CreateSubscriptionCheckoutAsync(new SubscriptionCheckout(
@@ -168,14 +163,21 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
             await _db.SaveChangesAsync(cancellationToken);
             return new RedirectDto(started.Url);
         }, cancellationToken);
+
+        int SeatsFor(Workspace buyer)
+        {
+            OfferSelection.CheckCapacity(buyer, selected, _catalog);
+            var members = buyer.BillableMemberCount;
+            if (!item.PerSeat)
+                return 1;
+            var seats = request.Seats ?? members;
+            return seats >= members ? seats : throw DomainException.Invalid("seats-below-members",
+                $"{members} members take a seat, so the plan needs at least {members} seats.");
+        }
     }
 
     /// <summary>How long a subscription Checkout Session stays open at least (Stripe's minimum is 30 minutes).</summary>
     public static readonly TimeSpan CheckoutLifetime = TimeSpan.FromMinutes(31);
-
-    private async Task<string> CustomerAsync(
-        WorkspaceBilling billing, Workspace workspace, string accountId, CancellationToken cancellationToken) =>
-        await CheckoutCustomers.EnsureAsync(_db, _gateway, billing, workspace, accountId, cancellationToken);
 }
 
 /// <summary>Stripe Checkout settings the application needs (from <c>Stripe:AutomaticTax</c>).</summary>
@@ -244,9 +246,8 @@ public sealed class BuyCreditCommandHandler : IRequestHandler<BuyCreditCommand, 
     public async Task<RedirectDto> Handle(BuyCreditCommand request, CancellationToken cancellationToken)
     {
         BillingRules.EnsureEnabled(_options);
-        var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-        if (!BillingRules.CanSpend(workspace.RequireMember(request.AccountId).Role))
-            throw BillingRules.OwnerOrAdmin("buy credit");
+        const string action = "buy credit";
+        var workspace = await _db.RequireSpendAsync(request.WorkspaceRef, request.AccountId, action, cancellationToken);
         var pack = _catalog.Billing.CreditPacks.GetValueOrDefault(request.Pack.Trim().ToLowerInvariant())
             ?? throw DomainException.Invalid("invalid-credit-pack", "That credit pack isn't offered.");
 
@@ -261,11 +262,8 @@ public sealed class BuyCreditCommandHandler : IRequestHandler<BuyCreditCommand, 
         };
         return await _db.WithLockedBillingAsync(workspace.Id, async locked =>
         {
-            // Deletion closes open sessions under the same lock. Membership can change while we wait for Stripe's
-            // price or for that lock.
-            var team = await _db.GetForMemberAsync(workspace.Id, request.AccountId, cancellationToken);
-            if (!BillingRules.CanSpend(team.RequireMember(request.AccountId).Role))
-                throw BillingRules.OwnerOrAdmin("buy credit");
+            // Deletion closes open sessions under the same lock.
+            var team = await _db.RequireSpendAsync(workspace.Id, request.AccountId, action, cancellationToken);
 
             var customer = await CheckoutCustomers.EnsureAsync(_db, _gateway, locked, team, request.AccountId, cancellationToken);
             var url = await _gateway.CreatePaymentCheckoutAsync(new PaymentCheckout(
@@ -312,9 +310,8 @@ public sealed class CreatePortalSessionCommandHandler : IRequestHandler<CreatePo
     public async Task<RedirectDto> Handle(CreatePortalSessionCommand request, CancellationToken cancellationToken)
     {
         BillingRules.EnsureEnabled(_options);
-        var workspace = await _db.GetForMemberAsync(request.WorkspaceRef, request.AccountId, cancellationToken);
-        if (!BillingRules.CanManage(workspace.RequireMember(request.AccountId).Role))
-            throw BillingRules.OwnerOnly("manage payment methods and invoices");
+        var workspace = await _db.RequireManageAsync(
+            request.WorkspaceRef, request.AccountId, "manage payment methods and invoices", cancellationToken);
         var customer = await _db.WorkspaceBillings.AsNoTracking()
             .Where(b => b.WorkspaceId == workspace.Id)
             .Select(b => b.StripeCustomerId)
