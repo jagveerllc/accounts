@@ -228,10 +228,12 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
             var updated = Append(command, current.GetValueOrDefault(command.Scope));
             if (catalog.IsAyrport(request.Product))
             {
+                var unlimited = (await db.WithoutLimitsAsync([request.WorkspaceId], ct)).Count > 0;
                 // Where the right to serve comes from, null without one. Falling back to Free loses the plan's or the
                 // grant's right, as at a plan's end.
                 string? Source(OperatorDecision? value, bool suspended)
                 {
+                    if (unlimited) value = WithoutLimits.Decision(catalog, request.Product, request.WorkspaceId, value, now);
                     var state = ServingEntitlementService.Decide(catalog, billingOptions.Value.Enabled, request.Product,
                         billing, value, now, onFree: true);
                     if (suspended || !state.CanServe) return null;
@@ -279,6 +281,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         if (!await db.Workspaces.AnyAsync(w => w.Id == item.Target && w.DeletedAt == null, ct)) return;
         item.SettledAt = now;
         if (!catalog.IsAyrport(item.Scope) || !Publishes(item, catalog)) return;
+        if ((await db.WithoutLimitsAsync([item.Target], ct)).Count > 0) return;
         if (await db.OperatorDecisions.AsNoTracking().AnyAsync(d => d.Target == item.Target &&
             d.Scope == Suspension + item.Scope && d.Action == "suspend" && d.CreatedAt < end &&
             (d.ReplacedAt == null || d.ReplacedAt >= end), ct)) return;

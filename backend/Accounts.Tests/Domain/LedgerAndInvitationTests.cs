@@ -122,6 +122,21 @@ public class WorkspaceLedgerTests
     }
 
     [Fact]
+    public void UnlimitedUsage_StartsAndEndsAtOnce()
+    {
+        var ledger = Ledger(included: 10_000_000);
+        ledger.Charge(9_000_000);
+
+        ledger.ApplyGrant(IncludedUsage.Fixed(Money.MaxChargeMicros), October, November, November.AddMinutes(-50));
+        ledger.IncludedGrantedMicros.Should().Be(Money.MaxChargeMicros, "a share of the period would be a limit");
+        ledger.Charge(50_000_000).Should().Be(new UsageCharge(50_000_000, 50_000_000, 0, 0));
+
+        ledger.ApplyGrant(IncludedUsage.Fixed(20_000_000), October, November, November.AddMinutes(-40));
+        ledger.IncludedGrantedMicros.Should().Be(20_000_000);
+        ledger.Available(spendLimitMicros: null).Should().BeLessThanOrEqualTo(0);
+    }
+
+    [Fact]
     public void AnUnpaidPeriod_IsCappedAtWhatWasUsed_UntilPaid_ThenTheWholeGrantIsBack()
     {
         var ledger = WorkspaceLedger.Create("ws_x", October);

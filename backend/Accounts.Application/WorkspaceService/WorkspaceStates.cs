@@ -128,7 +128,8 @@ public sealed class WorkspaceStates
             included?.Features ?? [],
             included?.Limits ?? new Dictionary<string, int>(),
             billing?.PaidThrough,
-            Earliest(ValidUntil(billing, now), entitlement?.GrantEnds),
+            // Without limits the plan's end changes nothing.
+            Earliest(entitlements.UsageUnlimited ? null : ValidUntil(billing, now), entitlement?.GrantEnds),
             workspace.Agents.Where(a => a.Product == product)
                 .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id, StringComparer.Ordinal)
                 .Select(AgentState.From)

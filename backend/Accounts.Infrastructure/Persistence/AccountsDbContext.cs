@@ -1,4 +1,5 @@
 using Accounts.Application.Abstractions;
+using Accounts.Application.Accounts;
 using Accounts.Application.Billing;
 using Accounts.Application.Catalog;
 using Accounts.Application.ClaimSync;
@@ -37,14 +38,17 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
 
     public AccountsDbContext(
         DbContextOptions<AccountsDbContext> options, TimeProvider? time = null, ClaimSyncSignal? signal = null,
-        ProductCatalog? catalog = null, IOptions<BillingOptions>? billing = null)
+        ProductCatalog? catalog = null, IOptions<BillingOptions>? billing = null, IOptions<OperatorOptions>? operators = null)
         : base(options)
     {
         _time = time ?? TimeProvider.System;
         _signal = signal;
         _catalog = catalog;
         _billingEnabled = billing?.Value.Enabled ?? true;
+        UnlimitedSubjects = operators?.Value.Unlimited ?? [];
     }
+
+    public IReadOnlyCollection<string> UnlimitedSubjects { get; }
 
     public DbSet<Account> Accounts => Set<Account>();
 

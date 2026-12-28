@@ -87,6 +87,8 @@ config:
   operator:
     # The people who run this installation, by their Keycloak user ID: they decide on reports and on who gets in.
     subjects: []
+    # Those of them whose own workspaces have no limits, in any app.
+    unlimited: []
   # Origins the account center may send users back to with ?return=, e.g. [https://app.example.com]. Anything else is ignored.
   returnUrlOrigins: []
   # Each product's app and website in this environment, by its key in the catalog (App:ProductLinks): the Apps menu

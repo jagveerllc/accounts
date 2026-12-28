@@ -228,6 +228,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 1000000
+          },
+          "visitorDownloadsMb": {
+            "type": "integer",
+            "minimum": 512,
+            "maximum": 52428
           }
         }
       },
@@ -550,8 +555,25 @@
         },
         "navigation": {
           "allOf": [
-            { "$ref": "#/definitions/settings/navigation" },
-            { "not": { "anyOf": [{ "required": ["order"] }, { "required": ["hidden"] }] } }
+            {
+              "$ref": "#/definitions/settings/navigation"
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "order"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "hidden"
+                    ]
+                  }
+                ]
+              }
+            }
           ]
         },
         "forwardedHeaders": {
@@ -574,6 +596,14 @@
           "additionalProperties": false,
           "properties": {
             "subjects": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            },
+            "unlimited": {
               "type": "array",
               "items": {
                 "type": "string",

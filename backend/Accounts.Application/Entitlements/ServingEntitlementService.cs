@@ -84,8 +84,15 @@ public sealed class ServingEntitlementService(
         var decisions = await db.OperatorDecisions.AsNoTracking().Where(d => d.ReplacedAt == null &&
             (d.Scope == product || d.Scope == holdScope && d.Action == "suspend") &&
             ids.Contains(d.Target)).ToListAsync(ct);
-        return decisions.GroupBy(d => d.Target).ToDictionary(g => g.Key,
+        var current = decisions.GroupBy(d => d.Target).ToDictionary(g => g.Key,
             g => g.OrderByDescending(d => d.Action == "suspend").First());
+        var now = clock.GetUtcNow().UtcDateTime;
+        foreach (var id in await db.WithoutLimitsAsync(ids, ct))
+        {
+            if (WithoutLimits.Decision(catalog, product, id, current.GetValueOrDefault(id), now) is { } counts)
+                current[id] = counts;
+        }
+        return current;
     }
 
     /// <summary>One answer per workspace asked about, in that order, with the ID as asked.</summary>

@@ -44,5 +44,9 @@ public static class CatalogHash
         }
     }
 
+    /// <summary>Who has no limits (<see cref="Entitlements.WithoutLimits"/>), in any order.</summary>
+    public static string OfPeople(IEnumerable<string> subs) =>
+        Hash(JsonSerializer.Serialize(subs.Order(StringComparer.Ordinal)));
+
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

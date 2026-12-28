@@ -1,4 +1,5 @@
 using Accounts.Application.Abstractions;
+using Accounts.Application.Accounts;
 using Accounts.Application.Catalog;
 using Accounts.Application.ClaimSync;
 using Accounts.Application.Common;
@@ -19,9 +20,10 @@ public sealed class CatalogClaimsTests
     private static readonly TimeSpan Timeout = RefreshClaimsForCatalogCommand.HeartbeatTimeout;
 
     /// <summary>One API process: its catalog, start time and metrics, on the factory's database and clock.</summary>
-    private sealed class Process(AccountsApiFactory factory, Action<CatalogOptions>? change = null)
+    private sealed class Process(AccountsApiFactory factory, Action<CatalogOptions>? change = null, params string[] unlimited)
     {
-        private readonly CatalogFingerprint _fingerprint = new(new ProductCatalog(Catalog(change)), factory.Time);
+        private readonly CatalogFingerprint _fingerprint = new(
+            new ProductCatalog(Catalog(change)), Options.Create(new OperatorOptions { Unlimited = unlimited }), factory.Time);
 
         public OperationalMetrics Metrics { get; } = new();
 
@@ -110,6 +112,19 @@ public sealed class CatalogClaimsTests
         }
         factory.Time.Advance(Timeout);
         (await next.RoundAsync()).Should().Be(1, "the old one is gone");
+    }
+
+    [Fact]
+    public async Task Claims_are_refreshed_when_someone_gets_or_loses_unlimited_workspaces()
+    {
+        await using var factory = await OneAccountAsync();
+        await new Process(factory).RoundAsync();
+        factory.Time.Advance(TimeSpan.FromHours(1));
+        (await new Process(factory, null, "sub-ada", "sub-bob").RoundAsync()).Should().Be(1);
+        factory.Time.Advance(TimeSpan.FromHours(1));
+        (await new Process(factory, null, "sub-bob", "sub-ada").RoundAsync()).Should().Be(0, "the order means nothing");
+        factory.Time.Advance(TimeSpan.FromHours(1));
+        (await new Process(factory).RoundAsync()).Should().Be(1);
     }
 
     [Fact]

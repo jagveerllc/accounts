@@ -82,6 +82,9 @@ public interface IAccountsDbContext
 
     DbSet<OperatorDecision> OperatorDecisions { get; }
 
+    /// <summary>The people whose own workspaces have no limits (<c>Operator:Unlimited</c>).</summary>
+    IReadOnlyCollection<string> UnlimitedSubjects { get; }
+
     void AddServingLoss(ServingLossEvent loss);
 
     DbSet<ServingDeadline> ServingDeadlines { get; }

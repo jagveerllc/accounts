@@ -1,3 +1,4 @@
+using Accounts.Application.Entitlements;
 using Accounts.Domain.Billing;
 using Accounts.Domain.ClaimSync;
 using Accounts.Domain.Entitlements;
@@ -49,7 +50,15 @@ public sealed partial class AccountsDbContext
         {
             if (entry.State is EntityState.Added or EntityState.Deleted ||
                 (entry.State == EntityState.Modified && entry.Property(m => m.Role).IsModified))
+            {
                 accounts.Add(entry.Entity.AccountId);
+                // A workspace without limits gets its plan's back when who created it no longer owns it.
+                if (entry.State != EntityState.Added && await this.IsUnlimitedAsync(entry.Entity.AccountId, cancellationToken))
+                {
+                    revised.Add(entry.Entity.WorkspaceId);
+                    _workspacesToSync.Add(entry.Entity.WorkspaceId);
+                }
+            }
         }
 
         var workspaces = new HashSet<string>(_workspacesToSync, StringComparer.Ordinal);

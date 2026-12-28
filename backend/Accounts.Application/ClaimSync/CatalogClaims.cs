@@ -1,20 +1,27 @@
 using Accounts.Application.Abstractions;
+using Accounts.Application.Accounts;
 using Accounts.Application.Catalog;
 using Accounts.Application.Common;
+using Accounts.Application.Entitlements;
 using Accounts.Domain.ClaimSync;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Accounts.Application.ClaimSync;
 
-/// <summary>This process's catalog and start time.</summary>
-public sealed class CatalogFingerprint(ProductCatalog catalog, TimeProvider time)
+/// <summary>This process's catalog, with who has no limits (<see cref="WithoutLimits"/>), and its start time.</summary>
+public sealed class CatalogFingerprint(ProductCatalog catalog, IOptions<OperatorOptions> operators, TimeProvider time)
 {
-    public string Value => catalog.Revision;
+    private readonly string _unlimited = operators.Value.Unlimited is { Length: > 0 } people
+        ? "+" + CatalogHash.OfPeople(people)
+        : "";
 
-    public string Claims => catalog.ClaimsRevision;
+    public string Value => catalog.Revision + _unlimited;
+
+    public string Claims => catalog.ClaimsRevision + _unlimited;
 
     public DateTime ProcessStartedAt { get; } = time.GetUtcNow().UtcDateTime;
 

@@ -57,11 +57,12 @@ public sealed class EntitlementService
     {
         var ids = workspaces.Select(w => w.Id).Distinct().ToList();
         var plans = await _plans.GetPlansAsync(ids, cancellationToken);
-        var decisions = await DecisionsAsync(ids, cancellationToken);
+        var (decisions, unlimited) = await DecisionsAsync(ids, cancellationToken);
         return workspaces.DistinctBy(w => w.Id).ToDictionary(w => w.Id, w =>
         {
             var plan = plans.GetValueOrDefault(w.Id);
             var computed = EntitlementCalculator.Compute(_catalog, w.Kind, w.BillableMemberCount, plan);
+            if (unlimited.Contains(w.Id)) computed = WithoutLimits.Lift(computed, w.Kind);
             return computed with { Products = Apply(computed.Products, plan, decisions[w.Id]) };
         });
     }
@@ -71,7 +72,7 @@ public sealed class EntitlementService
         IReadOnlyCollection<string> workspaceIds, CancellationToken cancellationToken)
     {
         var plans = await _plans.GetPlansAsync(workspaceIds, cancellationToken);
-        var decisions = await DecisionsAsync(workspaceIds, cancellationToken);
+        var (decisions, _) = await DecisionsAsync(workspaceIds, cancellationToken);
         return workspaceIds.ToDictionary(id => id, id =>
         {
             var plan = plans.GetValueOrDefault(id);
@@ -80,15 +81,26 @@ public sealed class EntitlementService
         });
     }
 
-    private async Task<ILookup<string, OperatorDecision>> DecisionsAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
+    private async Task<(ILookup<string, OperatorDecision> Decisions, IReadOnlySet<string> Unlimited)> DecisionsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct)
     {
         if (_db == null || ids.Count == 0)
-            return Array.Empty<OperatorDecision>().ToLookup(d => d.Target);
+            return (Array.Empty<OperatorDecision>().ToLookup(d => d.Target), new HashSet<string>());
         var now = _clock.GetUtcNow().UtcDateTime;
         var rows = await _db.OperatorDecisions.AsNoTracking().Where(d => ids.Contains(d.Target) &&
             d.ReplacedAt == null && (d.ExpiresAt == null || d.ExpiresAt > now) &&
             (d.Action == "grant" || d.Action == "suspend")).ToListAsync(ct);
-        return rows.ToLookup(d => d.Target);
+        var unlimited = await _db.WithoutLimitsAsync(ids, ct);
+        foreach (var id in unlimited)
+        {
+            foreach (var product in _catalog.Products.Keys)
+            {
+                var made = rows.Find(d => d.Target == id && d.Scope == product);
+                if (made != null) rows.Remove(made);
+                if (WithoutLimits.Decision(_catalog, product, id, made, now) is { } counts) rows.Add(counts);
+            }
+        }
+        return (rows.ToLookup(d => d.Target), unlimited);
     }
 
     // Manual access never creates purchased seats, meter credit or proof of payment.
@@ -105,7 +117,7 @@ public sealed class EntitlementService
                 _catalog.FindProduct(row.Scope)?.Tiers.GetValueOrDefault(key) is not { } profile) continue;
             var badge = purchased && existing.TryGetValue(row.Scope, out var paid) && paid.Features.Contains(WithoutBilling.PaidBadge);
             result[row.Scope] = new ProductEntitlement(row.Scope, key,
-                profile.Features.Where(f => f != WithoutBilling.PaidBadge || badge).ToArray(), profile.Limits)
+                profile.Features.Where(f => f != WithoutBilling.PaidBadge || badge).ToArray(), WithoutLimits.Limits(row, profile.Limits))
             {
                 GrantEnds = row.ExpiresAt
             };

@@ -36,6 +36,8 @@ public static class WorkspaceAllowance
         this IAccountsDbContext db, EntitlementService entitlements, string accountId, DateTime now, CancellationToken cancellationToken)
     {
         await db.EnsureRoomForWorkspaceAsync(accountId, cancellationToken);
+        if (await db.IsUnlimitedAsync(accountId, cancellationToken))
+            return;
         if (await db.FreeTeamsLimitAsync(entitlements, accountId, cancellationToken) is { } limit)
             throw DomainException.Conflict("too-many-free-teams",
                 $"You can own {limit} teams on Free. Choose a plan for one of them, or delete one you no longer need first.");

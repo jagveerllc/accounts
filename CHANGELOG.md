@@ -4,6 +4,16 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.34.0 (2026-12-28)
+
+- **Whoever runs an installation can have workspaces without limits.** `Operator:Unlimited` (chart `config.operator.unlimited`) names
+  people of `Operator:Subjects`. Each workspace that they created and still own, new ones included, has the Enterprise tier in every app,
+  included usage without an end and any number of members. Everybody else keeps their plan, also in a Team that makes such a person an
+  Owner. It is empty by default ([configuration](docs/configuration.md#your-installation)).
+- The apps also drop their own caps on AI in an hour or a day in those workspaces. The claim says so with `usage` under `unlimited`. This
+  needs Arxtic 0.41.0, Biostox 0.33.0 and Xygnal 0.22.0.
+- The shared packages are 0.1.5.
+
 ## 0.33.1 (2026-12-28)
 
 - **Every event about a dispute counts.** `charge.dispute.updated` and `charge.dispute.funds_reinstated` adjust credit too, not only the

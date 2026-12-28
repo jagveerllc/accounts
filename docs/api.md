@@ -543,7 +543,8 @@ feed takes it from the client.
 - `workspaceState` is `active`, `suspended` (an operator's hold, or the whole product suspended), `deleted` or `unknown`
   (never created, or not a workspace ID). Only `deleted` means the workspace is gone: missing billing data never
   authorizes a cleanup. In the other three states `canServe` is false, there are no dates and `limits` is `{}`.
-- `grantSource` says where the right comes from: `subscription`, `manual` (an operator's grant), `free` or `none`.
+- `grantSource` says where the right comes from: `subscription`, `manual` (an operator's grant, or
+  [`Operator:Unlimited`](configuration.md#your-installation)), `free` or `none`.
 - `permanent` is true for a right without an end date (Free's, or a grant without a deadline). Any other right has an
   exclusive `validUntil`.
 - `endedAt` is when the last right ended, null while one lasts or when there never was one. Ayrport counts how long it
@@ -845,7 +846,8 @@ The control plane writes one claim per product to the Keycloak user attributes `
 each product client's mapper emits its own as the access-token claim `workspaces` (saas-design.md 12.6, 12.15). Compact JSON, at most 50 workspaces, Personal first and then by name
 (case-insensitive). Deleted workspaces are left out. Each entry lists every workspace the account belongs to, with
 only that product under `products` (empty when the workspace doesn't include it). `limits` holds the finite limits and
-`unlimited` the names of the others, so together they name every limit of the product. Personal workspaces carry no
+`unlimited` the names of the others, so together they name every limit of the product. In the workspaces of
+`Operator:Unlimited`, `unlimited` also has `usage`: there the product drops its own caps on AI in an hour or a day. Personal workspaces carry no
 `members` limit: they always have exactly one member. Claims are people's only: agents are never in them (products read their agents
 from the workspace service API).
 

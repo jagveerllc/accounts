@@ -10,6 +10,9 @@ public sealed class OperatorOptions
 {
     public const string SectionName = "Operator";
     public string[] Subjects { get; set; } = [];
+
+    /// <summary>Those of them whose own workspaces have no limits (<see cref="Entitlements.WithoutLimits"/>).</summary>
+    public string[] Unlimited { get; set; } = [];
 }
 
 /// <summary>One authority per installation. The persisted scope includes the issuer to prevent subject collisions.</summary>

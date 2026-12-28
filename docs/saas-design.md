@@ -89,6 +89,12 @@ for hosted plan terms. `deploy/catalog.example.json` is for development, Compose
   Stripe ID. `scripts/stripe-bootstrap` creates the products, prices, meter and portal configuration from the
   catalog; readiness fails while a lookup key has no active price.
 - **Credit packs** are one-time payments; the bought amount becomes credit.
+- **Whoever runs an installation needs no plan** (`Operator:Unlimited`). A workspace that such a person created and still
+  owns has the Enterprise tier in every app, included usage without an end and no members limit. They can create as
+  many Teams as fit into 50 workspaces. A plan bought there stays with its seats and its bill, and its end takes nothing
+  offline. An operator's suspension, or a grant with `override`, still comes first. What isn't part of a plan stays for
+  everybody: request rates, file sizes and what Enterprise caps. The claim lists `usage` under `unlimited` for such a workspace,
+  and then an app's own caps on AI in an hour or a day don't stop it either.
 
 The sites maintain a separate price list. Check it against the deployed catalog and active Stripe prices when
 an offer changes. Checkout links go to the account center (12.6), where Stripe supplies each item's current price.

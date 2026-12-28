@@ -38,6 +38,7 @@ expect_refused "...secured in a way it knows" "security" --set config.email.smtp
 expect_has "...whose password is optional" "$(setting Email__Smtp__Password -f "$ci/live-values.yaml")" "name: accounts-secrets" "key: smtp-password" "optional: true"
 expect_refused "bug reports go to an address" "/config/bugReports/email" --set config.bugReports.email=bugs
 expect_has "each section is the server's of the same name" "$server" "name: App__Environment" 'value: "Staging"' "name: Operator__Subjects__0" \
+  "name: Operator__Unlimited__0" \
   "name: Stripe__PortalConfigurationId" 'value: "bpc_1example"' "name: Billing__PastDueGracePeriod" 'value: "3.00:00:00"' "name: ClaimSync__BatchSize" 'value: "100"' \
   "name: Email__Smtp__Security" 'value: "tls"' "name: BugReports__Email" 'value: "bugs@example.org"' "name: Usage__RememberDeletedAccounts" "name: Connectors__AdditionalRedirects__0__RedirectUri" "name: Connectors__GeminiApps__0__Product" 'value: "chaox"' \
   "name: Connectors__GeminiApps__0__Callback" "name: Worker__Enabled"

@@ -1,3 +1,5 @@
+using Accounts.Domain.Common;
+
 namespace Accounts.Domain.Usage;
 
 /// <summary>
@@ -131,7 +133,8 @@ public sealed class WorkspaceLedger
     /// ledger:
     /// <list type="bullet">
     /// <item>first use in a period: the plan's whole amount;</item>
-    /// <item>a higher plan: the difference times the share of the period left; a lower plan: nothing changes;</item>
+    /// <item>a higher plan: the difference times the share of the period left; a lower plan: nothing changes;
+    /// unlimited usage starts and ends at once;</item>
     /// <item>the period is unpaid: capped at what is used by then (at least the unpaid allowance); paid: no cap, so
     /// the whole grant is back, not prorated.</item>
     /// </list>
@@ -148,7 +151,12 @@ public sealed class WorkspaceLedger
         {
             granted = IncludedGrantedMicros;
             plan = IncludedPlanMicros;
-            if (included.FullPeriodMicros > plan)
+            if (included.FullPeriodMicros != plan && Math.Max(included.FullPeriodMicros, plan) >= Money.MaxChargeMicros)
+            {
+                // Unlimited usage isn't bought for a part of the period: it starts and ends whole.
+                granted = plan = included.FullPeriodMicros;
+            }
+            else if (included.FullPeriodMicros > plan)
             {
                 granted += Prorate(included.FullPeriodMicros - plan, periodStart, periodEnd, now);
                 plan = included.FullPeriodMicros;

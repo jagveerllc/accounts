@@ -59,6 +59,14 @@ public class StartupValidationTests
             .Should().Contain("Keycloak:BaseUrl").And.Contain("Keycloak:ClientSecret");
     }
 
+    [Fact]
+    public void OnlyOperators_MayHaveNoLimits()
+    {
+        StartError(new() { ["Operator:Subjects:0"] = "someone", ["Operator:Unlimited:0"] = "someone-else" })
+            .Should().BeOfType<OptionsValidationException>().Which.Message.Should().Contain("Operator:Unlimited");
+        StartError(new() { ["Operator:Subjects:0"] = "someone", ["Operator:Unlimited:0"] = "someone" }).Should().BeNull();
+    }
+
     [Theory]
     [InlineData("Privacy:HashSecret")]
     [InlineData("Privacy:PreviousHashSecrets:0")]

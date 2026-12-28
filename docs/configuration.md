@@ -29,6 +29,7 @@ These sections are the same in Accounts and every app. In the chart they are `co
 | Key | Default | Notes |
 |---|---|---|
 | `Operator:Subjects` | `[]` | The people (`sub`) who run this installation. They decide on reports and appeals (`/moderation`, saas-design.md 12.18), control access to the apps (`/operator`) and settle held marketplace payments (`/marketplace`). Nobody sees reports while it is empty. |
+| `Operator:Unlimited` | `[]` | Only in Accounts: those of them whose own workspaces no plan limits. Each workspace that they created and still own, new ones included, has the Enterprise tier in every app, included usage without an end and any number of people. Somebody else's Team doesn't get this by making them an Owner. Without a card behind it, what they use is on you. [saas-design.md](saas-design.md#123-catalog-and-pricing) has what still applies. |
 | `Instance:Admission` | `open` | Who may create an account: `open` (anyone who can sign in), `invite`, `approval` or `closed`. Anything but `open` needs an operator. [api.md](api.md#who-may-use-the-installation) has the rules. |
 | `Instance:InvitedSubjects`, `Instance:ApprovedSubjects` | `[]` | People (`sub`) let in with `invite` and `approval` before any operator decides. |
 | `Instance:Name`, `:Description` | `Jagveer account` | What the account center calls itself. Emails have their own sender name (`Email:FromName`). |

@@ -128,7 +128,10 @@ public static class ServiceRegistration
         services.AddScoped<DeletedAccountUsages>();
         services.AddSingleton(sp => new ReservedHandles(
             sp.GetRequiredService<ProductCatalog>(), InstanceConfigurationReader.ReadAccounts(sp.GetRequiredService<IConfiguration>()).Instance.Name));
-        services.AddOptions<OperatorOptions>().Bind(configuration.GetSection(OperatorOptions.SectionName));
+        services.AddOptions<OperatorOptions>()
+            .Bind(configuration.GetSection(OperatorOptions.SectionName))
+            .Validate(o => o.Unlimited.All(o.Subjects.Contains), "Operator:Unlimited may only name people of Operator:Subjects.")
+            .ValidateOnStart();
         services.AddOptions<AdmissionOptions>()
             .Bind(configuration.GetSection("Instance"))
             .Configure<IOptions<OperatorOptions>>((o, operators) => o.Operators = operators.Value.Subjects)

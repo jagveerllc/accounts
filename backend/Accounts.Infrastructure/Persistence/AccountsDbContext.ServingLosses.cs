@@ -41,6 +41,7 @@ public sealed partial class AccountsDbContext
             ? await ServingDeadlines.Where(d => d.InstanceId == product && ids.Contains(d.WorkspaceId))
                 .ToDictionaryAsync(d => d.WorkspaceId, ct)
             : [];
+        var unlimited = await this.WithoutLimitsAsync(ids, ct);
         foreach (var entry in changed)
         {
             var row = deadlines.GetValueOrDefault(entry.Entity.WorkspaceId);
@@ -60,6 +61,12 @@ public sealed partial class AccountsDbContext
                     });
             }
             var next = AyrportServingSchedule.Deadline(entry.Entity, _catalog!, now, product);
+            // It serves with or without a plan.
+            if (unlimited.Contains(entry.Entity.WorkspaceId))
+            {
+                SetDeadline(next);
+                continue;
+            }
             // A paid offer can cover Ayrport without granting publication. Like the availability
             // API, prefer that profile to a complimentary grant unless the operator explicitly overrode it.
             // A first purchase can therefore end serving even when no paid deadline existed before.

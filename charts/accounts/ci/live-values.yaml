@@ -4,6 +4,7 @@ config:
   appEnvironment: Staging
   operator:
     subjects: [4e68f793-0000-4000-8000-000000000000]
+    unlimited: [4e68f793-0000-4000-8000-000000000000]
   returnUrlOrigins: [https://app.chaox.example.org, https://app.arxtic.example.org]
   productLinks:
     chaox: { appUrl: https://app.chaox.example.org, siteUrl: https://chaox.example.org }
