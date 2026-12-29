@@ -10,8 +10,8 @@ The account center, product services and optional connectors share one host.
   (`http://<release>-api.<namespace>.svc.cluster.local:8080/v1/usage`); it isn't routed publicly.
 - **Workspace service API** (`/v1/workspaces`, `/v1/accounts`): for the products' backends too, with the same kind of
   token: reads of workspaces and people's memberships, and the products' agents. Cluster-internal as well.
-- **Entitlement API** (`/v1/entitlements`): for Ayrport's backend, with the same kind of token: workspaces, roles,
-  publishing rights and limits, and the serving-loss feed. Cluster-internal as well.
+- **Entitlement API** (`/v1/entitlements`) lets backends check workspaces, roles, publishing rights and limits,
+  and read the serving-loss feed. These routes also require a service token and stay internal to the cluster.
 - **Reports** (`/v1/reports`, `/v1/report-decisions`): for every product's backend: what people report, and what to
   hide or show again. Cluster-internal as well.
 - **Profiles** (`/v1/profiles`, `/v1/profile-changes`, `/v1/pictures`): for every product's backend: handles, profiles,
@@ -520,18 +520,18 @@ Refusals are problem details like everywhere else.
 
 ## Entitlement API (`/v1/entitlements`)
 
-Ayrport's view of the control plane (Ayrport's docs/workspaces.md): the
-signed-in person's workspaces and roles, whether each workspace may publish and serve games now and its limits, and a
-feed of serving losses. Ayrport keeps no copy and asks on every check, so every answer is the database's state at
-that moment (no claim, nothing cached): a revoked plan, a removed member or a deleted workspace shows at the next call.
-It is for [service clients](#service-clients-v1). Every POST names its `product`; the
-feed takes it from the client.
+Apps that publish content register a `servingFeature` in their [product descriptor](configuration.md#product-descriptors).
+Ayrport registers `publish_games`. The service checks membership, publishing rights and limits against current
+database state. Check on each request so revocations, removed members and deleted workspaces take effect immediately.
+Every POST names the instance in `product`. The feed derives the instance from its [service client](#service-clients-v1).
+The `resolve` call checks that the capability matches the registered serving feature. Its response only establishes
+membership. Also check availability and the required role before permitting publication.
 
 | Method and path | Body or query | Result |
 |---|---|---|
 | `POST /v1/entitlements/workspaces` | `{product, accountSub}` | `200 [{workspaceId, slug, name, kind, role, canPublish, paidThrough}]`: the person's workspaces (deleted Teams left out), Personal first, then by name; `[]` for a subject without an account |
 | `POST /v1/entitlements/availability` | `{product, workspaceIds: [1..100]}` | `200 [{workspaceId, workspaceState, canServe, paidThrough, validUntil, permanent, limits, endedAt, grantSource, revision}]`: one entry per ID, in the order asked (duplicates once), with the ID as sent. No IDs or more than 100 is `400 validation`, as on `/v1/workspaces/state` |
-| `POST /v1/entitlements/resolve` | `{product, workspaceId, accountSub, capability: "publish_games"}` | `200 {workspaceId, role}`; `404 workspace-not-found` when the person isn't a member, or the workspace doesn't exist or was deleted. Another `capability` is `400 validation` |
+| `POST /v1/entitlements/resolve` | `{product, workspaceId, accountSub, capability}` | `200 {workspaceId, role}`; `404 workspace-not-found` when the person isn't a member, or the workspace doesn't exist or was deleted. An unregistered or mismatched `capability` returns `400 validation` |
 | `GET /v1/entitlements/events?after=&limit=` | `after` 0 or more (default 0), `limit` 1 to 100 (default 100) | `200 {events: [{id, workspaceId, product, kind, effectiveAt}], nextCursor}` |
 
 ```json
@@ -551,13 +551,13 @@ feed takes it from the client.
 - `endedAt` is when the last right ended, null while one lasts or when there never was one. Ayrport counts how long it
   keeps games from it.
 
-- `canServe` is true while the workspace has a live plan whose tier for the product has the feature `publish_games`
+- `canServe` is true while the workspace has a live plan whose tier for the product grants its serving feature
   and a period that covers this instant: one a paid invoice covers, or the current period while Stripe holds its
   renewal invoice as a draft (about an hour after a renewal; the subscription is active and that period isn't paid
   yet). It turns false at exactly the covered period's end (exclusive), also when a webhook or the billing worker is
   late, and at once when a payment fails: unlike the other products' entitlements there is no past-due grace. A
   subscription set to cancel stops at its period end.
-- Free publishes when its tier has `publish_games`: `canServe: true`, `permanent: true`, `grantSource: free`, no dates and
+- Free publishes when its tier has the serving feature. Expect `canServe: true`, `permanent: true`, `grantSource: free`, no dates and
   Free's limits whenever no plan or grant covers the product, also while a renewal is late. When a paid plan or a grant ends, the feed still records the loss: the consumer takes
   the titles offline and the person publishes again within Free's limits.
 - `canPublish` (`workspaces`) is `canServe` for an Owner, Admin or Member, and false for a Viewer.

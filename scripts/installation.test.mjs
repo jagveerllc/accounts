@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { build, validate, parseDocument } from './installation.mjs';
+import { build, validate, parseDocument, collectDescriptors } from './installation.mjs';
 import { idsOf, products } from './instances.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL('../deploy/' + name, import.meta.url)));
@@ -19,6 +19,15 @@ function pair(productId) {
   return profile;
 }
 
+test('an offline collection accepts a custom app alone and rejects conflicting release files', () => {
+  const app = { id: 'atelier', features: ['exhibit'], limits: ['members'], meters: [], servingFeature: 'exhibit' };
+  assert.deepEqual(collectDescriptors([app]), { atelier: app });
+  assert.throws(() => collectDescriptors([app, { ...app }]), /Duplicate/);
+  assert.throws(() => collectDescriptors([{ ...app, schemaVersion: 2 }]), /Invalid/);
+  assert.throws(() => collectDescriptors([{ ...app, id: '../atelier' }]), /Invalid/);
+  assert.throws(() => collectDescriptors([]), /at least one/);
+});
+
 test('every product subset runs with billing off and with Stripe', () => {
   assert.equal(products.length, 6);
   const lock = { backend: digest('a'), frontend: digest('b'), collab: digest('c'), objstore: digest('d') };
@@ -35,6 +44,7 @@ test('every product subset runs with billing off and with Stripe', () => {
       const { config } = files['accounts.values.json'];
       const { services } = files['compose.json'];
       assert.deepEqual(Object.keys(catalog.Products), ids);
+      assert.deepEqual(Object.keys(catalog.ProductDescriptors), ids);
       assert.deepEqual(Object.keys(files['identity.values.json'].realm.instances), ids);
       assert.deepEqual(Object.keys(config.productLinks), ids);
       assert.deepEqual(Object.keys(files['services.json']), ids);
@@ -43,6 +53,12 @@ test('every product subset runs with billing off and with Stripe', () => {
       assert.equal(services.api.ports, undefined);
       assert.equal(catalog.InstallationId, input.installationId);
       for (const [id, product] of Object.entries(catalog.Products)) {
+        const descriptor = catalog.ProductDescriptors[id];
+        assert.equal(descriptor.id, id);
+        assert.deepEqual([...descriptor.limits].sort(), product.RequiredLimits);
+        assert.deepEqual([...descriptor.meters].sort(), Object.keys(product.Meters).sort());
+        assert.deepEqual(descriptor.meterUnits ?? {},
+          Object.fromEntries(Object.entries(product.Meters).map(([key, rate]) => [key, rate.Unit])));
         assert.ok(product.RequiredLimits.includes('members'));
         for (const [profile, tier] of Object.entries(product.Tiers)) {
           assert.deepEqual(Object.keys(tier.Limits).sort(), product.RequiredLimits);
@@ -435,6 +451,13 @@ test('the installer, the realm scripts and the identity chart refuse the same in
   const names = text => text.match(/[a-z][a-z-]+/g).sort();
   const installer = names(file('scripts/instances.mjs').match(/reserved = new Set\(\(([^)]+)\)/)[1]);
   assert.ok(installer.includes('keycloak'));
+  for (const id of ['administrator', 'administration', 'administration-api']) {
+    assert.ok(installer.includes(id));
+    const input = pair('arxtic');
+    input.instances[id] = input.instances.second;
+    delete input.instances.second;
+    assert.throws(() => validate(input), /Reserved/);
+  }
   assert.deepEqual(names(file('identity/realm/scripts/instances.sh').match(/^ +(account\|.+)\|\*-service/m)[1]), installer);
   assert.deepEqual(names(file('charts/identity/templates/_helpers.tpl').match(/\$reserved := list (.+) }}/)[1]), installer);
 });

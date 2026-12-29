@@ -29,10 +29,9 @@ public static class CatalogFile
 
         try
         {
-            var file = new ConfigurationBuilder().AddJsonFile(path, optional: false, reloadOnChange: false).Build();
-            file.Bind(options);
+            options.BindFile(path, stream => new ConfigurationBuilder().AddJsonStream(stream).Build().Bind(options));
         }
-        catch (Exception ex) when (ex is InvalidDataException or FormatException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException or FormatException or InvalidOperationException or IOException)
         {
             options.LoadError = ex.InnerException?.Message ?? ex.Message;
         }

@@ -18,9 +18,6 @@ namespace Accounts.Application.Entitlements;
 public sealed class ServingEntitlementService(
     IAccountsDbContext db, ProductCatalog catalog, IOptions<BillingOptions> billingOptions, TimeProvider clock)
 {
-    /// <summary>The feature that lets a workspace publish and serve a product's content (Ayrport's games).</summary>
-    public const string PublishFeature = "publish_games";
-
     private readonly bool _billingEnabled = billingOptions.Value.Enabled;
 
     /// <summary>
@@ -126,11 +123,11 @@ public sealed class ServingEntitlementService(
 
     /// <summary>
     /// Serving needs a live plan (not suspended, and no past-due grace) whose tier for the product has
-    /// <see cref="PublishFeature"/>, and a period that covers this instant (<see cref="AyrportServingSchedule"/>: a paid
+    /// the registered serving feature, and a period that covers this instant (<see cref="ServingSchedule"/>: a paid
     /// invoice, or a renewal whose invoice is still a draft). It ends at exactly the covered period's end. While serving,
     /// <c>paidThrough</c> is that end; otherwise the end of the latest paid period. Limits are the paid tier's while
     /// serving, Free's otherwise, and an empty map when the product isn't included. Without a plan for the product, a
-    /// workspace serves on Free when Free grants <see cref="PublishFeature"/>: with no end and no dates.
+    /// workspace serves on Free when Free grants the registered serving feature: with no end and no dates.
     /// </summary>
     private WorkspaceAvailability Evaluate(
         string product, WorkspaceBilling? billing, OperatorDecision? decision, DateTime now) =>
@@ -155,11 +152,11 @@ public sealed class ServingEntitlementService(
             ? PlanCalculator.Compute(billing, catalog, now, TimeSpan.Zero)
             : null;
         EntitlementCalculator.ComputeProducts(catalog, plan).TryGetValue(product, out var entitlement);
-        var covered = billing is null ? null : AyrportServingSchedule.CoveredThrough(billing, now);
+        var covered = billing is null ? null : ServingSchedule.CoveredThrough(billing, now);
         // The billing row is shared. Disclose a payment boundary only to the instance whose
         // item was purchased. In particular an unrelated sibling cannot start a retention clock.
         var paidThrough = billing?.PaidThrough;
-        if (catalog.HasInstanceBindings && billing != null && paidThrough != null)
+        if (catalog.ScopePaymentDates && billing != null && paidThrough != null)
         {
             bool Covers(PlanItem item) => catalog.Billing.FindItem(item.Item) is { } price &&
                 catalog.ProfilesOf(price).ContainsKey(product);
@@ -169,19 +166,20 @@ public sealed class ServingEntitlementService(
                     : null;
         }
         var paidProduct = plan is { Suspended: false } && plan.ProductTiers.ContainsKey(product) && covered > now;
-        var canServe = paidProduct && entitlement?.Features.Contains(PublishFeature) == true;
+        var servingFeature = catalog.FindProduct(product)?.ServingFeature;
+        var canServe = paidProduct && servingFeature != null && entitlement?.Features.Contains(servingFeature) == true;
         if (action == "grant" && (expiresAt == null || expiresAt > now) && (!paidProduct || preferManual))
         {
             if (profile == null || catalog.FindProduct(product)?.Tiers.GetValueOrDefault(profile) is not { } manual)
                 return WorkspaceAvailability.Absent("", "unknown");
-            var publishes = manual.Features.Contains(PublishFeature);
+            var publishes = servingFeature != null && manual.Features.Contains(servingFeature);
             return new WorkspaceAvailability("", "active", publishes, Utc(paidThrough),
                 publishes ? Utc(expiresAt) : null, publishes && expiresAt == null, manual.Limits, null, "manual");
         }
 
         if (!canServe && plan is not null)
             EntitlementCalculator.ComputeProducts(catalog, null).TryGetValue(product, out entitlement);
-        if (!paidProduct && onFree && entitlement?.Features.Contains(PublishFeature) == true)
+        if (!paidProduct && onFree && servingFeature != null && entitlement?.Features.Contains(servingFeature) == true)
             return new WorkspaceAvailability("", "active", true, null, null, true, entitlement.Limits, null, Tiers.Free);
 
         // The earliest the right can end on its own: the covered period's end, or retained items that run out sooner.

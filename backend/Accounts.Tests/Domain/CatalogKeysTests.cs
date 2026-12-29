@@ -112,7 +112,7 @@ public class CatalogKeysTests
         foreach (var (product, definition) in Example().Products)
             foreach (var (tier, options) in definition.Tiers)
                 (options.Features ?? []).Should().BeEquivalentTo(
-                    Products[product].Features.Where(f => f != WithoutBilling.PaidBadge || tier != "free"),
+                    Products[product].Features.Where(f => f != "paid_badge" || tier != "free"),
                     "{0} {1} differs only in usage and limits", product, tier);
     }
 

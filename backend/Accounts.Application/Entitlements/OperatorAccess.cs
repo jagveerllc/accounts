@@ -226,7 +226,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
             var held = current.GetValueOrDefault(holdScope)?.Action == "suspend";
             if (grant != null) await SettleExpiredAsync(grant, billing, now, ct);
             var updated = Append(command, current.GetValueOrDefault(command.Scope));
-            if (catalog.IsAyrport(request.Product))
+            if (catalog.TracksServing(request.Product))
             {
                 var unlimited = (await db.WithoutLimitsAsync([request.WorkspaceId], ct)).Count > 0;
                 // Where the right to serve comes from, null without one. Falling back to Free loses the plan's or the
@@ -280,7 +280,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         if (item.SettledAt != null || item.ExpiresAt is not { } end || end > now) return;
         if (!await db.Workspaces.AnyAsync(w => w.Id == item.Target && w.DeletedAt == null, ct)) return;
         item.SettledAt = now;
-        if (!catalog.IsAyrport(item.Scope) || !Publishes(item, catalog)) return;
+        if (!Publishes(item, catalog)) return;
         if ((await db.WithoutLimitsAsync([item.Target], ct)).Count > 0) return;
         if (await db.OperatorDecisions.AsNoTracking().AnyAsync(d => d.Target == item.Target &&
             d.Scope == Suspension + item.Scope && d.Action == "suspend" && d.CreatedAt < end &&
@@ -305,8 +305,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
 
     public static bool Publishes(OperatorDecision d, ProductCatalog catalog) =>
         d.Action == "grant" && d.Profile is { } key &&
-        catalog.FindProduct(d.Scope)?.Tiers.TryGetValue(key, out var tier) == true &&
-        tier.Features.Contains(ServingEntitlementService.PublishFeature);
+        catalog.FindProduct(d.Scope)?.Publishes(key) == true;
 
     private Task<OperatorDecision?> CurrentAsync(OperatorDecision command, CancellationToken ct) =>
         db.OperatorDecisions.SingleOrDefaultAsync(d => d.Scope == command.Scope &&

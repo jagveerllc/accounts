@@ -1,0 +1,147 @@
+{
+  "arxtic": {
+    "id": "arxtic",
+    "features": [
+      "agents",
+      "ai",
+      "public_pages",
+      "source_hooks"
+    ],
+    "limits": [
+      "guests",
+      "live_sections",
+      "members",
+      "min_check_interval",
+      "monthly_delivery_mb",
+      "projects",
+      "storage_mb"
+    ],
+    "meters": [
+      "arxtic.ai_tokens"
+    ],
+    "limitRules": {
+      "min_check_interval": {
+        "lowerIsBetter": true,
+        "unit": "minute"
+      }
+    },
+    "meterUnits": {
+      "arxtic.ai_tokens": "token"
+    }
+  },
+  "ayrport": {
+    "id": "ayrport",
+    "features": [
+      "publish_games"
+    ],
+    "limits": [
+      "games",
+      "published_games",
+      "upload_bytes_mb",
+      "retained_bytes_mb",
+      "monthly_delivery_mb",
+      "members"
+    ],
+    "meters": [],
+    "servingFeature": "publish_games"
+  },
+  "biostox": {
+    "id": "biostox",
+    "features": [
+      "agents",
+      "ai"
+    ],
+    "limits": [
+      "members"
+    ],
+    "meters": [
+      "biostox.ai_tokens"
+    ],
+    "meterUnits": {
+      "biostox.ai_tokens": "token"
+    }
+  },
+  "caxadia": {
+    "id": "caxadia",
+    "features": [
+      "agent_members",
+      "ai",
+      "long_form",
+      "paid_badge",
+      "team_publishing"
+    ],
+    "limits": [
+      "members",
+      "monthly_delivery_mb",
+      "spaces",
+      "storage_mb"
+    ],
+    "meters": [
+      "caxadia.ai_tokens"
+    ],
+    "paidFeatures": [
+      "paid_badge"
+    ],
+    "meterUnits": {
+      "caxadia.ai_tokens": "token"
+    }
+  },
+  "chaox": {
+    "id": "chaox",
+    "features": [
+      "ai",
+      "cloud"
+    ],
+    "limits": [
+      "concurrent_cloud_runs",
+      "max_run_minutes",
+      "max_sweep_runs",
+      "members",
+      "monthly_delivery_mb",
+      "run_retention_days",
+      "simulations",
+      "storage_mb"
+    ],
+    "meters": [
+      "chaox.ai_tokens",
+      "chaox.cloud_cpu_seconds"
+    ],
+    "meterUnits": {
+      "chaox.ai_tokens": "token",
+      "chaox.cloud_cpu_seconds": "second"
+    }
+  },
+  "xygnal": {
+    "id": "xygnal",
+    "features": [
+      "agents",
+      "ai"
+    ],
+    "limits": [
+      "contacts",
+      "events",
+      "members",
+      "messages",
+      "products",
+      "source_interval_hours",
+      "sources"
+    ],
+    "meters": [
+      "xygnal.ai_tokens",
+      "xygnal.grounding_queries"
+    ],
+    "limitRules": {
+      "source_interval_hours": {
+        "lowerIsBetter": true,
+        "minimum": 1,
+        "maximum": 720,
+        "allowUnlimited": false,
+        "unit": "hour"
+      }
+    },
+    "meterUnits": {
+      "xygnal.ai_tokens": "token",
+      "xygnal.grounding_queries": "query"
+    }
+  }
+}

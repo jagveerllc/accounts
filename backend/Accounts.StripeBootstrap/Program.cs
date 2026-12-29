@@ -73,13 +73,13 @@ public static class StripeBootstrapProgram
             Console.Error.WriteLine($"No catalog file at {catalogPath}.");
             return 2;
         }
-        new ConfigurationBuilder().AddJsonFile(Path.GetFullPath(catalogPath), optional: false, reloadOnChange: false).Build().Bind(options);
         ProductCatalog catalog;
         try
         {
+            options.BindFile(catalogPath, stream => new ConfigurationBuilder().AddJsonStream(stream).Build().Bind(options));
             catalog = new ProductCatalog(options);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FormatException or IOException or System.Text.Json.JsonException)
         {
             Console.Error.WriteLine(ex.Message);
             return 1;

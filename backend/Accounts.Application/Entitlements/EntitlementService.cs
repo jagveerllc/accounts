@@ -114,10 +114,11 @@ public sealed class EntitlementService
             if (row.Action == "suspend") continue;
             var purchased = plan is { Suspended: false } && plan.ProductTiers.ContainsKey(row.Scope);
             if ((purchased && !row.Override) || row.Profile is not { } key ||
-                _catalog.FindProduct(row.Scope)?.Tiers.GetValueOrDefault(key) is not { } profile) continue;
-            var badge = purchased && existing.TryGetValue(row.Scope, out var paid) && paid.Features.Contains(WithoutBilling.PaidBadge);
+                _catalog.FindProduct(row.Scope) is not { } product || product.Tiers.GetValueOrDefault(key) is not { } profile) continue;
+            bool Allowed(string feature) => !product.PaidFeatures.Contains(feature) ||
+                purchased && existing.TryGetValue(row.Scope, out var paid) && paid.Features.Contains(feature);
             result[row.Scope] = new ProductEntitlement(row.Scope, key,
-                profile.Features.Where(f => f != WithoutBilling.PaidBadge || badge).ToArray(), WithoutLimits.Limits(row, profile.Limits))
+                profile.Features.Where(Allowed).ToArray(), WithoutLimits.Limits(row, profile.Limits))
             {
                 GrantEnds = row.ExpiresAt
             };

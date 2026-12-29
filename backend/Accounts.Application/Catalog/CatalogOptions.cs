@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+
 namespace Accounts.Application.Catalog;
 
 /// <summary>
@@ -19,6 +22,35 @@ public sealed class CatalogOptions
 
     /// <summary>Stable prefix of the Stripe resources <c>stripe-bootstrap</c> creates. Never change it once they exist.</summary>
     public string? InstallationId { get; set; }
+
+    /// <summary>Explicit registries replace the compatibility set. BindFile parses their closed schema directly.</summary>
+    public IReadOnlyDictionary<string, ProductDescriptor>? ProductDescriptors { get; internal set; }
+
+    internal IReadOnlyDictionary<string, ProductDescriptor> Descriptors => ProductDescriptors ?? ProductDescriptor.Legacy.Value;
+
+    internal IEnumerable<string> RequiredLimits(string productId, CatalogProductOptions product) =>
+        (Descriptors.GetValueOrDefault(productId)?.Limits ?? []).Union(product.RequiredLimits ?? [], StringComparer.Ordinal);
+
+    // API and Stripe bootstrap bind the same bytes. Configuration binding alone silently drops
+    // unknown fields and coerces strings to numbers, unsafe for a product contract.
+    public void BindFile(string path, Action<Stream> bind)
+    {
+        var json = File.ReadAllText(path);
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+        {
+            AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, AllowDuplicateProperties = false
+        });
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        bind(stream);
+        foreach (var field in document.RootElement.EnumerateObject())
+        {
+            if (!field.Name.Equals(nameof(ProductDescriptors), StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (ProductDescriptors != null)
+                throw new InvalidDataException("ProductDescriptors must only be specified once.");
+            ProductDescriptors = ProductDescriptor.Read(field.Value);
+        }
+    }
 
     public Dictionary<string, CatalogTierOptions> Tiers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

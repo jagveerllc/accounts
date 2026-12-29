@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const capabilities = JSON.parse(readFileSync(new URL('../deploy/capabilities.json', import.meta.url)));
-const reserved = new Set(('account account-center account-console accounts accounts-api accounts-admin admin-cli admin-permissions ' +
+const reserved = new Set(('account account-center account-console accounts accounts-api accounts-admin administrator administration administration-api admin-cli admin-permissions ' +
   'keycloak realm smtp-from broker realm-management security-admin-console master identity all-apps credit on-demand constructor prototype ' +
   'web api configure-identity configure-admin check-clients').split(' '));
 const hex = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -37,8 +37,10 @@ function url(value, relative = false) {
   return parsed;
 }
 
+export const reservedName = id => reserved.has(id) || id.endsWith('-service') || id.endsWith('-post-logout') || id.includes('--');
+
 function uniqueId(id, product) {
-  check(!reserved.has(id) && !id.endsWith('-service') && !id.endsWith('-post-logout') && !id.includes('--') &&
+  check(!reservedName(id) &&
     (!Object.hasOwn(capabilities, id) || id === product), 'Reserved instance or bundle ID');
 }
 

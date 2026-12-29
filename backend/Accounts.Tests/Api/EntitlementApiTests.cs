@@ -49,6 +49,9 @@ public sealed class EntitlementApiTests
         (await setup.Factory.ClientFor(TestTokens.Service("chaox-service"))
             .PostJsonAsync("/v1/entitlements/resolve", body, HttpStatusCode.Forbidden)).Code()
             .Should().Be("product-mismatch");
+        (await setup.Factory.ClientFor(TestTokens.Service("chaox-service")).PostJsonAsync("/v1/entitlements/resolve",
+            new { product = "chaox", workspaceId = workspace, accountSub = owner.Sub, capability = "publish_games" },
+            HttpStatusCode.BadRequest)).Code().Should().Be("validation", "this instance has no registered serving feature");
         (await Ayrport(setup.Factory).PostJsonAsync("/v1/entitlements/resolve",
             new { product = "ayrport", workspaceId = workspace, accountSub = owner.Sub, capability = "admin" },
             HttpStatusCode.BadRequest)).Code().Should().Be("validation");

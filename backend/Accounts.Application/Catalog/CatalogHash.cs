@@ -14,7 +14,9 @@ public static class CatalogHash
 
     /// <summary>Everything: tiers, products and billing.</summary>
     public static string Of(CatalogOptions catalog) =>
-        Hash(JsonSerializer.Serialize(new { catalog.InstallationId, catalog.Tiers, catalog.Products, catalog.Billing }));
+        catalog.ProductDescriptors == null
+            ? Hash(JsonSerializer.Serialize(new { catalog.InstallationId, catalog.Tiers, catalog.Products, catalog.Billing }))
+            : Hash(JsonSerializer.Serialize(new { catalog.InstallationId, catalog.Tiers, catalog.Products, catalog.Billing, catalog.ProductDescriptors }));
 
     /// <summary>
     /// The catalog without what never reaches a claim: names, prices, included usage, meters, credit packs and
@@ -24,7 +26,11 @@ public static class CatalogHash
     public static string OfClaims(CatalogOptions catalog)
     {
         var content = JsonSerializer.SerializeToNode(
-            new { catalog.InstallationId, catalog.Products, catalog.Billing?.Items }, ClaimsJson)!;
+            new
+            {
+                catalog.InstallationId, catalog.Products, catalog.Billing?.Items,
+                PaidFeatures = catalog.ProductDescriptors?.ToDictionary(p => p.Key, p => p.Value.PaidFeatures)
+            }, ClaimsJson)!;
         foreach (var product in Entries(content[nameof(catalog.Products)]))
         {
             Remove(product, nameof(CatalogProductOptions.Name), nameof(CatalogProductOptions.Meters));

@@ -302,6 +302,12 @@ resolve, with the missing keys in the log.
 
 ## Catalog changes
 
+[Product descriptors](configuration.md#product-descriptors) specify the available features, meter units, limit
+bounds and upgrade direction. The installation sets the grant amounts and prices. Both the API and Stripe
+bootstrap validate the catalog against the same descriptors. A descriptor update by itself creates no Stripe
+resources. Review the existing profiles, active grants, scheduled changes and retired prices before switching
+contracts. A longer minimum interval counts as a reduction and waits for renewal.
+
 At startup (and every 30 seconds) the billing-independent `catalog-claims` worker compares a fingerprint of the
 catalog with the stored one. When it differs, it stores the new one. When something the claim carries changed too
 (products, tiers, features, limits), it raises every workspace's claim revision `v` in the same transaction and then

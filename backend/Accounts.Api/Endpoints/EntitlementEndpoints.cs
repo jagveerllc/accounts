@@ -1,6 +1,7 @@
 using Jagveer.Platform.Contracts.Accounts;
 using Accounts.Api.Auth;
 using Accounts.Application.Entitlements;
+using Accounts.Application.Catalog;
 using Accounts.Domain.Common;
 
 namespace Accounts.Api.Endpoints;
@@ -44,15 +45,15 @@ public static class EntitlementEndpoints
         });
 
         group.MapPost("/resolve", async (
-            ResolveEntitlementRequest body, HttpContext http, AppClients clients,
+            ResolveEntitlementRequest body, HttpContext http, AppClients clients, ProductCatalog catalog,
             ServingEntitlementService service, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, body.Product);
             var accountSub = RequireSub(body.AccountSub);
             if (string.IsNullOrWhiteSpace(body.WorkspaceId) || body.WorkspaceId.Length > 128 ||
-                body.Capability != ServingEntitlementService.PublishFeature)
+                catalog.FindProduct(product)?.ServingFeature is not { } capability || body.Capability != capability)
                 throw DomainException.Invalid("validation",
-                    $"A workspaceId, an accountSub and the capability {ServingEntitlementService.PublishFeature} are required.");
+                    "A workspaceId, an accountSub and the instance's registered serving capability are required.");
             return await service.ResolveAsync(product, body.WorkspaceId, accountSub, ct);
         });
 

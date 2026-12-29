@@ -292,7 +292,7 @@ checksum/config: {{ list .Values.keycloak .Values.database (include "identity.ho
 {{- end }}
 {{- $origins := list (include "identity.hostname" .) (first $clients.accountCenter.appUrls) }}
 {{- $products := list "arxtic" "ayrport" "biostox" "caxadia" "chaox" "xygnal" }}
-{{- $reserved := list "account" "account-center" "account-console" "accounts" "accounts-api" "accounts-admin" "admin-cli" "admin-permissions" "keycloak" "broker" "realm-management" "security-admin-console" "master" "identity" "realm" "smtp-from" "all-apps" "credit" "on-demand" "constructor" "prototype" "web" "api" "configure-identity" "configure-admin" "check-clients" }}
+{{- $reserved := list "account" "account-center" "account-console" "accounts" "accounts-api" "accounts-admin" "administrator" "administration" "administration-api" "admin-cli" "admin-permissions" "keycloak" "broker" "realm-management" "security-admin-console" "master" "identity" "realm" "smtp-from" "all-apps" "credit" "on-demand" "constructor" "prototype" "web" "api" "configure-identity" "configure-admin" "check-clients" }}
 {{- range $id, $instance := $v.realm.instances }}
 {{- if or (not (regexMatch "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" $id)) (has $id $reserved) (contains "--" $id) (hasSuffix "-service" $id) (hasSuffix "-post-logout" $id) }}
 {{- fail "Invalid or reserved instance ID in realm.instances" }}

@@ -24,7 +24,7 @@ read_instances() {
       *) echo 'Unknown instance product' >&2; return 1 ;;
     esac
     case $id in
-      account|account-center|account-console|accounts|accounts-api|accounts-admin|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout)
+      account|account-center|account-console|accounts|accounts-api|accounts-admin|administrator|administration|administration-api|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout)
         echo 'Reserved instance ID' >&2
         return 1 ;;
       arxtic|ayrport|biostox|caxadia|chaox|xygnal)

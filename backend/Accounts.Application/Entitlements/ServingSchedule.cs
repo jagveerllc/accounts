@@ -5,7 +5,7 @@ using Accounts.Domain.Billing;
 namespace Accounts.Application.Entitlements;
 
 /// <summary>
-/// When a workspace's paid publishing right (Ayrport's) covers serving, from its billing row. The entitlement API's
+/// When a workspace's paid publishing right covers serving, from its billing row. The entitlement API's
 /// <c>canServe</c> and <c>paidThrough</c> and the serving-loss feed all follow this one rule:
 /// <list type="bullet">
 /// <item>A paid invoice covers it until <see cref="WorkspaceBilling.PaidThrough"/> (exclusive).</item>
@@ -18,10 +18,8 @@ namespace Accounts.Application.Entitlements;
 /// renewal failed or the subscription ended (<see cref="RenewalPending"/>).</item>
 /// </list>
 /// </summary>
-public static class AyrportServingSchedule
+public static class ServingSchedule
 {
-    public const string Product = "ayrport";
-
     /// <summary>The end of the period the subscription covers, or null when it covers none (it may be in the past).</summary>
     public static DateTime? CoveredThrough(WorkspaceBilling billing, DateTime now)
     {
@@ -38,7 +36,7 @@ public static class AyrportServingSchedule
     /// The next moment the workspace would stop serving <paramref name="product"/>'s content without news from Stripe,
     /// or null when it doesn't serve now: the covered period's end, or earlier when only retained items publish.
     /// </summary>
-    public static DateTime? Deadline(WorkspaceBilling billing, ProductCatalog catalog, DateTime now, string product = Product)
+    public static DateTime? Deadline(WorkspaceBilling billing, ProductCatalog catalog, DateTime now, string product)
     {
         if (CoveredThrough(billing, now) is not { } covered || covered <= now)
             return null;
@@ -58,13 +56,12 @@ public static class AyrportServingSchedule
     /// An active subscription that isn't set to cancel and still sells publishing: past its deadline, its renewal is
     /// pending, not lost.
     /// </summary>
-    public static bool RenewalPending(WorkspaceBilling billing, ProductCatalog catalog, string product = Product) =>
+    public static bool RenewalPending(WorkspaceBilling billing, ProductCatalog catalog, string product) =>
         billing.StripeSubscriptionId is not null && !billing.PeriodRefunded() &&
         billing.Status == SubscriptionStatus.Active && !billing.CancelAtPeriodEnd &&
         Publishes(PlanCalculator.FromItems(billing.Items, catalog), catalog, product);
 
     private static bool Publishes(WorkspacePlan? plan, ProductCatalog catalog, string product) =>
         plan?.ProductTiers.TryGetValue(product, out var tier) == true &&
-        catalog.FindProduct(product)?.Tiers.TryGetValue(tier, out var definition) == true &&
-        definition.Features.Contains(ServingEntitlementService.PublishFeature);
+        catalog.FindProduct(product)?.Publishes(tier) == true;
 }

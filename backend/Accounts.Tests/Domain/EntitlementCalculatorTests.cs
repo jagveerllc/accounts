@@ -12,7 +12,7 @@ public class EntitlementCalculatorTests
         var options = Options(chaoxFree);
         foreach (var (id, product) in options.Products)
             foreach (var tier in product.Tiers.Values)
-                foreach (var limit in OfferValidation.RequiredLimits(id, product))
+                foreach (var limit in options.RequiredLimits(id, product))
                     tier.Limits!.TryAdd(limit, null);
         return new ProductCatalog(options);
     }

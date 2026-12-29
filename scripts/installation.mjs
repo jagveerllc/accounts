@@ -3,7 +3,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { idsOf, originsOf, typeOf, envKey, resolveInstance, validateRegistry } from './instances.mjs';
+import { idsOf, originsOf, typeOf, envKey, resolveInstance, validateRegistry, reservedName } from './instances.mjs';
 import { productFiles } from './product-deployment.mjs';
 import { compose } from './installation-compose.mjs';
 
@@ -28,8 +28,8 @@ const read = path => parseDocument(readFileSync(path, 'utf8'));
 const data = name => read(new URL('../deploy/' + name, import.meta.url));
 const schema = data('installation.schema.json');
 const base = data('catalog.example.json');
-// Same deployment manifest snapshot embedded by Accounts.Application for server validation.
-const productLimits = read(new URL('../backend/Accounts.Application/Catalog/ProductLimits.json', import.meta.url));
+// Pin only the selected release contracts into a rendered catalog.
+const descriptors = read(new URL('../backend/Accounts.Application/Catalog/ProductDescriptors.json', import.meta.url));
 const sorted = obj => Object.keys(obj).sort();
 
 // Validate the schema vocabulary used in installation.schema.json. Never print
@@ -66,14 +66,17 @@ export function validate(input) {
 }
 
 function productProfile(id, source) {
-  if (!productLimits[id]?.length) throw new Error('Missing product contract for ' + id);
-  const required = [...new Set([...productLimits[id], ...(source.RequiredLimits ?? [])])].sort();
+  const descriptor = descriptors[id];
+  if (descriptor?.id !== id || !descriptor.limits?.length) throw new Error('Missing product contract for ' + id);
+  const required = [...new Set([...descriptor.limits, ...(source.RequiredLimits ?? [])])].sort();
   const tiers = {};
   for (const [profile, tier] of Object.entries(source.Tiers)) {
     for (const key of required) {
       const value = tier.Limits[key];
-      if (!Object.hasOwn(tier.Limits, key) || (value !== null && (!Number.isInteger(value) || value < 0 || value > 2147483647)) ||
-          (id === 'xygnal' && key === 'source_interval_hours' && !(value >= 1 && value <= 720))) {
+      const rule = descriptor.limitRules?.[key];
+      if (!Object.hasOwn(tier.Limits, key) || (value === null
+        ? rule?.allowUnlimited === false
+        : !Number.isInteger(value) || value < (rule?.minimum ?? 0) || value > (rule?.maximum ?? 2147483647))) {
         throw new Error('Missing or invalid ' + id + '.' + profile + ' limit ' + key);
       }
     }
@@ -99,6 +102,8 @@ function catalogFor(input, ids) {
   };
   const catalog = {
     InstallationId: input.installationId, Tiers: base.Tiers,
+    ProductDescriptors: Object.fromEntries([...new Set(ids.map(id => typeOf(input, id)))].sort()
+      .map(product => [product, descriptors[product]])),
     Products: Object.fromEntries(ids.map(id => [id, instanceProfile(id)])),
   };
   if (input.billing === 'stripe') {
@@ -190,7 +195,28 @@ export function build(source) {
   });
 }
 
+// Assemble an offline registry without merging, editing or inferring product capabilities.
+// Accounts and stripe-bootstrap validate the complete contract with the deployed catalog.
+export function collectDescriptors(releases) {
+  if (!releases.length) throw new Error('Supply at least one deploy/product.json');
+  const registry = new Map();
+  for (const release of releases) {
+    const id = release?.id;
+    if (typeof id !== 'string' || !/^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$/u.test(id) || reservedName(id) ||
+        !['features', 'limits', 'meters'].every(field => Array.isArray(release[field])) ||
+        (release.schemaVersion !== undefined && release.schemaVersion !== 1))
+      throw new Error('Invalid product descriptor');
+    if (registry.has(id)) throw new Error('Duplicate product descriptor');
+    registry.set(id, release);
+  }
+  return Object.fromEntries([...registry.keys()].sort().map(id => [id, registry.get(id)]));
+}
+
 async function main(argv) {
+  if (argv[0] === 'descriptors') {
+    console.log(JSON.stringify(collectDescriptors(argv.slice(1).map(read)), null, 2));
+    return;
+  }
   const custom = argv.at(-2) === '--marketplace';
   const [command, file, dest, ...args] = custom ? argv.slice(0, -2) : argv;
   if (args.length || !file || !['render', 'check'].includes(command) || (command === 'render') !== !!dest)

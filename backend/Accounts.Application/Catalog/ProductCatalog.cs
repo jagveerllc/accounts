@@ -35,6 +35,11 @@ public sealed record CatalogProduct(
     IReadOnlyDictionary<string, CatalogMeter> Meters)
 {
     public string ProductId { get; init; } = Key;
+    public string? ServingFeature { get; init; }
+    public bool Publishes(string tier) => ServingFeature != null &&
+        Tiers.TryGetValue(tier, out var definition) && definition.Features.Contains(ServingFeature);
+    internal IReadOnlySet<string> PaidFeatures { get; init; } = new HashSet<string>();
+    internal IReadOnlyDictionary<string, LimitRule> LimitRules { get; init; } = new Dictionary<string, LimitRule>();
     public bool Listed { get; init; } = true;
     public bool ConnectorsEnabled { get; init; } = true;
     internal IReadOnlySet<string> Invited { get; init; } = new HashSet<string>();
@@ -82,10 +87,11 @@ public sealed class ProductCatalog
 
         Products = options.Products
             .OrderBy(p => p.Key, StringComparer.Ordinal)
-            .Select(p => BuildProduct(p.Key.ToLowerInvariant(), p.Value))
+            .Select(p => BuildProduct(p.Key, p.Value, options.Descriptors[p.Value.ProductId ?? p.Key]))
             .ToDictionary(p => p.Key);
 
         HasInstanceBindings = options.Products.Values.Any(p => p.ProductId != null);
+        ScopePaymentDates = HasInstanceBindings || options.ProductDescriptors != null;
         Billing = BillingCatalog.From(options);
         Revision = CatalogHash.Of(options);
         ClaimsRevision = CatalogHash.OfClaims(options);
@@ -99,7 +105,8 @@ public sealed class ProductCatalog
     /// <summary>What can be bought (empty when the catalog has no <c>Billing</c> section).</summary>
     public BillingCatalog Billing { get; }
     public bool HasInstanceBindings { get; }
-    public bool IsAyrport(string instance) => FindProduct(instance)?.ProductId == "ayrport";
+    internal bool ScopePaymentDates { get; }
+    public bool TracksServing(string instance) => FindProduct(instance)?.ServingFeature != null;
 
     /// <summary>What the catalog says (<see cref="CatalogHash.Of"/>).</summary>
     public string Revision { get; }
@@ -131,7 +138,7 @@ public sealed class ProductCatalog
             ? found
             : null;
 
-    private static CatalogProduct BuildProduct(string key, CatalogProductOptions options) =>
+    private static CatalogProduct BuildProduct(string key, CatalogProductOptions options, ProductDescriptor descriptor) =>
         new(
             key,
             string.IsNullOrWhiteSpace(options.Name) ? Capitalize(key) : options.Name!,
@@ -141,7 +148,10 @@ public sealed class ProductCatalog
                 m => m.Key.ToLowerInvariant(),
                 m => new CatalogMeter(m.Key.ToLowerInvariant(), key, m.Value.Unit, m.Value.UnitPriceUsd, m.Value.Description)))
         {
-            ProductId = options.ProductId ?? key,
+            ProductId = descriptor.Id,
+            ServingFeature = descriptor.ServingFeature,
+            PaidFeatures = descriptor.PaidFeatures.ToHashSet(StringComparer.Ordinal),
+            LimitRules = new Dictionary<string, LimitRule>(descriptor.LimitRules, StringComparer.Ordinal),
             Listed = options.Listed && options.CommerceState != "retired",
             ConnectorsEnabled = options.ConnectorsEnabled,
             Invited = options.InvitedSubjects.ToHashSet(StringComparer.Ordinal),
@@ -209,6 +219,24 @@ public sealed class CatalogOptionsValidator : IValidateOptions<CatalogOptions>
         if (options.Products.Count == 0)
             yield return "Catalog:Products is empty.";
 
+        var invalidDescriptors = false;
+        foreach (var (key, descriptor) in options.Descriptors)
+        {
+            if (descriptor is null)
+            {
+                invalidDescriptors = true;
+                yield return $"Catalog:ProductDescriptors:{key} must be a descriptor.";
+                continue;
+            }
+            foreach (var error in descriptor.Errors(key))
+            {
+                invalidDescriptors = true;
+                yield return error;
+            }
+        }
+        if (invalidDescriptors)
+            yield break;
+
         var typed = options.Products.Values.Any(p => p.ProductId != null);
         if (typed && options.Billing?.Items.Values.Any(i => string.Equals(i.Product?.Trim(), BillingCatalog.AllApps,
                 StringComparison.OrdinalIgnoreCase)) == true)
@@ -230,38 +258,63 @@ public sealed class CatalogOptionsValidator : IValidateOptions<CatalogOptions>
                     !product.Listed || !product.ConnectorsEnabled || product.InvitedSubjects.Length > 0 ||
                     product.ApprovedSubjects.Length > 0 || product.OperatorSubjects.Length > 0))
                 yield return $"Catalog:Products:{key} requires an instance ProductId for instance policy.";
-            if (typed && (!OfferValidation.KnownProduct(productId) ||
-                !Jagveer.Platform.Runtime.InstanceNames.IsValid(key, productId) ||
-                OfferValidation.KnownProduct(key) && productId != key))
+            if (!options.Descriptors.TryGetValue(productId, out var descriptor) ||
+                !ProductDescriptor.ValidName(key, productId) ||
+                options.Descriptors.ContainsKey(key) && productId != key)
+            {
                 yield return $"Catalog:Products:{key} needs an unreserved instance ID and a supported ProductId.";
+                continue;
+            }
             if (product.InvitedSubjects.Concat(product.ApprovedSubjects).Concat(product.OperatorSubjects)
                 .Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 255 || s != s.Trim() || s.Any(char.IsControl)))
                 yield return $"Catalog:Products:{key} has an invalid subject.";
             if (product.Admission is not ("open" or "invite" or "approval" or "closed") ||
                 product.CommerceState is not ("active" or "closed" or "suspended" or "retired"))
                 yield return $"Catalog:Products:{key} has an invalid admission or commerce state.";
-            var required = OfferValidation.RequiredLimits(productId, product).ToArray();
+            var required = options.RequiredLimits(productId, product).ToArray();
+            if (required.Contains(Jagveer.Platform.Contracts.Accounts.ProductClaim.Usage))
+                yield return $"Catalog:Products:{key}:RequiredLimits: usage is reserved for operator grants.";
+            var strict = options.ProductDescriptors != null;
             foreach (var (tierKey, tier) in product.Tiers)
             {
                 if (tier.Version < 1 || tier.Name is { Length: > 100 })
                     yield return $"Catalog:Products:{key}:Tiers:{tierKey} needs a positive version and a short label.";
-                if (tier.Limits?.TryGetValue(OfferValidation.SourceInterval, out var hours) == true && hours is not (>= 1 and <= 720))
-                    yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits:{OfferValidation.SourceInterval} must be a number of hours from 1 to 720.";
+                if (strict && tier.Features?.Except(descriptor.Features).Any() == true)
+                    yield return $"Catalog:Products:{key}:Tiers:{tierKey} includes an undeclared feature.";
+                foreach (var (feature, prerequisites) in descriptor.FeatureRequirements)
+                    if (tier.Features?.Contains(feature) == true && prerequisites.Except(tier.Features).Any())
+                        yield return $"Catalog:Products:{key}:Tiers:{tierKey} lacks a prerequisite for {feature}.";
+                if (strict && tierKey == Tiers.Free && tier.Features?.Intersect(descriptor.PaidFeatures).Any() == true)
+                    yield return $"Catalog:Products:{key}:Tiers:{tierKey} includes a paid feature.";
                 foreach (var limitKey in required)
                     if (tier.Limits?.ContainsKey(limitKey) != true)
                         yield return $"Catalog:Products:{key}:Tiers:{tierKey} is missing {limitKey} (use null for unlimited).";
                 foreach (var (limit, value) in tier.Limits ?? new Dictionary<string, int?>())
                 {
+                    if (limit == Jagveer.Platform.Contracts.Accounts.ProductClaim.Usage)
+                        yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits: usage is reserved for operator grants.";
                     if (!ValidId(limit))
                         yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits:{limit} must be a lowercase identifier.";
+                    if (strict && !required.Contains(limit))
+                        yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits:{limit} is undeclared.";
+                    if (descriptor.LimitRules.TryGetValue(limit, out var rule) && !rule.Accepts(value))
+                        yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits:{limit} must be from {rule.Minimum} to {rule.Maximum}" +
+                            (rule.AllowUnlimited ? " or null." : ".");
                     if (value < 0)
                         yield return $"Catalog:Products:{key}:Tiers:{tierKey}:Limits:{limit} is negative (use null for unlimited).";
                 }
             }
             foreach (var (meterKey, meter) in product.Meters)
             {
-                if (!meterKey.StartsWith(key + ".", StringComparison.OrdinalIgnoreCase))
+                if (!meterKey.StartsWith(key + ".", strict ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
                     yield return $"Catalog:Products:{key}:Meters:{meterKey} must be named {key}.<meter>.";
+                else if (strict)
+                {
+                    var declaredKey = productId + meterKey[key.Length..];
+                    if (!descriptor.Meters.Contains(declaredKey) ||
+                        descriptor.MeterUnits.TryGetValue(declaredKey, out var unit) && meter.Unit != unit)
+                        yield return $"Catalog:Products:{key}:Meters:{meterKey} has an undeclared meter or incorrect unit.";
+                }
                 if (meter.UnitPriceUsd < 0 || meter.UnitPriceUsd > MaxUnitPriceUsd)
                     yield return $"Catalog:Products:{key}:Meters:{meterKey} needs a UnitPriceUsd from 0 to {MaxUnitPriceUsd}.";
                 if (string.IsNullOrWhiteSpace(meter.Unit))

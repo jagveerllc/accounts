@@ -81,7 +81,9 @@ internal static class OfferSelection
         {
             var parts = target.Split('.', 2);
             var cap = catalog.Products[parts[0]].Tiers[profiles[parts[0]]].Limits[parts[1]];
-            if (cap is null || cap > int.MaxValue - amount)
+            var rule = catalog.Products[parts[0]].LimitRules.GetValueOrDefault(parts[1]);
+            if (cap is null || cap > (rule?.Maximum ?? int.MaxValue) - amount ||
+                rule?.Stackable == false && lines.Count(line => catalog.Billing.FindItem(line.Item)!.LimitIncreases.ContainsKey(target)) > 1)
                 throw Invalid("The combined add-ons exceed the supported limit.");
         }
         return new WorkspacePlan(profiles, seats, included) { LimitIncreases = increases };
@@ -113,25 +115,25 @@ internal static class OfferSelection
         var nextProducts = EntitlementCalculator.ComputeProducts(catalog, next);
         var expands = next.ProductTiers.Keys.Intersect(old.ProductTiers.Keys).Any() &&
             old.ProductTiers.Keys.All(p => next.ProductTiers.ContainsKey(p) &&
-                Includes(nextProducts[p], oldProducts[p])) &&
+                Includes(nextProducts[p], oldProducts[p], catalog.Products[p])) &&
             (next.Seats ?? int.MaxValue) >= (old.Seats ?? 1) &&
             (oldInterval != nextInterval || next.IncludedUsageMicros >= old.IncludedUsageMicros) &&
             !(oldInterval == BillingInterval.Yearly && nextInterval == BillingInterval.Monthly);
         return expands ? new(after, null) : new(null, after);
     }
 
-    private static bool Includes(ProductEntitlement candidate, ProductEntitlement previous)
+    private static bool Includes(ProductEntitlement candidate, ProductEntitlement previous, CatalogProduct product)
     {
         if (!previous.Features.All(candidate.Features.Contains))
             return false;
         // Unlike a quota, a shorter interval gives more.
-        if (OfferValidation.Intervals.Any(limit =>
-                (candidate.Limits.GetValueOrDefault(limit) ?? 0) > (previous.Limits.GetValueOrDefault(limit) ?? 0)))
+        if (product.LimitRules.Any(pair => pair.Value.LowerIsBetter &&
+                (candidate.Limits.GetValueOrDefault(pair.Key) ?? 0) > (previous.Limits.GetValueOrDefault(pair.Key) ?? 0)))
             return false;
         if (candidate.Limits.GetValueOrDefault("members") is int && previous.Limits.GetValueOrDefault("members") is null)
             return false;
         return previous.Limits.All(limit =>
-            OfferValidation.Intervals.Contains(limit.Key) ||
+            product.LimitRules.GetValueOrDefault(limit.Key)?.LowerIsBetter == true ||
             candidate.Limits.TryGetValue(limit.Key, out var value) &&
             (value == null || limit.Value != null && value >= limit.Value));
     }

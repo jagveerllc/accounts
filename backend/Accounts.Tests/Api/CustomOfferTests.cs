@@ -89,6 +89,10 @@ public class CustomOfferTests
     public void Bundles_grant_only_listed_profiles_and_count_seats_and_allowance_once()
     {
         var options = Options();
+        options.ProductDescriptors = new Dictionary<string, ProductDescriptor>(options.Descriptors)
+        {
+            ["new-product"] = new() { Id = "new-product", Features = [], Limits = ["members"], Meters = [] }
+        };
         options.Products["new-product"] = new() { FreeEnabled = false };
         var catalog = new ProductCatalog(options);
         var lines = OfferSelection.Select(["creator_duo_v1", "extra_games_v1"], catalog, WorkspaceKind.Team, 3, catalog.Revision);

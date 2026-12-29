@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Accounts.Domain\Accounts.Domain.csproj" />
-    <EmbeddedResource Include="Catalog/ProductLimits.json" LogicalName="Accounts.ProductLimits.json" />
+    <Content Include="Catalog/ProductDescriptors.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MediatR" Version="12.5.0" />

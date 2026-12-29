@@ -12,9 +12,6 @@ public static class WithoutBilling
     /// <summary>Included usage of this much counts as unlimited: more than one charge can be.</summary>
     public const decimal UnlimitedUsd = Money.MaxChargeMicros / (decimal)Money.MicrosPerUsd;
 
-    /// <summary>Shows that somebody pays, so it never comes with Free.</summary>
-    public const string PaidBadge = "paid_badge";
-
     public static void LiftLimits(CatalogOptions catalog)
     {
         if (catalog.Tiers.TryGetValue(Tiers.Free, out var free))
@@ -22,13 +19,14 @@ public static class WithoutBilling
             free.IncludedUsagePersonalUsd = free.IncludedUsagePerSeatUsd = UnlimitedUsd;
             free.TeamsPerOwner = null;
         }
-        foreach (var product in catalog.Products.Values)
+        foreach (var (id, product) in catalog.Products)
         {
+            var paid = catalog.Descriptors.GetValueOrDefault(product.ProductId ?? id)?.PaidFeatures ?? [];
             if (product.Tiers.TryGetValue(Tiers.Enterprise, out var best) && product.Tiers.TryGetValue(Tiers.Free, out var own))
                 product.Tiers[Tiers.Free] = new CatalogProductTierOptions
                 {
                     Name = own.Name, Version = own.Version, Limits = best.Limits,
-                    Features = best.Features?.Where(f => f != PaidBadge).ToList()
+                    Features = best.Features?.Where(f => !paid.Contains(f)).ToList()
                 };
         }
     }

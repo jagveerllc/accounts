@@ -11,11 +11,11 @@ public sealed partial class AccountsDbContext
 {
     /// <summary>
     /// Ayrport's serving-loss feed (<c>ServingLossFeed</c>): keeps the next serving deadline of each billing row and
-    /// Ayrport instance (<see cref="AyrportServingSchedule.Deadline"/>) and records a loss in this transaction when serving ends:
+    /// serving instance (<see cref="ServingSchedule.Deadline"/>) and records a loss in this transaction when serving ends:
     /// <list type="bullet">
     /// <item>a deadline passed and nothing covers serving any more (a cancellation at the period end, a renewal Stripe
     /// reports as failed or ended), at that deadline. While the renewal is only pending (an active subscription that
-    /// isn't set to cancel, <see cref="AyrportServingSchedule.RenewalPending"/>), the deadline is kept and nothing is
+    /// isn't set to cancel, <see cref="ServingSchedule.RenewalPending"/>), the deadline is kept and nothing is
     /// recorded; a renewal that arrives (even with its invoice still a draft) covers serving again, so it never was a
     /// loss;</item>
     /// <item>the right ends before its deadline (a failed renewal payment, a plan change, an immediate cancellation),
@@ -26,7 +26,7 @@ public sealed partial class AccountsDbContext
     private async Task EnqueueServingLossesAsync(CancellationToken ct)
     {
         if (_catalog is null) return;
-        foreach (var product in _catalog.Products.Values.Where(p => p.ProductId == AyrportServingSchedule.Product))
+        foreach (var product in _catalog.Products.Values.Where(p => p.ServingFeature != null))
             await EnqueueServingLossesAsync(product.Key, ct);
     }
 
@@ -60,7 +60,7 @@ public sealed partial class AccountsDbContext
                         InstanceId = product, WorkspaceId = entry.Entity.WorkspaceId, Deadline = value.Value
                     });
             }
-            var next = AyrportServingSchedule.Deadline(entry.Entity, _catalog!, now, product);
+            var next = ServingSchedule.Deadline(entry.Entity, _catalog!, now, product);
             // It serves with or without a plan.
             if (unlimited.Contains(entry.Entity.WorkspaceId))
             {
@@ -71,7 +71,7 @@ public sealed partial class AccountsDbContext
             // API, prefer that profile to a complimentary grant unless the operator explicitly overrode it.
             // A first purchase can therefore end serving even when no paid deadline existed before.
             if (next == null && (old != null || (_billingEnabled &&
-                    AyrportServingSchedule.CoveredThrough(entry.Entity, now) > now &&
+                    ServingSchedule.CoveredThrough(entry.Entity, now) > now &&
                     PlanCalculator.Compute(entry.Entity, _catalog!, now, TimeSpan.Zero)?.ProductTiers
                         .ContainsKey(product) == true)))
             {
@@ -108,7 +108,7 @@ public sealed partial class AccountsDbContext
             // draft: next is set) was no loss.
             if (old is { } previous && previous <= now && next is null)
             {
-                if (AyrportServingSchedule.RenewalPending(entry.Entity, _catalog!, product))
+                if (ServingSchedule.RenewalPending(entry.Entity, _catalog!, product))
                     next = previous;
                 else
                     AddServingLoss(ServingLossEvent.Create(

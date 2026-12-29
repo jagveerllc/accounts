@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Accounts.Domain.Billing;
 
 namespace Accounts.Application.Catalog;
@@ -6,31 +5,6 @@ namespace Accounts.Application.Catalog;
 /// <summary>Checks references before any prices are created or an offer is advertised.</summary>
 internal static class OfferValidation
 {
-    internal const string SourceInterval = "source_interval_hours";
-
-    /// <summary>
-    /// Limits on the shortest time between checks: a lower number gives a workspace more, the opposite of every other
-    /// limit. No value means no minimum.
-    /// </summary>
-    internal static readonly IReadOnlySet<string> Intervals =
-        new HashSet<string>(StringComparer.Ordinal) { SourceInterval, "min_check_interval" };
-
-    // One snapshot of each supported product's deploy/product.json limits, also used by installation.mjs.
-    // The application must validate an operator's catalog even when the product source is not installed.
-    private static readonly Lazy<Dictionary<string, string[]>> ProductLimits = new(() =>
-    {
-        using var source = typeof(OfferValidation).Assembly.GetManifestResourceStream("Accounts.ProductLimits.json")
-            ?? throw new InvalidDataException("Product limit definitions are missing.");
-        return JsonSerializer.Deserialize<Dictionary<string, string[]>>(source)
-            ?? throw new InvalidDataException("Invalid product limit definitions.");
-    });
-
-    internal static bool KnownProduct(string product) => ProductLimits.Value.ContainsKey(product);
-
-    // Operator extensions can add required keys but cannot make a product's own quotas optional.
-    internal static IEnumerable<string> RequiredLimits(string product, CatalogProductOptions definition) =>
-        ProductLimits.Value.GetValueOrDefault(product, []).Union(definition.RequiredLimits ?? [], StringComparer.Ordinal);
-
     public static IEnumerable<string> Errors(CatalogOptions options, CatalogBillingOptions billing)
     {
         var saleKeys = new HashSet<(string, string, string, BillingInterval?)>();
@@ -84,12 +58,18 @@ internal static class OfferValidation
                 foreach (var (target, amount) in item.LimitIncreases)
                 {
                     var parts = target.Split('.', 2);
-                    if (parts.Length == 2 && Intervals.Contains(parts[1]))
-                        yield return $"{where}: longer source intervals cannot be sold as a limit increase.";
                     if (amount <= 0 || parts.Length != 2 || !parent.Profiles.TryGetValue(parts[0], out var profile) ||
                         !options.Products.TryGetValue(parts[0], out var product) || !product.Tiers.TryGetValue(profile, out var tier) ||
                         tier.Limits?.GetValueOrDefault(parts[1]) is not int cap || cap > int.MaxValue - amount)
+                    {
                         yield return $"{where}: {target} must increase a finite limit of {baseKey}.";
+                        continue;
+                    }
+                    var rule = options.Descriptors.GetValueOrDefault(product.ProductId ?? parts[0])?.LimitRules.GetValueOrDefault(parts[1]);
+                    if (rule?.LowerIsBetter == true)
+                        yield return $"{where}: longer source intervals and other lower-is-better limits cannot be sold as a limit increase.";
+                    if (rule is not null && (!rule.AllowAddOn || cap + amount > rule.Maximum))
+                        yield return $"{where}: {target} cannot be increased by this amount.";
                 }
             }
         }

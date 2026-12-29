@@ -24,7 +24,7 @@ public sealed class ServingLossFeed(IAccountsDbContext db, ProductCatalog catalo
 
     public async Task<ServingLossPage> ReadAsync(string product, long after, int limit, CancellationToken ct)
     {
-        if (catalog.IsAyrport(product))
+        if (catalog.TracksServing(product))
         {
             if (access != null) await access.ExpireAsync(ct);
             await MaterializeDueAsync(product, MaxPageSize, ct);
@@ -41,7 +41,7 @@ public sealed class ServingLossFeed(IAccountsDbContext db, ProductCatalog catalo
     /// <summary>
     /// Records the losses whose deadline has passed, even before a webhook or the billing worker touches the row. A
     /// deadline of an active subscription that isn't set to cancel waits when its renewal is pending
-    /// (<see cref="AyrportServingSchedule.RenewalPending"/>), and Stripe's next word on it decides. One whose plan no
+    /// (<see cref="ServingSchedule.RenewalPending"/>), and Stripe's next word on it decides. One whose plan no
     /// longer publishes, only its retained items did (a decrease that dropped publishing, applied before the period
     /// end), has nothing to wait for: its loss is recorded at the deadline too.
     /// </summary>
@@ -59,7 +59,7 @@ public sealed class ServingLossFeed(IAccountsDbContext db, ProductCatalog catalo
             orderby d.Deadline, d.WorkspaceId
             select b;
         var candidates = await query.Take(MaxCandidates).ToListAsync(ct);
-        var due = candidates.Where(b => !AyrportServingSchedule.RenewalPending(b, catalog, product))
+        var due = candidates.Where(b => !ServingSchedule.RenewalPending(b, catalog, product))
             .Select(b => b.WorkspaceId).Take(batchSize).ToList();
         foreach (var workspaceId in due)
         {
@@ -68,7 +68,7 @@ public sealed class ServingLossFeed(IAccountsDbContext db, ProductCatalog catalo
                 var deadline = await db.ServingDeadlines.AsNoTracking()
                     .Where(d => d.InstanceId == product && d.WorkspaceId == workspaceId)
                     .Select(d => (DateTime?)d.Deadline).SingleOrDefaultAsync(ct);
-                if (deadline <= now && !AyrportServingSchedule.RenewalPending(billing, catalog, product))
+                if (deadline <= now && !ServingSchedule.RenewalPending(billing, catalog, product))
                 {
                     billing.RecheckServingDeadlines();
                     await db.SaveChangesAsync(ct);

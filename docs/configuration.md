@@ -282,11 +282,74 @@ used by Compose, `dotnet run` and the tests. It shows only two Chaox tiers. Use 
 | `Products.{product}.Tiers.{tier}.Limits` | Caps. Every tier names every limit of its product; `null` is unlimited, and the claim lists it under `unlimited`. A missing one stops startup. `members` also caps a Team's membership: the smallest across included products, counting Viewers. |
 | `Products.{product}.Meters.{product}.{meter}` | `Unit`, `UnitPriceUsd` (the rate card, 0 to 1000) and `Description`. Apps report the part after the product (`ai_tokens`). |
 
-Feature, limit and meter names are the apps' contract: each app documents the keys it reads in its
-`docs/workspaces.md`, and the catalog must use exactly those (a wrong name is never an error; the app just doesn't
-see the feature, or answers 400 `unknown-meter` for its usage). Startup checks the limits against each app's own list
-(`backend/Accounts.Application/Catalog/ProductLimits.json`), and `CatalogKeysTests` checks
-`deploy/catalog.example.json` against these:
+### Product descriptors
+
+The installation owns the tiers, grants and prices. Each app release describes its supported keys in
+`deploy/product.json`. The installer includes one copy per selected product in the catalog's
+`ProductDescriptors` map. All instances of a product use the same contract. Supply the entire map when
+using an explicit registry. Missing product IDs stop startup. Older catalogs that omit the map use the
+[compatibility descriptors](../backend/Accounts.Application/Catalog/ProductDescriptors.json) for the original six apps.
+
+To assemble the map offline, use release files from trusted sources. The command prints the **value** of
+`ProductDescriptors` and rejects duplicate IDs. Review and pin that output in the catalog before deployment.
+The API and Stripe bootstrap both validate the contract before using it.
+
+```sh
+node scripts/installation.mjs descriptors ../atelier/deploy/product.json
+```
+
+Here is an example catalog for a single fictional app that serves exhibitions.
+
+```json
+{
+  "Tiers": { "free": {}, "pro": {}, "team": {}, "enterprise": {} },
+  "ProductDescriptors": {
+    "atelier": {
+      "schemaVersion": 1,
+      "id": "atelier",
+      "features": ["exhibit"],
+      "servingFeature": "exhibit",
+      "limits": ["members", "delay"],
+      "limitRules": {
+        "delay": { "unit": "seconds", "minimum": 2, "maximum": 60, "allowUnlimited": false, "lowerIsBetter": true }
+      },
+      "meters": ["atelier.print"],
+      "meterUnits": { "atelier.print": "page" }
+    }
+  },
+  "Products": {
+    "hall": {
+      "ProductId": "atelier",
+      "ConnectorsEnabled": false,
+      "Tiers": {
+        "free": { "Features": ["exhibit"], "Limits": { "members": 1, "delay": 60 } }
+      },
+      "Meters": { "hall.print": { "Unit": "page", "UnitPriceUsd": 0.05 } }
+    }
+  }
+}
+```
+
+- The descriptor keys are case-sensitive. `schemaVersion` defaults to 1. Unknown fields and other versions
+  stop startup. Supply `id`, `features`, `limits` (including `members`) and `meters` even for an unmetered app.
+  Use lowercase product and instance IDs. An instance ID cannot shadow another product.
+  `administrator`, `administration` and `administration-api` are reserved for the operator console.
+- Every tier must include all descriptor limits and any additional `RequiredLimits` of the instance.
+  The default range is 0 to 2,147,483,647 or `null` for unlimited. A rule can narrow the range, label the
+  `unit` and forbid unlimited values. `usage` is reserved for the platform.
+- `lowerIsBetter` reverses upgrade comparisons and blocks increases through add-ons.
+  Set `allowAddOn` to false to block other increases or `stackable` to false to allow just one add-on
+  for the limit. Both default to true. The maximum applies to combined add-ons.
+- `featureRequirements` maps a feature to the list of other features that its tier must include.
+  `paidFeatures` lists proof-of-payment features. A free tier or manual grant cannot create one.
+  A prerequisite or `servingFeature` must be available independently of payment.
+- `servingFeature` enables the [serving API](api.md#entitlement-api-v1entitlements) and its loss feed.
+  Keep this feature stable across releases to preserve the meaning of existing grants and deadlines.
+- `meterUnits` can pin each meter's unit. The descriptor qualifies a meter with the product ID, and its
+  instance's rate card uses the instance ID. In this example the service client is `hall-service`
+  and the rate card key is `hall.print`. Adding a descriptor alone creates no credentials, prices or grants.
+
+The standard example and the compatibility registry describe these six products.
 
 | Product | Features | Limits | Meters |
 |---|---|---|---|
@@ -295,7 +358,7 @@ see the feature, or answers 400 `unknown-meter` for its usage). Startup checks t
 | Caxadia | `ai`, `paid_badge`, `long_form`, `team_publishing`, `agent_members` | `members`, `spaces`, `storage_mb`, `monthly_delivery_mb` | `ai_tokens` |
 | Chaox | `ai`, `cloud` | `members`, `simulations`, `concurrent_cloud_runs`, `max_run_minutes`, `run_retention_days`, `max_sweep_runs`, `storage_mb`, `monthly_delivery_mb` | `ai_tokens`, `cloud_cpu_seconds` |
 | Ayrport | `publish_games` | `games`, `published_games`, `upload_bytes_mb`, `retained_bytes_mb`, `monthly_delivery_mb`, `members` | none (Ayrport counts its own usage) |
-| Xygnal | `ai`, `agents` | `products`, `sources`, `contacts`, `events`, `messages`, `source_interval_hours`, `members` | `ai_tokens`, `grounding_queries`, `messages`, `events` |
+| Xygnal | `ai`, `agents` | `products`, `sources`, `contacts`, `events`, `messages`, `source_interval_hours`, `members` | `ai_tokens`, `grounding_queries` |
 
 Ayrport reads no features and no claim: it asks the entitlement API ([api.md](api.md#entitlement-api-v1entitlements))
 on every check. `publish_games` is what makes `canServe` true there. Every tier of the example grants it.

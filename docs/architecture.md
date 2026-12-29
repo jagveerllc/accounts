@@ -80,9 +80,10 @@ deleting the Keycloak user.
   current period is paid. While it isn't, the ledger caps the grant at what is already used.
 - An ended subscription's Free period starts at Stripe's `ended_at`.
 
-**Ayrport's right to serve** has one rule, `AyrportServingSchedule`: a paid period, or the renewed one while its invoice is
-Stripe's draft. There is no grace when past due, and a renewal that is under way is waited for. `SaveChangesAsync` keeps the
-`ServingDeadlines` and records the losses; reading the feed adds the deadlines that have passed.
+**Serving rights** follow the `servingFeature` in the app's [descriptor](configuration.md#product-descriptors).
+`ServingSchedule` covers a paid period or the renewed period while its invoice is still a Stripe draft.
+A failed payment has no grace period. A pending renewal delays recording a loss until its outcome is known.
+`SaveChangesAsync` records deadlines and losses per instance. Reading the feed materializes expired deadlines.
 
 ## The usage ledger
 

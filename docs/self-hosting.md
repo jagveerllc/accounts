@@ -78,6 +78,11 @@ node scripts/installation.mjs render ../operator/installation.json ../operator/r
 Read the plans, limits and prices in `catalog.json` before you sell anything. Changes to it belong in
 `accounts.values.json` too (`catalog.json`), and have to be made again after the next render.
 
+The installer pins [product descriptors](configuration.md#product-descriptors) for the selected releases in the
+catalog. An operator who supplies a catalog directly can register additional app types there. The bundled installer,
+identity templates and connector consent screens still target the packaged apps. Provision service credentials,
+origins and deployment resources separately for a custom app, and keep its connectors disabled.
+
 To keep Free's own limits without billing, set `config.billing.freeLimits: true` in a Helm override or
 `Billing__FreeLimits=true` in `secrets/accounts.env` for Compose. Listing someone in `operators` gives them
 administrative access. To grant unlimited usage to workspaces they created and still own, add their Keycloak
