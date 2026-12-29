@@ -81,16 +81,17 @@ public class PostgresJoiningTests
         (await database.ScalarAsync($"""SELECT count(*) FROM "WorkspaceMembers" m JOIN "Workspaces" w ON w."Id" = m."WorkspaceId" WHERE m."AccountId" = '{adaId}' AND m."Role" = 'Owner' AND w."Kind" = 'Team'"""))
             .Should().Be(3);
 
-        // Finn is in as many workspaces as the apps learn of, but one. Three Teams let them in, at the same time.
+        // Finn is in as many workspaces as the apps learn of, but one. Three Teams let them in, at the same time. Not the third one: its Owner
+        // isn't one any more if they gave it to Ada first.
         var finn = new TestUser(factory, "Finn", email: "finn@acme.com");
         await finn.HasOldTeamsAsync(WorkspacesClaimBuilder.MaxWorkspaces - 2);
         var invitation = await teams[0].Owner.InviteAsync(teams[0].Url.Split('/')[^1], finn.Email);
         var link = await teams[1].Owner.Client.PostJsonAsync(teams[1].Url + "/invite-links", new { maxUses = 3 }, HttpStatusCode.Created);
-        await teams[2].Owner.Client.PostJsonAsync(teams[2].Url + "/email-domains", new { domain = "acme.com" }, HttpStatusCode.Created);
+        await teams[3].Owner.Client.PostJsonAsync(teams[3].Url + "/email-domains", new { domain = "acme.com" }, HttpStatusCode.Created);
         (await SucceededAsync(
             finn.Client.PostAsJsonAsync("/api/invitations/accept", new { token = TestUser.TokenFrom(invitation.Str("acceptUrl")) }),
             finn.Client.PostAsJsonAsync("/api/invite-links/join", new { token = new Uri(link.Str("url")).AbsolutePath["/join/".Length..] }),
-            finn.Client.PostAsync($"/api/joinable-teams/{teams[2].Url.Split('/')[^1]}/join", null))).Should().Be(1);
+            finn.Client.PostAsync($"/api/joinable-teams/{teams[3].Url.Split('/')[^1]}/join", null))).Should().Be(1);
     }
 
     [PostgresFact]
