@@ -88,6 +88,10 @@ public partial class PostgresMarketplaceTests
         Assert.Equal("2211", stub.Calls.Single(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).Field("amount"));
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=2211 AND payable=0 AND NOT entitled"));
         Assert.False((await client.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
+        // The refund answers the case that its request opened.
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM market_support_cases WHERE status='resolved' AND due_at IS NULL AND response='Your payment was refunded in full.'
+            """));
         Assert.Equal(2211, (await seller.Client.GetJsonAsync(Market + "/statement")).EnumerateArray().Single().GetProperty("returned").GetInt32());
 
         var (sellerId, buyerId) = (await seller.AccountIdAsync(), await buyer.AccountIdAsync());

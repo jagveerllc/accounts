@@ -34,6 +34,7 @@ public partial class PostgresMarketplaceTests
         var provider = new ProviderRequests(setup.Factory);
         Assert.Contains("Marketplace review", await provider.ManifestAsync(admin.Sub));
         var payment = (await provider.ListAsync(admin.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "payment");
+        Assert.StartsWith("Story · gross 2000 cents · reason ", payment.Values["details"]);
         var refund = new AdminChange(payment.Id, payment.Revision, "Duplicate", Guid.NewGuid());
         foreach (var actor in new[] { "sub-agent", "sub-creator" })
             Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(actor, "marketplace.refund", refund)).StatusCode);

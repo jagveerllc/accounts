@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   InjectionToken,
@@ -13,6 +14,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { problemCode } from '@jagveerllc/platform/http';
 import { AuthService } from '@/core/auth';
+import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { formatDate, formatMoney } from '@jagveerllc/platform/i18n';
 import { OneAtATime } from '@/core/one-at-a-time';
@@ -187,7 +189,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
               [attr.aria-current]="!selling() ? 'page' : null"
               routerLink="/marketplace"
               queryParamsHandling="merge"
-              [queryParams]="{ view: null }"
+              [queryParams]="{ view: null, order: null }"
               >Purchases and earnings</a
             >
             <a
@@ -197,7 +199,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
               [attr.aria-current]="selling() ? 'page' : null"
               routerLink="/marketplace"
               queryParamsHandling="merge"
-              [queryParams]="{ view: 'sell' }"
+              [queryParams]="{ view: 'sell', order: null }"
               >{{ program.application ? 'Seller settings' : 'Apply to sell' }}</a
             >
           </nav>
@@ -210,7 +212,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             />
           }
         }
-        @if (!selling()) {
+        @if (!selling() && !receipt()) {
           <section class="section" aria-labelledby="offers">
             <div class="section-header">
               <h2 id="offers" class="section-title">Offers</h2>
@@ -323,7 +325,8 @@ export function stripeDestination(link: string, checkout: boolean): string {
               }
             </div>
           </section>
-
+        }
+        @if (!selling()) {
           <section class="section" aria-labelledby="orders">
             <h2 id="orders" class="section-title mb-4">
               {{
@@ -378,15 +381,13 @@ export function stripeDestination(link: string, checkout: boolean): string {
                 with your order ID if available.
               </p>
             }
-            @if (returned()) {
-              <p class="notice notice-info mb-3">
-                Access updates after payment confirmation. Refresh to check your order.
-              </p>
-            }
+            <p role="status" [class]="arrival() ? 'notice notice-info mb-3' : ''">
+              {{ arrival() }}
+            </p>
             @for (order of library() ?? memberships() ?? data.orders; track $index) {
               <article
                 class="card mt-3 wrap-anywhere"
-                [class.border-accent-fg]="returned() === order.id"
+                [class.border-accent-fg]="receipt()?.id === order.id"
               >
                 <h3 class="card-title">{{ order.label }}</h3>
                 <p class="hint">
@@ -740,6 +741,23 @@ export class MarketplacePage implements OnDestroy {
   readonly confirming = signal<MarketplaceOrder | null>(null);
   private readonly submitted = signal(new Set<string>());
   readonly returned = computed(() => orderId(this.query().get('order')));
+  /** The order that Stripe's page came back with. */
+  readonly receipt = computed(() =>
+    this.store()?.orders.find((order) => order.buyer && order.id === this.returned())
+  );
+  readonly unconfirmed = computed(() => {
+    const order = this.receipt();
+    return !!order && order.gross === null && !order.closed;
+  });
+  /** What to say to somebody who comes from Stripe's page. An email links to an older order in the same way. */
+  readonly arrival = computed(() => {
+    const paid = this.receipt()?.paid_at;
+    if (this.unconfirmed())
+      return 'Stripe is confirming your payment. This page updates by itself, usually within seconds.';
+    return paid && Date.now() - Date.parse(paid) < 600_000 && !this.receipt()?.refunded
+      ? 'Payment received.'
+      : '';
+  });
   readonly filtered = computed(() =>
     ['product', 'resource', 'offer'].some((key) => this.query().has(key))
   );
@@ -755,6 +773,27 @@ export class MarketplacePage implements OnDestroy {
 
   constructor() {
     void this.refresh();
+    if (this.returned()) this.awaitConfirmation();
+  }
+
+  private awaitConfirmation(): void {
+    const waits = signal(CONFIRMATION_WAITS_MS);
+    const watch = effect((onCleanup) => {
+      if (!this.store() || this.busy()) return;
+      const [wait, ...later] = waits();
+      if (!this.unconfirmed() || !wait) {
+        watch.destroy();
+        return;
+      }
+      const timer = setTimeout(() => void this.look().finally(() => waits.set(later)), wait);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
+  /** Reads the orders again while the page stays as it is. */
+  private async look(): Promise<void> {
+    const store = await firstValueFrom(this.api.store()).catch(() => null);
+    if (store && !this.destroyed) this.store.set(store);
   }
 
   private failure(error: unknown): string {
@@ -1086,6 +1125,7 @@ export class MarketplacePage implements OnDestroy {
       this.message.set(
         name === 'cancel' ? 'Cancellation scheduled.' : 'Refund request submitted for review.'
       );
+      void this.look();
     });
   }
 

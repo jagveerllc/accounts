@@ -121,9 +121,39 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
 
     private static string Detail(JsonElement item)
     {
-        var text = JsonSerializer.Serialize(item);
+        var text = string.Join(" · ", Facts(item));
         return text.Length > 2000 ? text[..1999] + "…" : text;
     }
+
+    /// <summary>What a record says, in words: "The harbor · reason full refund requested · gross 442 cents".</summary>
+    private static IEnumerable<string> Facts(JsonElement item)
+    {
+        var unit = item.TryGetProperty("currency", out var currency) && currency.ValueKind == JsonValueKind.String
+            ? currency.GetString() == "usd" ? " cents" : " " + currency.GetString()!.ToUpperInvariant() + " minor units" : "";
+        // Its title first, without the wording of its license: the version is there too.
+        foreach (var fact in item.EnumerateObject().Where(p => p.Name != "license").OrderBy(p => p.Name == "label" ? 0 : p.Value.ValueKind == JsonValueKind.Object ? 1 : 2))
+        {
+            var name = Words(fact.Name);
+            switch (fact.Value.ValueKind)
+            {
+                case JsonValueKind.Null or JsonValueKind.Undefined: break;
+                case JsonValueKind.Object: foreach (var inner in Facts(fact.Value)) yield return inner; break;
+                case JsonValueKind.True: yield return name; break;
+                case JsonValueKind.False: yield return "not " + name; break;
+                case JsonValueKind.Number: yield return $"{name} {fact.Value}{(Amounts.Contains(fact.Name) ? unit : "")}"; break;
+                default: yield return fact.Name == "label" ? fact.Value.ToString() : $"{name} {fact.Value}"; break;
+            }
+        }
+    }
+
+    private static readonly HashSet<string> Amounts =
+    [
+        "gross", "tax", "refunded", "disputed", "confirmedRemedy", "remedy_total", "creatorShare", "payable", "transferred", "writtenOff",
+        "platform_fee"
+    ];
+
+    private static string Words(string name) => string.Concat(name.Select(c =>
+        c == '_' ? " " : char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
 
     protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
     {

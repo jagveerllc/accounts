@@ -60,6 +60,19 @@ public sealed class MarketplaceSupport : Migration
         END $$;
         CREATE TRIGGER market_payment_case AFTER INSERT OR UPDATE OF refund_requested_at,disputed,hold
             ON market_payments FOR EACH ROW EXECUTE FUNCTION market_payment_support();
+        -- The refund itself answers a request that nobody has written about. The buyer can still appeal.
+        CREATE FUNCTION market_refund_answered() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          UPDATE market_support_cases SET status='resolved',due_at=NULL,updated_at=now(),revision=revision+1,
+              response='Your payment was refunded in full.'
+            WHERE order_id=NEW.order_id AND reason='refund' AND status='open' AND NOT buyer_details AND owner_id IS NULL
+              AND NOT EXISTS (SELECT FROM market_payments p WHERE p.order_id=NEW.order_id
+                AND (p.pending OR p.review OR p.hold IS NOT NULL));
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER market_payment_refunded AFTER UPDATE ON market_payments FOR EACH ROW
+            WHEN (NEW.refunded>=NEW.gross AND NOT NEW.pending AND NOT NEW.review AND NEW.hold IS NULL)
+            EXECUTE FUNCTION market_refund_answered();
         INSERT INTO market_support_cases(order_id,reason,message,opened_at,due_at)
           SELECT DISTINCT ON (o.id) o.id,
             CASE WHEN p.refund_requested_at IS NOT NULL THEN 'refund' WHEN p.disputed>0 THEN 'dispute' ELSE 'recovery' END,
@@ -78,6 +91,8 @@ public sealed class MarketplaceSupport : Migration
         END $$;
         DROP TRIGGER market_payment_case ON market_payments;
         DROP FUNCTION market_payment_support();
+        DROP TRIGGER market_payment_refunded ON market_payments;
+        DROP FUNCTION market_refund_answered();
         DROP TABLE market_support_cases,market_support_history;
         DROP FUNCTION market_support_snapshot();
         """);

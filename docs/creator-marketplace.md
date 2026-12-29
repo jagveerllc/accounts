@@ -48,7 +48,8 @@ To pause new purchases, disable `AcceptOrders` while keeping the service, signed
 Buyers can open **Purchases and tips** in Accounts to request help or read a reply on a paid creator
 order. The buyer must use the separate refund control to preserve the time of a refund request.
 A refund request, dispute or recovery hold can open or escalate a case automatically. Buyers can add
-details to an automatic case once without changing its deadline. Seller receipts show only whether
+details to an automatic case once without changing its deadline. A case that a refund request opened
+closes by itself once the payment is refunded in full, unless somebody has written in it. Seller receipts show only whether
 the case is open or closed. These are in-app notices. The buyer’s data export includes the history
 of messages and decisions, excluding private staff notes.
 

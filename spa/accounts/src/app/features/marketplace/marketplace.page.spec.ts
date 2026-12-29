@@ -194,6 +194,7 @@ it('requests a refund for each renewal independently', async () => {
       .expectOne(base + '/orders/' + order.id + '/refund-request?receipt=' + order.receipt)
       .flush({});
     await sent;
+    http.expectOne(base).flush({ ...data, orders: page.store()!.orders });
     expect(page.canAct(order, 'refund-request')).toBe(false);
   }
 });
@@ -218,6 +219,7 @@ it('submits once for a single receipt, with explicit confirmation for cancellati
     const sent = page.action(order, name);
     http.expectOne({ url: base + '/orders/' + order.id + '/' + name, method: 'POST' }).flush({});
     await sent;
+    http.expectOne(base).flush({ ...data, orders: page.store()!.orders });
     expect(page.canAct(order, name)).toBe(false);
     await page.action(order, name);
   }
@@ -241,6 +243,7 @@ it('allows only cancellation when a mapped subscription is awaiting its first re
   button('Confirm cancellation').click();
   http.expectOne({ url: base + '/orders/' + purchase.id + '/cancel', method: 'POST' }).flush({});
   await settle();
+  http.expectOne(base).flush(data);
   expect(el.textContent).toContain('Cancellation scheduled.');
 });
 
@@ -264,6 +267,7 @@ it('pages through open memberships separately from recent receipts and offers ca
   button('Confirm cancellation').click();
   http.expectOne({ url: base + '/orders/' + purchase.id + '/cancel', method: 'POST' }).flush({});
   await settle();
+  http.expectOne(base).flush(data);
   button('Recent orders').click();
   expect(page.memberships()).toBeNull();
 });
@@ -338,6 +342,36 @@ it('treats a return URL as untrusted and formats zero-decimal amounts', async ()
   expect(page.money(1200, 'usd')).toBe(
     new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(12)
   );
+});
+
+it('shows the receipt instead of the offers after a payment, and looks again until it is confirmed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { http, el, fixture } = setup({ order: purchase.id.replaceAll('-', '') });
+    const wait = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    const pending = { ...data, orders: [{ ...purchase, gross: null, entitled: false }] };
+    http.expectOne(base).flush(pending);
+    await wait(0);
+    expect(el.querySelector('#offers')).toBeNull();
+    expect(el.textContent).toContain('Stripe is confirming your payment');
+    await wait(2000);
+    http.expectOne(base).flush(null, { status: 429, statusText: 'Too Many Requests' });
+    await wait(1);
+    expect(el.textContent).toContain('Stripe is confirming your payment');
+    await wait(2000);
+    const paid = { ...purchase, paid_at: new Date().toISOString() };
+    http.expectOne(base).flush({ ...data, orders: [paid] });
+    await wait(1);
+    expect(el.textContent).toContain('Payment received.');
+    expect(el.textContent).toContain('Access active');
+    await wait(600_000);
+    http.expectNone(base);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps commerce available but drops a stale operator flag on delegated installations', async () => {

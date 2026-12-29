@@ -248,10 +248,11 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             await notices.TellAsync(request.Id,listing.Owner,listing.Product,request.Action switch
             {
                 "accept" => what + (listing.Kind == "tip" ? " are approved" : " is approved for sale"),
-                "restore" => what + (listing.Kind == "tip" ? " are open again" : " is back on sale"),
+                "restore" => what + (listing.Kind == "tip" ? " are approved again" : " is approved for sale again"),
                 "return" => what + (listing.Kind == "tip" ? " need changes" : " needs changes before it can be sold"),
                 _ => what + (listing.Kind == "tip" ? " are paused" : " was taken off sale")
-            },request.Value,"Open your seller settings",MarketplaceNotices.Selling,ct);
+            },state == "approved" ? "Next, open Sales and tips on the title’s page in your studio and choose Publish offer." : request.Value,
+                "Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         if (affected != 1) throw Stale();
     }

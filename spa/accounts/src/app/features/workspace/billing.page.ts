@@ -4,6 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { errorMessage } from '@jagveerllc/platform/http';
 import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { catchError, of } from 'rxjs';
+import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
 import { formatPrice, listPrice, runningSubscription } from '@/core/billing/plans';
 import { StripeRedirect } from '@/core/billing/stripe-redirect';
 import { formatDate } from '@jagveerllc/platform/i18n';
@@ -20,14 +21,6 @@ import { PaymentsSection } from './payments.section';
 import { PlanChange, PlanChangeDialog } from './plan-change.dialog';
 import { PlanOptionsSection } from './plan-options.section';
 import { PlanSection } from './plan.section';
-
-/**
- * After a payment, billing is read again until Stripe has confirmed it: usually within seconds, sometimes only after
- * minutes, so the page looks less and less often, for five minutes.
- */
-const CONFIRMATION_WAITS_MS = [2, 2, 2, 2, 2, 5, 5, 10, 10, 20, 30, 30, 60, 60, 60].map(
-  (seconds) => seconds * 1000
-);
 
 /**
  * The workspace's plan, credit, on-demand usage and invoices (saas-design.md 12.7). Owners change billing; Admins add
