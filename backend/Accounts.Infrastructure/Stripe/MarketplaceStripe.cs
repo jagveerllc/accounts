@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Accounts.Application.Billing;
 using Accounts.Application.Commerce;
 using Accounts.Application.Common;
@@ -14,7 +15,12 @@ namespace Accounts.Infrastructure.Stripe;
 
 public sealed record OrderTerms(SaleOffer Offer, FeeSnapshot Fee, int RefundDays, string CreatorAccount,
     string Country, string Installation, bool Live, string ReturnBase, bool AutomaticTax,
-    string? BankCurrency = null);
+    string? BankCurrency = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CreatorTerms? Creator = null);
+
+/// <summary>Frozen when the buyer accepts the license. Legacy orders keep their original JSON shape.</summary>
+public sealed record CreatorTerms(Guid Listing, string ArtifactType, string Version, string License,
+    string TermsVersion, string WorkspaceId, CreatorPolicy Policy);
 public sealed record FeeSnapshot(int BasisPoints, long Minimum);
 public sealed record Seller(string Account, string Country, bool Ready, string[]? PayoutCurrencies = null)
 {

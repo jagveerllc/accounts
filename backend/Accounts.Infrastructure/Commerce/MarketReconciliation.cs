@@ -9,6 +9,19 @@ public sealed partial class MarketStore
     public async Task ScheduleRechecks(CancellationToken ct)
     {
         await Query("DELETE FROM market_permits WHERE expires_at<=now()",ct);
+        await Query("DELETE FROM market_quotes WHERE expires_at<=now()",ct);
+        // Expire stale creator sessions through the existing worker. A racing paid session keeps its frozen terms.
+        await Query("""
+            INSERT INTO market_inbox(event_id,order_id)
+            SELECT 'close-listing-' || o.id::text,o.id FROM market_orders o
+            JOIN market_listings l ON l.id=(o.terms->'creator'->>'listing')::uuid
+            JOIN market_seller_applications a ON a.account_id=l.owner_id
+            WHERE NOT o.closed AND o.session_id IS NOT NULL
+              AND (l.state<>'active' OR l.revision<>(o.terms->'offer'->>'revision')::int
+                OR a.status<>'approved' OR NOT $1 OR NOT (l.product=ANY($2)))
+              AND NOT EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id)
+            ON CONFLICT DO NOTHING
+            """, ct, _policy.CreatorMarketplace && _policy.AcceptOrders, _policy.CreatorProducts);
         // Unmatched reversals may belong to ordinary workspace billing. A later first
         // receipt still reads the full Stripe charge including all historical adjustments.
         await Query("""

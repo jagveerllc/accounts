@@ -1,0 +1,160 @@
+using System.Text.Json;
+using Accounts.Application.Commerce;
+using Accounts.Domain.Common;
+using Npgsql;
+
+namespace Accounts.Infrastructure.Commerce;
+
+public sealed partial class MarketStore
+{
+    private bool CreatorProduct(string product) => !_policy.Live && _policy.CreatorMarketplace && _policy.CreatorProducts.Contains(product);
+    private bool LegacyResource(string product, string resource) =>
+        _policy.Offers.Values.Any(o => o.Product == product && o.Resource == resource);
+
+    private sealed record Listing(Guid Id, string Owner, string Workspace, string Artifact, string Version, int Revision,
+        string State, string? Reason, string Label, long Amount);
+
+    private static async Task<Listing?> ReadListing(NpgsqlConnection db, ListingRequest request, CancellationToken ct)
+    {
+        await using var cmd = Sql(db, """
+            SELECT l.id,l.owner_id,l.workspace_id,l.artifact_type,l.version,l.revision,l.state,l.reason,r.label,r.amount
+            FROM market_listings l JOIN market_revisions r ON r.listing=l.id AND r.revision=l.revision
+            WHERE l.product=$1 AND l.resource=$2 AND l.kind=$3 FOR UPDATE OF l
+            """, request.Product, request.Resource, request.Kind);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct)) return null;
+        return new(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4),
+            row.GetInt32(5), row.GetString(6), row.IsDBNull(7) ? null : row.GetString(7), row.GetString(8), row.GetInt64(9));
+    }
+
+    public async Task<ListingView> ListingAsync(string owner, ListingRequest request, bool write, CancellationToken ct)
+    {
+        var product = request.Product;
+        var resource = request.Resource;
+        ListingRules.Validate(resource, request.Version);
+        if (!CreatorProduct(product) || Suspended(product) || LegacyResource(product, resource))
+            throw DomainException.Conflict("sales-closed", "This resource is unavailable for creator listings.");
+        if (request.Kind is not ("sale" or "tip"))
+            throw DomainException.Invalid("validation", "Choose a one-time sale or an optional tip.");
+
+        if (write && request.Action != "pause" && !await SellerApprovedAsync(owner, ct))
+            throw DomainException.Forbidden("creator-approval-required", "Confirm your seller approval and current terms.");
+        var policy = await CreatorPolicyAsync(ct);
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        var prior = await ReadListing(db, request, ct);
+        if (prior != null && (prior.Owner != owner || prior.Workspace != request.WorkspaceId))
+            throw DomainException.Forbidden("invalid-seller", "The seller for a resource cannot be changed.");
+        var state = prior?.State ?? "new";
+        var revision = prior?.Revision ?? 0;
+        var label = prior?.Label ?? "";
+        var amount = prior?.Amount ?? 0;
+        var version = prior?.Version ?? request.Version;
+        var id = prior?.Id ?? Guid.Empty;
+        if (write)
+        {
+            if (request.Revision != revision) throw ListingRules.Changed();
+            if (request.ArtifactType is not ("game" or "image" or "track" or "story" or "poem") ||
+                prior != null && prior.Artifact != request.ArtifactType)
+                throw DomainException.Invalid("validation", "Provide the original type of work.");
+            state = ListingRules.NextState(state, request, request.Version == version && request.Label?.Trim() == label);
+            if (request.Action == "submit")
+            {
+                label = request.Label?.Trim() ?? "";
+                if (label.Length is < 1 or > 120 || label.Any(char.IsControl))
+                    throw DomainException.Invalid("validation", "Use a title of 1 to 120 characters.");
+                version = request.Version;
+            }
+            if (request.Action is "submit" or "price") amount = request.Amount ?? 0;
+            if (request.Action != "pause" && !policy.Allows(amount))
+                throw DomainException.Invalid("validation",
+                    $"Choose a price from {policy.MinimumCents} to {policy.MaximumCents} USD cents with positive proceeds.");
+
+            // Hold the identity and agreement through the write. A seller may stop sales even during a restriction.
+            await using var authorized = Sql(db, """
+                SELECT a."Id" FROM "Accounts" a
+                JOIN "WorkspaceMembers" m ON m."AccountId"=a."Id" AND m."Role"='Owner'
+                JOIN "Workspaces" w ON w."Id"=m."WorkspaceId" AND w."DeletedAt" IS NULL
+                JOIN market_seller_applications s ON s.account_id=a."Id"
+                JOIN market_creator_policy p ON p.singleton
+                WHERE a."Id"=$1 AND a."Sub"=$2 AND a."DeletedAt" IS NULL AND a."EmailVerified" AND w."Id"=$3
+                  AND p.revision=$4 AND ($5 OR (s.status='approved' AND s.terms=$6 AND s.terms_url=$7))
+                FOR SHARE
+                """, owner, request.AccountSub, request.WorkspaceId, policy.Revision, request.Action == "pause",
+                _policy.CreatorTerms, _policy.CreatorTermsUrl);
+            if (await authorized.ExecuteScalarAsync(ct) == null)
+                throw DomainException.Forbidden("creator-approval-required", "Confirm your seller approval and current terms.");
+            if (state == "active")
+            {
+                await using var seller = Sql(db, """
+                    SELECT owner_id FROM market_sellers WHERE owner_id=$1 AND country='US'
+                      AND stripe_id IS NOT NULL AND NOT suspended FOR SHARE
+                    """, owner);
+                if (await seller.ExecuteScalarAsync(ct) == null ||
+                    !_policy.Permits("US", "usd", Math.Max(policy.HoldDays, policy.RefundDays)))
+                    throw DomainException.Conflict("creator-unavailable", "Finish US payout enrollment before publishing.");
+            }
+            if (prior == null)
+            {
+                id = Guid.NewGuid();
+                await using var reserve = Sql(db, """
+                    INSERT INTO market_resources(product,resource,owner_id,workspace_id,artifact_type)
+                    SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (
+                      SELECT FROM market_orders WHERE product=$1 AND resource=$2 AND NOT terms ? 'creator')
+                    ON CONFLICT(product,resource) DO UPDATE SET resource=excluded.resource
+                    WHERE market_resources.owner_id=$3 AND market_resources.workspace_id=$4
+                      AND market_resources.artifact_type=$5 RETURNING resource
+                    """, product, resource, owner, request.WorkspaceId, request.ArtifactType);
+                if (await reserve.ExecuteScalarAsync(ct) == null)
+                    throw DomainException.Conflict("seller-conflict", "This resource already has a different binding.");
+            }
+
+            revision++;
+            await using var save = Sql(db, """
+                INSERT INTO market_listings(id,product,resource,owner_id,workspace_id,artifact_type,version,kind,revision,state)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                ON CONFLICT(product,resource,kind) DO UPDATE SET revision=$9,state=$10,version=$7,reason=NULL,updated_at=now()
+                WHERE market_listings.id=$1 AND market_listings.revision=$9-1 RETURNING id
+                """, id, product, resource, owner, request.WorkspaceId, request.ArtifactType, version,
+                request.Kind, revision, state);
+            if (await save.ExecuteScalarAsync(ct) == null) throw ListingRules.Changed();
+
+            var evidence = JsonSerializer.Serialize(new
+            {
+                request.Action, request.ArtifactType, version, request.WorkspaceId, policy, state, terms = _policy.CreatorTerms
+            }, Json);
+            await using var snapshot = Sql(db, """
+                WITH recorded AS (
+                  INSERT INTO market_revisions(listing,revision,label,amount,evidence) VALUES ($1,$2,$3,$4,$5::jsonb)
+                  RETURNING listing,revision)
+                INSERT INTO market_audit(actor,action,reference,note)
+                  SELECT $6,$7,listing::text,revision::text FROM recorded
+                """, id, revision, label, amount, evidence, owner, "listing-" + request.Action);
+            await snapshot.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return new(id == Guid.Empty ? "" : OfferId(id), product, resource, request.Kind, state, label, amount, "usd",
+            revision, version, write ? null : prior?.Reason, policy.Commission(amount), policy);
+    }
+
+    // The publishing service knows when it can no longer deliver this release. A stale notice cannot pause a newer one.
+    public async Task WithdrawListingsAsync(string product, string resource, string version, CancellationToken ct)
+    {
+        ListingRules.Validate(resource, version);
+        if (!CreatorProduct(product))
+            throw DomainException.Conflict("sales-closed", "This product is unavailable for creator listings.");
+        await Query("""
+            WITH paused AS (
+              UPDATE market_listings SET state='paused',updated_at=now(),revision=revision+1
+              WHERE product=$1 AND resource=$2 AND version=$3 AND state='active'
+              RETURNING id,revision),
+            recorded AS (
+              INSERT INTO market_revisions(listing,revision,label,amount,evidence)
+              SELECT p.id,p.revision,r.label,r.amount,r.evidence || '{"action":"withdraw","state":"paused"}'::jsonb
+              FROM paused p JOIN market_revisions r ON p.id=r.listing AND p.revision=r.revision+1
+              RETURNING listing,revision)
+            INSERT INTO market_audit(actor,action,reference,note)
+              SELECT $1,'listing-withdraw',listing::text,revision::text FROM recorded
+            """, ct, product, resource, version);
+    }
+}

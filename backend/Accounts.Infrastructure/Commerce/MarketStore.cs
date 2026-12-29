@@ -131,27 +131,12 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         if (!CanSell(offer))
             throw DomainException.Conflict("sales-closed", "This instance is closed to new orders.");
         // A deep link is never an authorization. Start from a currently eligible product action.
-        if (offer.Kind != "tip" && await Query("""
+        if (terms.Creator == null && offer.Kind != "tip" && await Query("""
             SELECT EXISTS(SELECT 1 FROM market_permits p JOIN "Accounts" a ON a."Sub"=p.subject
               WHERE a."Id"=$1 AND a."DeletedAt" IS NULL AND p.product=$2 AND p.resource=$3 AND p.expires_at>now())
             """,ct,buyer,offer.Product,offer.Resource) is not true)
             throw DomainException.Forbidden("product-check-required","Open the offer in the product and try again.");
-        // Serialize the insert with account deletion's FOR UPDATE lock. If deletion
-        // wins, the locked read filters out its tombstone. Otherwise deletion sees
-        // the open order before its final blocker check. Never hold locks over Stripe.
-        var current = await Query("""
-            INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
-            SELECT $1,$2,$3,$4,$5,$6,$7,$8::jsonb
-            WHERE (SELECT count(*) FROM (
-              SELECT "Id" FROM "Accounts" WHERE "Id" IN ($2,$3) AND "DeletedAt" IS NULL
-              ORDER BY "Id" FOR SHARE
-            ) AS parties) = 2 AND ($6='tip' OR NOT EXISTS(
-              SELECT 1 FROM market_orders o JOIN market_payments p ON p.order_id=o.id
-              WHERE o.buyer=$2 AND o.product=$4 AND o.resource=$5 AND o.kind<>'tip'
-                AND p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())))
-            ON CONFLICT DO NOTHING RETURNING id
-            """, ct, id, buyer, seller.OwnerId, offer.Product, offer.Resource, offer.Kind, offerId,
-            JsonSerializer.Serialize(terms,Json));
+        var current = await ReserveOrder(id, buyer, seller, offerId, terms, ct);
         if (current is null)
         {
             var existing = await Query("""
@@ -186,6 +171,34 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         return MarketplaceStripe.Text(session,"url") ?? throw new InvalidDataException("No checkout URL.");
     }
 
+    private async Task<object?> ReserveOrder(Guid id, string buyer, Enrolled seller, string offerId,
+        OrderTerms terms, CancellationToken ct)
+    {
+        var offer = terms.Offer;
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        if (terms.Creator != null) await VerifyQuotedOrder(db, buyer, terms, ct);
+        // Serialize the insert with account deletion's FOR UPDATE lock. If deletion
+        // wins, the locked read filters out its tombstone. Otherwise deletion sees
+        // the open order before its final blocker check. Never hold locks over Stripe.
+        await using var reserve = Sql(db, """
+            INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
+            SELECT $1,$2,$3,$4,$5,$6,$7,$8::jsonb
+            WHERE (SELECT count(*) FROM (
+              SELECT "Id" FROM "Accounts" WHERE "Id" IN ($2,$3) AND "DeletedAt" IS NULL
+              ORDER BY "Id" FOR SHARE
+            ) AS parties) = 2 AND ($6='tip' OR NOT EXISTS(
+              SELECT 1 FROM market_orders o JOIN market_payments p ON p.order_id=o.id
+              WHERE o.buyer=$2 AND o.product=$4 AND o.resource=$5 AND o.kind<>'tip'
+                AND p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())))
+            ON CONFLICT DO NOTHING RETURNING id
+            """, id, buyer, seller.OwnerId, offer.Product, offer.Resource, offer.Kind, offerId,
+            JsonSerializer.Serialize(terms,Json));
+        var current = await reserve.ExecuteScalarAsync(ct);
+        await tx.CommitAsync(ct);
+        return current;
+    }
+
     public async Task<bool> AccessAsync(string product, string resource, string subject, CancellationToken ct)
     {
         // Only a product-bound service caller can ask for its own configured resource.
@@ -198,6 +211,12 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 ON CONFLICT(subject,product,resource) DO UPDATE SET expires_at=excluded.expires_at
                 WHERE market_permits.expires_at < now()+interval '14 minutes'
                 """,ct,subject,product,resource);
+        return await EntitledAsync(product, resource, subject, ct);
+    }
+
+    public async Task<bool> EntitledAsync(string product, string resource, string subject, CancellationToken ct)
+    {
+        if (Suspended(product)) return false;
         return await Query("""
             SELECT EXISTS(SELECT FROM market_payments p JOIN market_orders o ON p.order_id=o.id
               JOIN "Accounts" a ON a."Id"=o.buyer
@@ -207,7 +226,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
     }
 
     public async Task<JsonElement> History(string account, bool admin, CancellationToken ct,
-        bool membershipsOnly = false, Guid? after = null)
+        bool membershipsOnly = false, Guid? after = null, bool libraryOnly = false)
     {
         // One row per open buyer subscription so renewals and unrelated sales can
         // never push the cancellation control out of reach. Page by immutable order ID.
@@ -220,22 +239,33 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 o.seller=$1 AS creator,o.terms->'offer'->>'label' AS label, o.subscription IS NOT NULL AS recurring,
                 p.currency,p.gross,p.tax,p.refunded,p.disputed,p.payable,p.transferred,p.release_at,p.review,
                 p.valid_until,p.entitled,p.pending,p.paid_at,
+                o.terms->'creator'->>'artifactType' AS artifact_type,o.terms->'creator'->>'version' AS version,
+                o.terms->'creator'->>'license' AS license,o.terms->'creator'->>'termsVersion' AS terms_version,
+                o.terms->'offer'->'revision' AS revision,o.terms->'refundDays' AS refund_days,
+                CASE WHEN o.buyer=$1 OR $2 THEN (SELECT min(created_at) FROM market_audit
+                    WHERE action='refund-request' AND reference=p.charge) END AS refund_requested_at,
                 CASE WHEN o.buyer=$1 THEN encode(sha256(convert_to(p.charge,'UTF8')),'hex') END AS receipt,
                 CASE WHEN $2 THEN p.charge END AS charge,
                 CASE WHEN $2 THEN p.balance_id END AS balance_id,
-                CASE WHEN $2 THEN p.processing_fee END AS processing_fee,
+                CASE WHEN $2 OR o.seller=$1 THEN p.processing_fee END AS processing_fee,
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_currency END AS balance_currency,
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_amount END AS balance_amount,
                 CASE WHEN $2 OR o.seller=$1 THEN p.exchange_rate END AS exchange_rate
               FROM market_orders o LEFT JOIN market_payments p ON p.order_id=o.id
               WHERE (o.seller=$1 OR o.buyer=$1 OR $2)
+                AND (NOT $5 OR (o.buyer=$1 AND o.kind='sale' AND p.paid_at IS NOT NULL AND
+                    ($4::uuid IS NULL OR (p.paid_at,o.id)<(
+                       SELECT past.paid_at,prev.id FROM market_orders prev JOIN market_payments past ON past.order_id=prev.id
+                       WHERE prev.id=$4 AND prev.buyer=$1 AND prev.kind='sale' ORDER BY past.paid_at DESC LIMIT 1))))
                 AND (NOT $3 OR (o.buyer=$1 AND NOT o.closed AND o.subscription IS NOT NULL
                   AND ($4::uuid IS NULL OR o.id>$4) AND p.charge IS NOT DISTINCT FROM (
                     SELECT latest.charge FROM market_payments latest WHERE latest.order_id=o.id
                     ORDER BY latest.paid_at DESC,latest.charge DESC LIMIT 1)))
-              ORDER BY CASE WHEN $3 THEN o.id END,o.created_at DESC,p.paid_at DESC LIMIT 100
+              ORDER BY CASE WHEN $3 THEN o.id END,CASE WHEN $5 THEN p.paid_at END DESC,
+                CASE WHEN $5 THEN o.id END DESC,o.created_at DESC,p.paid_at DESC
+              LIMIT CASE WHEN $5 THEN 50 ELSE 100 END
             ) page
-            """, ct, account, admin, membershipsOnly, after);
+            """, ct, account, admin, membershipsOnly, after, libraryOnly);
         return JsonSerializer.Deserialize<JsonElement>((string)data!);
     }
 

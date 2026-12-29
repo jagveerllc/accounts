@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Accounts.Api.Endpoints;
 
 public sealed record CreatorEnrollment(string Country);
-public sealed record Purchase(string Offer, int Revision, Guid Attempt);
+public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null);
 public sealed record ResolveRefundRequest(string? Reason);
 public sealed record ConfirmMovement(string? ProviderId);
 /// <param name="Revision">The payment's revision the operator saw; a newer one is refused.</param>
@@ -41,6 +41,8 @@ public static class MarketplaceEndpoints
             }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
             return;
         }
+        if (app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.CreatorMarketplace)
+            app.MapCreatorListings();
         var delegated = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.ManageMarketplace;
         var signed = app.MapGroup("/api/marketplace")
             .RequireAuthorization(AuthenticationSetup.AccountUserPolicy)
@@ -58,6 +60,7 @@ public static class MarketplaceEndpoints
             var allowed = catalog.HasInstanceBindings
                 ? await InstanceMembership.AdmittedAsync(db, catalog, http.AccountId(), ct)
                 : null;
+            var creatorOffers = await store.CreatorOffersAsync(sub, ct);
             return Results.Ok(new
             {
                 admin, o.PublishableKey, o.AcceptOrders, o.RefundDays,
@@ -67,15 +70,16 @@ public static class MarketplaceEndpoints
                     (o.CanEnroll(sub,r.CreatorCountry) || approvedSeller && r.CreatorCountry=="US"))
                     .Select(r => r.CreatorCountry).Distinct().Order(),
                 offers = o.Offers.Where(kv => store.CanSell(kv.Value) && kv.Value.CreatorSub!=sub &&
-                    (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new
-                {
-                    id = kv.Key, kv.Value.Label, kv.Value.Product, kv.Value.Resource, kv.Value.Kind,
-                    kv.Value.Amount, kv.Value.Currency, kv.Value.Revision,
-                    fee = o.Fee(kv.Value).Fee(kv.Value.Amount)
-                }),
+                    (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new MarketplacePrice(
+                        kv.Key, kv.Value.Label, kv.Value.Product, kv.Value.Resource, kv.Value.Kind,
+                        kv.Value.Amount, kv.Value.Currency, kv.Value.Revision, o.Fee(kv.Value).Fee(kv.Value.Amount)))
+                    .Concat(creatorOffers.Where(q => allowed == null || allowed.Contains(q.Price.Product)).Select(q => q.Price)),
                 orders = await store.History(http.AccountId(),false,ct)
             });
         });
+
+        signed.MapGet("/library", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
+            Results.Ok(await store.History(http.AccountId(), false, ct, libraryOnly: true, after: after)));
 
         signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
@@ -240,26 +244,40 @@ public static class MarketplaceEndpoints
         MarketplaceStripe provider, ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct)
     {
         var policy = settings.Value;
-        if (!policy.AcceptOrders || purchase.Attempt == Guid.Empty || string.IsNullOrEmpty(purchase.Offer) ||
-            !policy.Offers.TryGetValue(purchase.Offer,out var offer) || !store.CanSell(offer)) return Results.NotFound();
+        if (!policy.AcceptOrders || purchase.Attempt == Guid.Empty || string.IsNullOrEmpty(purchase.Offer))
+            return Results.NotFound();
+        MarketStore.CreatorQuote? quote = null;
+        if (!policy.Offers.TryGetValue(purchase.Offer, out var offer))
+        {
+            if (!policy.CreatorMarketplace || !purchase.Offer.StartsWith("listing-", StringComparison.Ordinal))
+                return Results.NotFound();
+            quote = (await store.CreatorOffersAsync(http.User.Sub(), ct)).SingleOrDefault(q => q.Price.Id == purchase.Offer);
+            if (quote == null || quote.Terms.TermsVersion != purchase.TermsVersion) throw ListingRules.Changed();
+            offer = quote.Offer;
+            await ListingRules.RequireOwnerAsync(db, catalog, offer.Product, offer.CreatorSub, quote.Terms.WorkspaceId, ct);
+        }
+        if (!store.CanSell(offer)) return Results.NotFound();
         if (catalog.HasInstanceBindings && !(await InstanceMembership.AdmittedAsync(db, catalog,
                 http.AccountId(), ct)).Contains(offer.Product))
             return Results.NotFound();
         if (offer.Revision != purchase.Revision)
             throw DomainException.Conflict("offer-changed", "This offer changed. Load it again to see the new price.");
         var seller = await store.SellerAsync(offer.CreatorSub,ct);
-        if (seller?.StripeId == null || seller.Suspended || !policy.Permits(seller.Country,offer.Currency,policy.RefundDays))
+        var creator = quote?.Terms;
+        var days = creator?.Policy.HoldDays ?? policy.RefundDays;
+        if (seller?.StripeId == null || seller.Suspended || !policy.Permits(seller.Country,offer.Currency,days) ||
+            quote != null && quote.Payee != seller.StripeId)
             throw CreatorUnavailable();
         if (seller.OwnerId == http.AccountId())
             throw DomainException.Forbidden("invalid-seller", "Choose an available offer from a different creator.");
         await provider.VerifyPlatform(ct);
         var state = await provider.SellerState(seller.StripeId,ct);
-        if (!state.Eligible(policy,seller.Country,offer.Currency,policy.RefundDays)) throw CreatorUnavailable();
-        var fee = policy.Fee(offer);
-        var terms = new OrderTerms(offer,new FeeSnapshot(fee.BasisPoints,fee.Minimum),policy.RefundDays,
+        if (!state.Eligible(policy,seller.Country,offer.Currency,days)) throw CreatorUnavailable();
+        var fee = creator == null ? policy.Fee(offer) : new Accounts.Domain.Commerce.FeeSchedule(creator.Policy.BasisPoints, 0);
+        var terms = new OrderTerms(offer,new FeeSnapshot(fee.BasisPoints,fee.Minimum),creator?.Policy.RefundDays ?? policy.RefundDays,
             seller.StripeId,seller.Country,policy.InstallationId,policy.Live,app.Value.BuildUrl("marketplace"),
             stripeOptions.Value.AutomaticTax, policy.Routes.Single(r =>
-                r.CreatorCountry == seller.Country && r.Currency == offer.Currency).SettlementCurrency);
+                r.CreatorCountry == seller.Country && r.Currency == offer.Currency).SettlementCurrency, creator);
         var url = await store.StartAsync(purchase.Attempt,http.AccountId(),seller,purchase.Offer,terms,provider,ct);
         return Results.Ok(new { url });
     }
