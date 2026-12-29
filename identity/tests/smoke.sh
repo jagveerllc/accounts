@@ -222,7 +222,7 @@ created_users+=("$(create_user "$operator")")
 totp() {
   local counter hash offset
   counter=$(printf '%016x' "$(($(date +%s) / 30 + ${2:-0}))")
-  # shellcheck disable=SC2059 # the counter's bytes
+  # shellcheck disable=SC2001,SC2059 # the counter's bytes
   hash=$(printf "$(sed 's/../\\x&/g' <<<"$counter")" | openssl dgst -sha1 -mac HMAC -macopt "key:$1" | sed 's/.* //')
   offset=$((16#${hash:39:1} * 2))
   printf '%06d' "$(((16#${hash:offset:8} & 0x7fffffff) % 1000000))"
