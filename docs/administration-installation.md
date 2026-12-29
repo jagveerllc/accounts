@@ -1,8 +1,8 @@
 # Include Administration in a self-hosted installation
 
-Administration is a service of its own, for the people who run an installation: a private **console** for operators, and a public
-**Support** site where people report a problem, follow their case and appeal. Accounts and the apps work without it, and it isn't
-published yet. An existing installation keeps its addresses and its reports in Accounts until you change that.
+[Administration](https://github.com/jagveerllc/administration) is a service of its own, for the people who run an installation:
+a private **console** for operators, and a public **Support** site where people report a problem, follow their case and appeal.
+Accounts and the apps work without it. An existing installation keeps its addresses and its reports in Accounts until you change that.
 
 An optional `administration` section in the version 2 installation file adds it. You need:
 

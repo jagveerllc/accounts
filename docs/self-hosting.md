@@ -175,8 +175,8 @@ The installer rejects `config.analytics`. Keep the settings outside `installatio
 
 ## A console for operators, and Support
 
-People's reports arrive in Accounts (`/moderation`), and bug reports in the mailbox that you name. Administration, a separate service
-that isn't published yet, can take both over: it has a console for the people who run the installation, and a public Support site where
+People's reports arrive in Accounts (`/moderation`), and bug reports in the mailbox that you name. [Administration](https://github.com/jagveerllc/administration), a
+separate service, can take both over: it has a console for the people who run the installation, and a public Support site where
 people follow their case and appeal. [Include Administration](administration-installation.md) shows how to add it with Compose or Helm.
 
 ## Limit sign-ups
