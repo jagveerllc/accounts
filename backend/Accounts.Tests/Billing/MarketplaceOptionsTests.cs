@@ -88,10 +88,10 @@ public sealed class MarketplaceOptionsTests
     [InlineData("sk_test_studio", true, false)]
     [InlineData("rk_test_studio", true, false)]
     [InlineData("rk_test_studio", false, true)]
-    [InlineData("sk_test_studio", false, true)]
+    [InlineData("sk_test_studio", false, false)]
     [InlineData("sk_live_studio", false, false)]
     [InlineData("rk_live_studio", false, false)]
-    public void Real_payments_need_a_restricted_key_and_each_mode_its_own(string key, bool live, bool valid) =>
+    public void Each_mode_needs_a_restricted_key_of_its_own(string key, bool live, bool valid) =>
         new MarketplaceKeyValidator(Options.Create(new StripeOptions { ApiKey = key }))
             .Validate(null, new MarketplaceOptions { Enabled = true, Live = live }).Succeeded.Should().Be(valid);
 }
