@@ -282,14 +282,16 @@ if console_password >"$result" && action=$(html_form_action "$(<"$result")" kc-t
     browser_open "$link" >"$result"
     if action=$(html_form_action "$(<"$result")" kc-passwd-update-form); then
       browser_follow "$(browser_post "$action" "password-new=smoke-test-password-2" "password-confirm=smoke-test-password-2")" >"$result"
-      if [[ "$(<"$result")" == "$CONSOLE_REDIRECT_URI"* ]]; then
-        tokens=$(exchange_code administrator "$CONSOLE_REDIRECT_URI" "$(<"$result")")
-        check "administrator: a new password through an email doesn't count as the authenticator app" \
-          "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" '.acr != "2"'
-      else
-        check "administrator: a new password through an email doesn't replace the authenticator app" \
-          "$(jq -Rs . <"$result")" 'contains("kc-totp-settings-form") | not'
-      fi
+      check "administrator: the new password from an email doesn't replace the authenticator app" "$(jq -Rs . <"$result")" \
+        '(contains("kc-totp-settings-form") | not) and contains("kc-info-message")'
+      reset_jar=$COOKIE_JAR
+      pkce_start chaox "$APP_REDIRECT_URI"
+      rm -f "$COOKIE_JAR"
+      COOKIE_JAR=$reset_jar
+      check "administrator: nor is it a sign-in: an app then asks for the password and the code" \
+        "$(page=$(browser_open "$AUTH_URL") && action=$(html_form_action "$page" kc-form-login) &&
+          browser_follow "$(browser_post "$action" "username=$operator" "password=smoke-test-password-2" "credentialId=")" | jq -Rs .)" \
+        'contains("kc-otp-login-form")'
     else
       not_ok "administrator: the email about a forgotten password leads to a new password, and not to a new authenticator app"
     fi
