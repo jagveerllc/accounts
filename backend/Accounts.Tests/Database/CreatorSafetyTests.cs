@@ -292,7 +292,7 @@ public partial class PostgresMarketplaceTests
     }
 
     [PostgresFact]
-    public async Task CreatorListing_another_owner_of_the_workspace_can_pause_and_update_but_not_price_or_publish()
+    public async Task CreatorListing_another_owner_of_the_workspace_can_pause_and_offer_but_not_price()
     {
         await using var db = TemporaryDatabase.Create();
         using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
@@ -310,20 +310,18 @@ public partial class PostgresMarketplaceTests
         var seen = await client.PostJsonAsync(Listings + "/status", theirs, HttpStatusCode.OK);
         Assert.True(seen.GetProperty("shared").GetBoolean());
         Assert.False((await client.PostJsonAsync(Listings + "/status", live, HttpStatusCode.OK)).GetProperty("shared").GetBoolean());
-        var update = theirs with { Action = "submit", Version = Guid.NewGuid().ToString(), Amount = 2000 };
+        var update = theirs with { Version = Guid.NewGuid().ToString(), Amount = 2000 };
         await client.PostJsonAsync(Listings, update with { Amount = 2500 }, HttpStatusCode.Forbidden);
         await client.PostJsonAsync(Listings, update with { AccountSub = member.Sub }, HttpStatusCode.Forbidden);
         var submitted = await client.PostJsonAsync(Listings, update, HttpStatusCode.OK);
         Assert.Equal("pending", submitted.Str("state"));
         Assert.Equal(1, await db.ScalarAsync($"SELECT count(DISTINCT owner_id) FROM market_listings WHERE owner_id='{await seller.AccountIdAsync()}'"));
         await CreatorTest.Review(setup, "accept", live.Resource);
-        var approved = (await client.PostJsonAsync(Listings + "/status", update, HttpStatusCode.OK)).GetProperty("revision").GetInt32();
-        var publish = update with { Action = "publish", Revision = approved, Amount = null };
-        Assert.Equal("invalid-seller", (await client.PostJsonAsync(Listings, publish, HttpStatusCode.Forbidden)).Code());
-        var published = await client.PostJsonAsync(Listings, publish with { AccountSub = seller.Sub }, HttpStatusCode.OK);
-        var paused = await client.PostJsonAsync(Listings,
-            publish with { Action = "pause", Revision = published.GetProperty("revision").GetInt32() }, HttpStatusCode.OK);
+        Assert.Equal("invalid-seller", (await client.PostJsonAsync(Listings,
+            update with { Action = "price", Revision = 2, Amount = 2500 }, HttpStatusCode.Forbidden)).Code());
+        var paused = await client.PostJsonAsync(Listings, update with { Action = "pause", Revision = 2 }, HttpStatusCode.OK);
         Assert.Equal("paused", paused.Str("state"));
+        Assert.Equal("active", (await client.PostJsonAsync(Listings, update with { Revision = 3 }, HttpStatusCode.OK)).Str("state"));
     }
 
     [PostgresFact]

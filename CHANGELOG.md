@@ -4,6 +4,14 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.37.0 (2026-12-29)
+
+- **A creator's title goes on sale by itself once it is approved.** A connected app sends the title, its price and its rating with one action,
+  `offer`, in place of submit, publish and resume, and a sale that was stopped starts again without a review when nothing changed
+  ([listing protocol](docs/creator-listings.md#listing-protocol)). An app with creators' sales needs the version that goes with this one.
+- An app can ask what a seller still has to do (apply, wait, set up payouts), and tell them while they write.
+- Reviewers see a title's content rating.
+
 ## 0.36.2 (2026-12-29)
 
 - What a creator owes after a refund is also taken back when they only make small sales: their shares wait until together they cover it.

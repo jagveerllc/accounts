@@ -24,13 +24,13 @@ export function canApply(program: CreatorProgram): boolean {
           {{ application ? 'Seller application' : 'Apply to sell your work' }}
         </h2>
         <p class="hint mt-2">
-          US adults can offer personal licenses and accept optional tips. The operator reviews each
-          application and each new listing.
+          US adults can sell what they publish and take tips. Each application is reviewed, and so
+          is each title before its sale starts.
         </p>
       </div>
       <dl class="grid gap-4 text-sm sm:grid-cols-2">
         <div>
-          <dt class="hint">License price or tip</dt>
+          <dt class="hint">Price or tip</dt>
           <dd class="font-medium">
             {{ usd(policy.minimumCents) }} to {{ usd(policy.maximumCents) }} USD
           </dd>
@@ -70,8 +70,8 @@ export function canApply(program: CreatorProgram): boolean {
               @if (setUp()) {
                 Set up your payouts with Stripe below.
               }
-              In Studio, open a title you own and choose Sales and tips to set a price or accept
-              tips.
+              In Studio, open one of your titles, choose Paid and enter its price. A free title can
+              ask for a tip.
             </p>
           } @else if (application.status === 'pending') {
             <p class="font-semibold">Awaiting operator review</p>

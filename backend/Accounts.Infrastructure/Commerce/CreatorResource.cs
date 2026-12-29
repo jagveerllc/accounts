@@ -42,7 +42,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         int Revision, DateTime Submitted, bool Verified, string? Reason);
     private sealed record Listing(Guid Id, string Owner, string Workspace, string? Handle, string Product, string Resource, string Artifact,
         string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
-        string? Reason);
+        string? Reason, string? Rating);
 
     private sealed record Listed(string Owner, string Product, string Label, string Kind);
 
@@ -109,7 +109,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 (SELECT w."Slug" FROM "Workspaces" w WHERE w."Id"=l.workspace_id) AS "Handle",l.product AS "Product",
                 l.resource AS "Resource",l.artifact_type AS "Artifact",l.version AS "Version",l.kind AS "Kind",
                 l.revision AS "Revision",l.state AS "State",r.label AS "Label",r.amount AS "Amount",
-                l.updated_at AS "Updated",l.reason AS "Reason",s.stripe_id IS NULL AS "Enrolling",
+                l.updated_at AS "Updated",l.reason AS "Reason",r.evidence->>'rating' AS "Rating",s.stripe_id IS NULL AS "Enrolling",
                 (a.status='approved' AND a.terms={options.CreatorTerms} AND a.terms_url={options.CreatorTermsUrl}
                    AND EXISTS (SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
                      WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
@@ -130,12 +130,13 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             {
                 "pending" when eligible => ["accept","return"],
                 "pending" => ["return"],
-                "active" or "paused" or "approved" => ["restrict"],
+                "active" or "paused" => ["restrict"],
                 "suspended" when eligible => ["restore"],
                 _ => []
             };
             rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",$"{l.Label} · {l.Kind} · @{l.Handle}",l.State,
                 $"@{l.Handle} · {l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · {l.Resource} · " +
+                (l.Rating is null ? "" : $"Rated {l.Rating} · ") +
                 (Page(l) is { } page ? page + " · " : "") +
                 $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}" +
                 (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to set up payouts in Accounts before approval." : ""),
@@ -234,11 +235,12 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         {
             var state = request.Action switch
             {
-                "accept" or "restore" => "approved", "return" => "rejected", "restrict" => "suspended", _ => throw Invalid()
+                "accept" or "restore" => "active", "return" => "rejected", "restrict" => "suspended", _ => throw Invalid()
             };
             var id = Guid.Parse(request.Target.AsSpan(6));
             affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE market_listings SET state={state},reason={request.Value},updated_at=now() WHERE id={id}
+                UPDATE market_listings SET state={state},reason={request.Value},updated_at=now(),
+                  approved_revision=CASE WHEN {state}='active' THEN revision ELSE approved_revision END WHERE id={id}
                 """,ct);
             var listing = await db.Database.SqlQuery<Listed>($"""
                 SELECT l.owner_id AS "Owner",l.product AS "Product",r.label AS "Label",l.kind AS "Kind"
@@ -251,7 +253,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "restore" => what + (listing.Kind == "tip" ? " are approved again" : " is approved for sale again"),
                 "return" => what + (listing.Kind == "tip" ? " need changes" : " needs changes before it can be sold"),
                 _ => what + (listing.Kind == "tip" ? " are paused" : " was taken off sale")
-            },state == "approved" ? "Next, open Sales and tips on the title’s page in your studio and choose Publish offer." : request.Value,
+            },state != "active" ? request.Value : listing.Kind == "tip" ? "People can leave one now." :
+                "People can buy it now. If this was a new release of a title you already sell, publish that release in your studio first.",
                 "Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         if (affected != 1) throw Stale();

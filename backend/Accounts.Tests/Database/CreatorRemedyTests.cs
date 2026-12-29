@@ -131,7 +131,7 @@ public partial class PostgresMarketplaceTests
             var work = Work(await seller.PersonalIdAsync(), seller.Sub) with { Resource = "game-" + seller.Sub };
             await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
             await Decide("creators", work.Resource, "accept");
-            Assert.Equal("approved", (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("state"));
+            Assert.Equal("active", (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("state"));
         }
 
         Assert.True(Options(alone: true, live: false).Valid());

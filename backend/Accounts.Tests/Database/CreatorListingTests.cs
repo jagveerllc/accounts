@@ -19,10 +19,10 @@ public partial class PostgresMarketplaceTests
     private const string Quote = "/v1/commerce/quote";
     private static ListingRequest Work(string workspace, string subject, string kind = "sale", string type = "story") =>
         new("ayrport", $"title-{Guid.NewGuid():N}", kind, subject, workspace, Guid.NewGuid().ToString(),
-            "submit", "A winter tale", type, 2000, PolicyRevision: 1);
+            "offer", "A winter tale", type, 2000, PolicyRevision: 1);
 
     [PostgresFact]
-    public async Task CreatorListing_withdrawal_blocks_an_inflight_publish_or_resume_even_while_inactive()
+    public async Task CreatorListing_withdrawal_blocks_an_inflight_offer_and_keeps_what_a_review_approved()
     {
         await using var db = TemporaryDatabase.Create();
         using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
@@ -30,18 +30,68 @@ public partial class PostgresMarketplaceTests
         using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
         var seller = new TestUser(setup.Factory, "Applicant");
         await CreatorTest.Enroll(setup, seller);
-        var work = Work(await seller.PersonalIdAsync(), seller.Sub);
-        await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
+        var work = Work(await seller.PersonalIdAsync(), seller.Sub) with { Rating = "general" };
+        async Task Offer(ListingRequest offer, int revision, string state) => Assert.Equal(state,
+            (await client.PostJsonAsync(Listings, offer with { Revision = revision }, HttpStatusCode.OK)).Str("state"));
+        async Task Withdraw(Guid receipt) => await client.PostJsonAsync(Listings + "/withdraw",
+            new WithdrawalRequest(work.Product, work.Resource, work.Version, receipt), HttpStatusCode.OK);
+
+        // Taken back before a review, it leaves the queue and needs one when it returns.
+        await Offer(work, 0, "pending");
+        var receipt = Guid.NewGuid();
+        await Withdraw(receipt);
+        var status = await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK);
+        Assert.Equal("paused", status.Str("state"));
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("approved").ValueKind);
+        await client.PostJsonAsync(Listings, work with { Revision = 1 }, HttpStatusCode.Conflict);
+        await Offer(work, 2, "pending");
+        await Withdraw(receipt);
+
+        // Approval puts it on sale. The same title goes back on sale by itself, at any price.
         await CreatorTest.Review(setup, "accept", work.Resource);
-        var publish = work with { Action = "publish", Revision = 1, Amount = null };
-        var receipt = new WithdrawalRequest(work.Product, work.Resource, work.Version, Guid.NewGuid());
-        await client.PostJsonAsync(Listings + "/withdraw", receipt, HttpStatusCode.OK);
-        await client.PostJsonAsync(Listings, publish, HttpStatusCode.Conflict);
-        await client.PostJsonAsync(Listings, publish with { Revision = 2 }, HttpStatusCode.OK);
-        await client.PostJsonAsync(Listings + "/withdraw", receipt, HttpStatusCode.OK);
-        await client.PostJsonAsync(Listings, publish with { Action = "pause", Revision = 3 }, HttpStatusCode.OK);
-        await client.PostJsonAsync(Listings + "/withdraw", receipt with { Receipt = Guid.NewGuid() }, HttpStatusCode.OK);
-        await client.PostJsonAsync(Listings, publish with { Action = "resume", Revision = 4 }, HttpStatusCode.Conflict);
+        await Withdraw(Guid.NewGuid());
+        await client.PostJsonAsync(Listings, work with { Revision = 3 }, HttpStatusCode.Conflict);
+        await Offer(work with { Amount = 1500 }, 4, "active");
+        await Offer(work with { Action = "price", Amount = 1800, Label = null, Rating = null }, 5, "active");
+        await Offer(work with { Action = "pause", Amount = null }, 6, "paused");
+        await Offer(work, 7, "active");
+        Assert.Equal(work.Version, (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("approved"));
+
+        // Anything a reviewer hasn't seen waits for them, and the approved title doesn't have to.
+        await Offer(work with { Rating = "mature" }, 8, "pending");
+        await Offer(work, 9, "active");
+        await Offer(work with { Label = "Another tale" }, 10, "pending");
+        await Offer(work with { Version = Guid.NewGuid().ToString() }, 11, "pending");
+        await Offer(work, 12, "active");
+        await client.PostJsonAsync(Listings, work with { Revision = 13, Rating = "unrated" }, HttpStatusCode.BadRequest);
+
+        await CreatorTest.Review(setup, "restrict", work.Resource, "Please contact us.");
+        foreach (var action in new[] { "offer", "price", "pause" })
+            await client.PostJsonAsync(Listings, work with { Revision = 13, Action = action }, HttpStatusCode.Forbidden);
+        await CreatorTest.Review(setup, "restore", work.Resource);
+        Assert.Equal("active", (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("state"));
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_status_says_what_the_seller_still_has_to_do()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var seller = new TestUser(setup.Factory, "Applicant");
+        var work = Work(await seller.PersonalIdAsync(), seller.Sub);
+        async Task Step(string step) => Assert.Equal(step,
+            (await client.PostJsonAsync(Listings + "/status", work with { Version = "none" }, HttpStatusCode.OK)).Str("seller"));
+        await Step("apply");
+        await seller.Client.PostJsonAsync(Market + "/apply", CreatorTest.Application(), HttpStatusCode.OK);
+        await Step("review");
+        await CreatorTest.Review(setup, "admit", await seller.AccountIdAsync());
+        await Step("payouts");
+        await seller.Client.PostJsonAsync(Market + "/enroll", new { country = "US" }, HttpStatusCode.OK);
+        await Step("ready");
+        await CreatorTest.Review(setup, "suspend", await seller.AccountIdAsync(), "Please contact us.");
+        await Step("attention");
     }
 
     private static async Task<ListingRequest> PublishWork(BillingSetup setup, HttpClient client, ListingRequest work)
@@ -49,12 +99,9 @@ public partial class PostgresMarketplaceTests
         var submitted = await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
         Assert.Equal("pending", submitted.Str("state"));
         await CreatorTest.Review(setup, "accept", work.Resource);
-        var approved = await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK);
-        Assert.Equal("approved", approved.Str("state"));
-        var publish = work with { Action = "publish", Revision = approved.GetProperty("revision").GetInt32(), Amount = null };
-        var live = await client.PostJsonAsync(Listings, publish, HttpStatusCode.OK);
+        var live = await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK);
         Assert.Equal("active", live.Str("state"));
-        return publish with { Revision = live.GetProperty("revision").GetInt32() };
+        return work with { Revision = live.GetProperty("revision").GetInt32() };
     }
 
     [PostgresFact]
@@ -82,6 +129,7 @@ public partial class PostgresMarketplaceTests
             var result = await service.PostJsonAsync(Listings, item, HttpStatusCode.OK);
             Assert.Equal(10, result.GetProperty("fee").GetInt64());
             await service.PostJsonAsync(Listings, item with { Action = "publish", Revision = 1 }, HttpStatusCode.Conflict);
+            await service.PostJsonAsync(Listings, item with { Action = "pause", Revision = 1 }, HttpStatusCode.Conflict);
         }
 
         var live = await PublishWork(setup, service, work);
@@ -94,8 +142,7 @@ public partial class PostgresMarketplaceTests
             return true;
         });
         var edited = live with { Label = "A summer tale", Amount = 1200 };
-        await service.PostJsonAsync(Listings, edited with { Action = "price" }, HttpStatusCode.Conflict);
-        var submitted = await service.PostJsonAsync(Listings, edited with { Action = "submit" }, HttpStatusCode.OK);
+        var submitted = await service.PostJsonAsync(Listings, edited, HttpStatusCode.OK);
         Assert.Equal("pending", submitted.Str("state"));
         await CreatorTest.Review(setup, "return", work.Resource, "Please clarify the license.");
         var rejected = await service.PostJsonAsync(Listings + "/status", edited, HttpStatusCode.OK);
@@ -103,9 +150,9 @@ public partial class PostgresMarketplaceTests
         Assert.Equal("Please clarify the license.", rejected.Str("reason"));
         await service.PostJsonAsync(Listings, edited with
         {
-            Action = "submit", Revision = 3, Version = Guid.NewGuid().ToString()
+            Revision = 2, Version = Guid.NewGuid().ToString()
         }, HttpStatusCode.OK);
-        Assert.Equal(4, await db.ScalarAsync("SELECT max(revision) FROM market_revisions"));
+        Assert.Equal(3, await db.ScalarAsync("SELECT max(revision) FROM market_revisions"));
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
     }
 
@@ -144,7 +191,7 @@ public partial class PostgresMarketplaceTests
         await buyer.Client.PostJsonAsync(Market + "/checkout", Body(stale), HttpStatusCode.Conflict);
         await buyer.Client.PostJsonAsync(Market + "/checkout", new
         {
-            offer = latest.Str("id"), revision = 3, attempt = stub.Order
+            offer = latest.Str("id"), revision = 2, attempt = stub.Order
         }, HttpStatusCode.Conflict);
         await db.ScalarAsync("UPDATE market_quotes SET expires_at=now()-interval '1 minute'");
         await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
@@ -153,15 +200,15 @@ public partial class PostgresMarketplaceTests
         Assert.Empty((await Read(request)).GetProperty("offers").EnumerateArray());
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_seller_consents"));
         var blockedListing = await service.PostJsonAsync(Listings+"/status",work,HttpStatusCode.OK);
-        Assert.Contains("fees",blockedListing.Str("publishIssue"));
+        Assert.Equal("attention",blockedListing.Str("seller"));
         var program = (await creator.Client.GetJsonAsync(Market)).GetProperty("creatorProgram");
         Assert.NotEqual(program.Str("terms"),program.GetProperty("application").Str("terms"));
         var revision = program.GetProperty("application").GetProperty("revision").GetInt32();
         await creator.Client.PostJsonAsync(Market+"/apply",CreatorTest.Application(revision,2),HttpStatusCode.OK);
         await CreatorTest.Review(setup,"admit",await creator.AccountIdAsync());
         Assert.Equal(2,await db.ScalarAsync("SELECT count(*) FROM market_seller_consents"));
-        await service.PostJsonAsync(Listings, change with { Revision=3 }, HttpStatusCode.Conflict);
-        await service.PostJsonAsync(Listings, change with { Revision=3, PolicyRevision=null }, HttpStatusCode.Conflict);
+        await service.PostJsonAsync(Listings, change with { Revision=2 }, HttpStatusCode.Conflict);
+        await service.PostJsonAsync(Listings, change with { Revision=2, PolicyRevision=null }, HttpStatusCode.Conflict);
         live = live with { PolicyRevision=2 };
         change = change with { PolicyRevision=2 };
         await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
@@ -173,7 +220,7 @@ public partial class PostgresMarketplaceTests
         foreach (var (adult, country) in new[] { (false, "US"), (true, "CA") })
             await buyer.Client.PostJsonAsync(Market + "/checkout", new
             {
-                offer = price.Str("id"), revision = 3, attempt = stub.Order,
+                offer = price.Str("id"), revision = 2, attempt = stub.Order,
                 termsVersion = price.Str("termsVersion"), adult, country
             }, HttpStatusCode.BadRequest);
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
@@ -188,19 +235,19 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders"));
 
         // A payment captured just before the pause must be honored even if its webhook arrives later.
-        var pause = live with { Revision = 3, Action = "pause" };
+        var pause = live with { Revision = 2, Action = "pause" };
         await service.PostJsonAsync(Listings, pause, HttpStatusCode.OK);
         stub.Open = false;
         await Pay(setup, stub);
         var owned = await Read(request);
         Assert.True(owned.GetProperty("granted").GetBoolean());
         Assert.Empty(owned.GetProperty("offers").EnumerateArray());
-        await service.PostJsonAsync(Listings, live with { Revision = 4, Action = "resume" }, HttpStatusCode.OK);
-        await service.PostJsonAsync(Listings, change with { Revision = 5, Amount = 2700 }, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings, live with { Revision = 3, Amount = 2000 }, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings, change with { Revision = 4, Amount = 2700 }, HttpStatusCode.OK);
         var withdrawal = new WithdrawalRequest(request.Product, request.Resource, request.Version, Guid.NewGuid());
         await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
         await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
-        Assert.Equal(7, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
+        Assert.Equal(6, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
         Assert.True((await Read(request with { Version = "replacement" })).GetProperty("granted").GetBoolean());
         Assert.True((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
         var receipt = (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single();
@@ -210,7 +257,7 @@ public partial class PostgresMarketplaceTests
             SELECT count(*) FROM market_orders WHERE terms->'creator'->>'adult'='true'
               AND terms->'creator'->>'buyerCountry'='US' AND terms->'creator'->'policy'->>'basisPoints'='1100'
             """));
-        Assert.Equal(3, receipt.GetProperty("revision").GetInt32());
+        Assert.Equal(2, receipt.GetProperty("revision").GetInt32());
         Assert.Equal(work.Version, receipt.Str("version"));
         Assert.Equal(price.Str("termsVersion"), receipt.Str("terms_version"));
         Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library?after=" + stub.Order)).EnumerateArray());
@@ -218,7 +265,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(220, statement.GetProperty("platform_fee").GetInt64());
         Assert.Equal(JsonValueKind.Null, receipt.GetProperty("platform_fee").ValueKind);
         var sold = (await creator.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
-        Assert.Equal(7, sold.GetProperty("listingRevisions").GetArrayLength());
+        Assert.Equal(6, sold.GetProperty("listingRevisions").GetArrayLength());
         Assert.Equal(2, sold.GetProperty("consents").GetArrayLength());
         Assert.Equal("approved", sold.GetProperty("application").Str("status"));
         Assert.DoesNotContain(buyer.Sub, sold.GetRawText());

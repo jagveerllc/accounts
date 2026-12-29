@@ -591,7 +591,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             @switch (data.payoutStatus) {
               @case ('not-started') {
                 <p class="hint">
-                  Set up payouts with Stripe. Your listings can be approved once you have started.
+                  Set up payouts with Stripe. Your titles are approved for sale only after that.
                 </p>
               }
               @case ('needs-attention') {
