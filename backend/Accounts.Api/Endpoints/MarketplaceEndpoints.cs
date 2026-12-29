@@ -66,6 +66,7 @@ public static class MarketplaceEndpoints
                 admin, o.PublishableKey, o.AcceptOrders, o.RefundDays,
                 creatorProgram = await store.CreatorProgramAsync(http.AccountId(),ct),
                 creator = enrolled?.StripeId != null && !enrolled.Suspended,
+                payoutStatus = await store.CreatorPayoutStatusAsync(enrolled,approvedSeller,ct),
                 countries = o.Routes.Where(r => enrolled?.Suspended != true &&
                     (o.CanEnroll(sub,r.CreatorCountry) || approvedSeller && r.CreatorCountry=="US"))
                     .Select(r => r.CreatorCountry).Distinct().Order(),
@@ -251,7 +252,7 @@ public static class MarketplaceEndpoints
         {
             if (!policy.CreatorMarketplace || !purchase.Offer.StartsWith("listing-", StringComparison.Ordinal))
                 return Results.NotFound();
-            quote = (await store.CreatorOffersAsync(http.User.Sub(), ct)).SingleOrDefault(q => q.Price.Id == purchase.Offer);
+            quote = await store.CreatorCheckoutQuoteAsync(http.User.Sub(), purchase.Offer, ct);
             if (quote == null || quote.Terms.TermsVersion != purchase.TermsVersion) throw ListingRules.Changed();
             if (!purchase.Adult || purchase.Country != "US")
                 throw DomainException.Invalid("validation", "Confirm that you are an adult authorized to pay in the US.");

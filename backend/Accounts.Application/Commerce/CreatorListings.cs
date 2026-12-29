@@ -10,14 +10,14 @@ namespace Accounts.Application.Commerce;
 
 // The product service supplies the authenticated identity and immutable release, never a payout destination.
 public sealed record ListingRequest(string Product, string Resource, string Kind, string AccountSub, string WorkspaceId,
-    string Version, string? Action = null, string? Label = null, string? ArtifactType = null, long? Amount = null, int Revision = 0);
+    string Version, string? Action = null, string? Label = null, string? ArtifactType = null, long? Amount = null, int Revision = 0, int? PolicyRevision = null);
 public sealed record WithdrawalRequest(string Product, string Resource, string Version, Guid Receipt);
 public sealed record QuoteRequest(string Product, string Resource, string Version, string? AccountSub = null);
 public sealed record ListingView(string Id, string Product, string Resource, string Kind, string State, string Label,
-    long Amount, string Currency, int Revision, string Version, string? Reason, long Fee, CreatorPolicy Policy);
+    long Amount, string Currency, int Revision, string Version, string? Reason, long Fee, CreatorPolicy Policy, string? PublishIssue = null);
 
 public sealed record MarketplacePrice(string Id, string Label, string Product, string Resource, string Kind, long Amount,
-    string Currency, int Revision, long Fee, string? License = null, string? TermsVersion = null);
+    string Currency, int Revision, long Fee, string? License = null, string? TermsVersion = null, string? ArtifactType = null);
 
 public static class ListingRules
 {

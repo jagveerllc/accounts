@@ -40,7 +40,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
     private sealed record Applicant(string Account, string Status, string Terms, string Url, string Description,
         int Revision, DateTime Submitted, bool Verified, string? Reason);
     private sealed record Listing(Guid Id, string Owner, string Workspace, string Product, string Resource, string Artifact,
-        string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Eligible,
+        string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
         string? Reason);
 
     private MarketplaceOptions Settings => market.Value is { CreatorMarketplace: true, Enabled: true, Live: false } options
@@ -74,7 +74,10 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 ["commission","minimum","maximum","threshold","hold","window"]) with { ScopeId = "policy" });
         }
         var applications = await db.Database.SqlQuery<Applicant>($"""
-            SELECT a.account_id AS "Account",a.status AS "Status",a.terms AS "Terms",a.terms_url AS "Url",
+            SELECT a.account_id AS "Account",a.status AS "Status",CASE WHEN EXISTS (
+                SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
+                WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
+                    AND c.policy->>'revision'=p.revision::text) THEN a.terms ELSE '' END AS "Terms",a.terms_url AS "Url",
                 a.description AS "Description",a.revision AS "Revision",a.submitted_at AS "Submitted",
                 u."EmailVerified" AS "Verified",a.reason AS "Reason"
             FROM market_seller_applications a JOIN "Accounts" u ON u."Id"=a.account_id AND u."DeletedAt" IS NULL
@@ -101,12 +104,15 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             SELECT l.id AS "Id",l.owner_id AS "Owner",l.workspace_id AS "Workspace",l.product AS "Product",
                 l.resource AS "Resource",l.artifact_type AS "Artifact",l.version AS "Version",l.kind AS "Kind",
                 l.revision AS "Revision",l.state AS "State",r.label AS "Label",r.amount AS "Amount",
-                l.updated_at AS "Updated",l.reason AS "Reason",
+                l.updated_at AS "Updated",l.reason AS "Reason",s.stripe_id IS NULL AS "Enrolling",
                 (a.status='approved' AND a.terms={options.CreatorTerms} AND a.terms_url={options.CreatorTermsUrl}
+                   AND EXISTS (SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
+                     WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
+                     AND c.policy->>'revision'=p.revision::text)
                    AND u."EmailVerified" AND NOT s.suspended AND s.country='US' AND s.stripe_id IS NOT NULL) AS "Eligible"
             FROM market_listings l JOIN market_revisions r ON r.listing=l.id AND r.revision=l.revision
             JOIN market_seller_applications a ON a.account_id=l.owner_id
-            JOIN market_sellers s ON s.owner_id=l.owner_id
+            LEFT JOIN market_sellers s ON s.owner_id=l.owner_id
             JOIN "Accounts" u ON u."Id"=l.owner_id AND u."DeletedAt" IS NULL
             WHERE {query}='' OR l.owner_id={query} OR l.resource={query} OR l.id::text={query} OR 'offer-'||l.id::text={query}
                OR 'listing-'||replace(l.id::text,'-','')={query}
@@ -125,7 +131,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             };
             rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",l.Resource,l.State,
                 $"{l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · " +
-                $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}",
+                $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}" +
+                (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to start enrollment in Accounts before approval." : ""),
                 actions) with { ScopeId = l.Owner+"|"+l.Workspace });
         }
         return rows;

@@ -26,9 +26,12 @@ Send this JSON to `POST /v1/commerce/listings`. A successful request returns HTT
   "label": "A winter tale",
   "action": "submit",
   "amount": 499,
+  "policyRevision": 1,
   "revision": 0
 }
 ```
+
+Send the displayed `policy.revision` as `policyRevision` on submit, price, publish and resume. Refresh and show the new proceeds after a conflict. Pause remains available if the policy has changed. Check `publishIssue` before converting a free title or enabling sales. A message means the seller needs to update approval or payout readiness.
 
 The artifact types are `game`, `image`, `track`, `story` and `poem`. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Submit the product's title, trimmed to 1–120 characters. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
 

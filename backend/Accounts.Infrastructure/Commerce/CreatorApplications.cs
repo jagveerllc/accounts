@@ -24,6 +24,9 @@ public sealed partial class MarketStore
                 LEFT JOIN market_sellers s ON s.owner_id=a.account_id
                 WHERE a.account_id=$1 AND a.status='approved' AND a.country='US' AND a.terms=$2
                     AND a.terms_url=$3 AND u."EmailVerified" AND u."DeletedAt" IS NULL
+                    AND EXISTS (SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
+                        WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
+                          AND c.policy->>'revision'=p.revision::text)
                     AND NOT coalesce(s.suspended,false) AND coalesce(s.country,'US')='US')
             """,ct,accountId,_policy.CreatorTerms,_policy.CreatorTermsUrl) is true;
 
@@ -33,13 +36,16 @@ public sealed partial class MarketStore
         var policy = await CreatorPolicyAsync(ct);
         await using var db = await Open(ct);
         await using var cmd = Sql(db, """
-            SELECT status, revision, terms, reason, submitted_at, terms_url FROM market_seller_applications
+            SELECT status, revision, terms, reason, submitted_at, terms_url,
+                EXISTS (SELECT FROM market_seller_consents c WHERE c.account_id=a.account_id
+                  AND c.terms=a.terms AND c.terms_url=a.terms_url AND c.policy->>'revision'=$2::text)
+            FROM market_seller_applications a
             WHERE account_id=$1
-            """,accountId);
+            """,accountId,policy.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await using var r = await cmd.ExecuteReaderAsync(ct);
         ApplicationStatus? application = null;
         if (await r.ReadAsync(ct))
-            application = new(r.GetString(0),r.GetInt32(1),r.GetString(5)==_policy.CreatorTermsUrl ? r.GetString(2) : "",
+            application = new(r.GetString(0),r.GetInt32(1),r.GetBoolean(6) && r.GetString(5)==_policy.CreatorTermsUrl ? r.GetString(2) : "",
                 r.IsDBNull(3) ? null : r.GetString(3),r.GetDateTime(4));
         return new(_policy.CreatorTerms,_policy.CreatorTermsUrl,policy,application);
     }
@@ -75,7 +81,9 @@ public sealed partial class MarketStore
                 ON CONFLICT(account_id) DO UPDATE SET status='pending',terms=$2,terms_url=$3,description=$4,
                     revision=a.revision+1,reason=NULL,submitted_at=now(),updated_at=now()
                 WHERE a.revision=$5 AND a.status<>'suspended' AND
-                    (a.status='declined' OR a.terms<>$2 OR a.terms_url<>$3)
+                    (a.status='declined' OR a.terms<>$2 OR a.terms_url<>$3 OR NOT EXISTS (
+                        SELECT FROM market_seller_consents c WHERE c.account_id=$1 AND c.terms=$2
+                          AND c.terms_url=$3 AND c.policy->>'revision'=$6::text))
                 RETURNING account_id,revision,terms,terms_url,country
             )
             INSERT INTO market_seller_consents(account_id,revision,terms,terms_url,country,adult,owns_rights,accepts_terms,policy)

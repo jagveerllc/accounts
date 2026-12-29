@@ -72,7 +72,8 @@ public sealed partial class MarketStore
         var id = prior?.Id ?? Guid.Empty;
         if (write)
         {
-            if (request.Revision != revision) throw ListingRules.Changed();
+            if (request.Revision != revision || request.Action != "pause" && request.PolicyRevision != policy.Revision)
+                throw ListingRules.Changed();
             if (request.ArtifactType is not ("game" or "image" or "track" or "story" or "poem") ||
                 prior != null && prior.Artifact != request.ArtifactType)
                 throw DomainException.Invalid("validation", "Provide the original type of work.");
@@ -97,7 +98,9 @@ public sealed partial class MarketStore
                 JOIN market_seller_applications s ON s.account_id=a."Id"
                 JOIN market_creator_policy p ON p.singleton
                 WHERE a."Id"=$1 AND a."Sub"=$2 AND a."DeletedAt" IS NULL AND a."EmailVerified" AND w."Id"=$3
-                  AND p.revision=$4 AND ($5 OR (s.status='approved' AND s.terms=$6 AND s.terms_url=$7))
+                  AND p.revision=$4 AND ($5 OR (s.status='approved' AND s.terms=$6 AND s.terms_url=$7 AND EXISTS (
+                    SELECT FROM market_seller_consents c WHERE c.account_id=a."Id" AND c.terms=s.terms
+                      AND c.terms_url=s.terms_url AND c.policy->>'revision'=p.revision::text)))
                 FOR SHARE
                 """, owner, request.AccountSub, request.WorkspaceId, policy.Revision, request.Action == "pause",
                 _policy.CreatorTerms, _policy.CreatorTermsUrl);

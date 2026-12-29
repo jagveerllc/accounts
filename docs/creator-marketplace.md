@@ -29,6 +29,8 @@ The product controls free previews and discovery. A signed-in buyer obtains a sh
 | 14-day hold | The hold must cover the refund window and fit the approved route. Pending, disputed and held payments can require a longer review. |
 | $25 transfer threshold | Qualifying mature shares are grouped by seller. Each payment retains its own transfer record. The bank payout follows the connected account's schedule. |
 
+All policy changes, including fee, hold and threshold updates, pause new quotes until affected sellers have explicitly accepted the new policy and their applications have been approved again. Reviewers should give sellers notice before scheduling a change. The agreement history preserves every accepted policy. Existing licenses and paid orders retain their original terms. Check the pending enrollment status in Administration for a submission made before the seller started payout onboarding.
+
 Accounts locks the displayed agreement address and policy revision when recording seller acceptance. A stale form requires a fresh review. The checkout snapshot protects a buyer's original terms when a reviewer changes future policy. A buyer request alone does not confirm a refund. Review provider outcomes and journal postings before closing a case. A confirmed full refund revokes the paid grant and reverses the seller share, commission and processing cost recovery. The operator bears unrecovered costs. Reconcile against [the statement](../deploy/marketplace-statement.sql), provider balances and payouts. If a seller requests closure with less than the threshold, stop new sales and wait for holds to mature. Use [Creator closing balances](administration.md#creator-applications-listings-and-policy) to have two staff members approve individual remaining shares. This waives the minimum balance only. Account deletion waits for open orders and unresolved seller balances. Bank payment still follows Stripe's schedule.
 
 For creator purchases the guarantee and hold start when Accounts first verifies a successful payment. A provider reversal reopens an outstanding request at its original filing time. The receipt shows the restored guarantee. Check provider evidence before proposing another payment. Unsettled requests remain on hold.
@@ -40,6 +42,10 @@ A confirmed full chargeback satisfies a buyer's refund request and must not prom
 To pause new purchases, disable `AcceptOrders` while keeping the service, signed events, recovery and support operational. Keep approvals available for existing orders. Removing the feature or stopping workers is not a settlement procedure.
 
 ## Interrupted checkout
+
+If the product check or quote expires, use **Reopen title** or **Reopen product** and request a fresh quote on the original page. The same step applies to creator tips. The link uses a configured product origin and a validated title identifier. Review any changed terms before continuing.
+
+The worker queues an immediate check for unpaid orders under an older policy. It verifies the session and installation, expires an open session and releases the reservation only after Stripe confirms an unpaid expiry. A captured payment retains its original terms. If verification is incomplete, check **Purchases and earnings** before retrying. A provider timeout or conflicting status must not result in a second payment.
 
 For an unmapped creator reservation the worker can replay the original checkout with the same idempotency key between five minutes and 20 hours after reservation. It rechecks the current listing and admission and expires an open session if it is no longer valid. An order with no known session by the end of the retry window is held for operator recovery. Verify the Checkout Session in the test platform before attaching its ID. If the platform has no matching session, keep the reservation blocked and escalate for reconciliation. Creating a new payment with a different key risks a double charge.
 

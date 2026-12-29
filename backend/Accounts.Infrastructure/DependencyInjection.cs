@@ -116,7 +116,9 @@ public static class DependencyInjection
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
           .RedactLoggedHeaders(["X-Delivery-Key"]);
         services.AddScoped<DeliveryCheck>();
-        services.AddScoped<MarketplaceStripe>();
+        // Each installation has a stateless gateway and shares only in-flight payout reads.
+        services.AddSingleton<MarketplaceStripe>();
+        services.AddSingleton<CreatorPayoutChecks>();
         services.AddScoped<MarketStore>();
         services.AddScoped<IMarketEventRouter>(sp => sp.GetRequiredService<MarketStore>());
         var worker = configuration.GetSection(WorkerOptions.SectionName).Get<WorkerOptions>() ?? new WorkerOptions();

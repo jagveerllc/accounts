@@ -61,7 +61,7 @@ export function canApply(program: CreatorProgram): boolean {
             <p class="font-semibold">Selling suspended</p>
           } @else if (application.terms !== seller.terms) {
             <p class="font-semibold">
-              Terms have changed. Review the new agreement and apply again.
+              Terms have changed. Review the fees and agreement, then apply again. New sales are paused until approval.
             </p>
           } @else if (application.status === 'approved') {
             <p class="font-semibold">Approved</p>

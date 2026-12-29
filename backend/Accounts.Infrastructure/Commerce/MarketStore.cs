@@ -13,7 +13,8 @@ namespace Accounts.Infrastructure.Commerce;
 
 // A database connection is scoped to one query or short transaction, never the provider request.
 public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOptions<MarketplaceOptions> options,
-    ProductCatalog? catalog = null, IOptions<AdministrationOptions>? administration = null)
+    ProductCatalog? catalog = null, IOptions<AdministrationOptions>? administration = null,
+    CreatorPayoutChecks? payoutChecks = null)
 {
     private readonly MarketplaceOptions _policy = options.Value;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -159,7 +160,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                     MarketplaceStripe.Text(previous,"url") is { } resume)
                     return await CheckedUrl(resume, active);
                 if (MarketplaceStripe.Text(previous,"status") == "expired")
-                    await Query("UPDATE market_orders SET closed=true WHERE id=$1 AND session_id=$2",ct,id,active);
+                    await CloseExpired(id,active,previous,ct);
                 throw DomainException.Conflict("order-exists","This Checkout Session has ended. Refresh your orders.");
             }
         }

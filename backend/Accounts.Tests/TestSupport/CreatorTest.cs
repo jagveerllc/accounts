@@ -28,10 +28,10 @@ internal static class CreatorTest
         return settings;
     }
 
-    public static object Application(int revision = 0) => new
+    public static object Application(int revision = 0, int policyRevision = 1) => new
     {
         adult = true, acceptsTerms = true, ownsRights = true, country = "US", description = "I write original short stories.",
-        terms = "seller-v1", termsUrl = "https://example.org/seller-v1", policyRevision = 1, revision
+        terms = "seller-v1", termsUrl = "https://example.org/seller-v1", policyRevision, revision
     };
 
     public static async Task Review(BillingSetup setup, string action, string target, string? value = null)

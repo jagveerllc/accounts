@@ -10,6 +10,19 @@ public sealed partial class MarketStore
     {
         await Query("DELETE FROM market_permits WHERE expires_at<=now()",ct);
         await Query("DELETE FROM market_quotes WHERE expires_at<=now()",ct);
+        // A policy change invalidates unpaid checkout terms even if the last admission
+        // check just finished. Schedule one immediate pass per stale order, never reset
+        // an in-flight check or mutate the terms on an existing provider session.
+        await Query("""
+            INSERT INTO market_inbox(event_id,order_id)
+            SELECT 'retire-terms-'||o.id::text,o.id FROM market_orders o
+            JOIN market_creator_policy p ON p.singleton
+            WHERE NOT o.closed AND o.terms ? 'creator' AND o.session_id IS NOT NULL
+              AND o.terms->'creator'->'policy'->>'revision' IS DISTINCT FROM p.revision::text
+              AND NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id)
+              AND NOT EXISTS (SELECT FROM market_inbox WHERE event_id='retire-terms-'||o.id::text)
+            ORDER BY o.created_at LIMIT 5 ON CONFLICT DO NOTHING
+            """,ct);
         // Watch a bounded set of unpaid creator sessions. Re-arm completed checks only, preserving
         // the delay and attempt count of work already running, awaiting retry or held for review.
         await Query("""

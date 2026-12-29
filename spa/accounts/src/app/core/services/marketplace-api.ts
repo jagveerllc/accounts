@@ -37,6 +37,7 @@ export interface SellerApplication {
 }
 
 export interface MarketplaceOffer {
+  artifactType?: MarketplaceOrder['artifact_type'];
   termsVersion?: string | null;
   license?: string | null;
   id: string;
@@ -99,6 +100,7 @@ export interface MarketplaceStore {
   countries: string[];
   admin: boolean;
   creator: boolean;
+  payoutStatus?: 'not-started' | 'needs-attention' | 'ready' | 'unavailable' | 'suspended' | null;
   offers: MarketplaceOffer[];
   orders: MarketplaceOrder[];
   publishableKey: string;

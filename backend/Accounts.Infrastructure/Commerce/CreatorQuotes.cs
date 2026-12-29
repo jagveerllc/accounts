@@ -13,6 +13,34 @@ public sealed partial class MarketStore
     /// <summary>Only Price leaves Accounts. Stripe and seller identity are derived from the listing.</summary>
     public sealed record CreatorQuote(MarketplacePrice Price, SaleOffer Offer, CreatorTerms Terms, string Payee);
 
+    // Checkout verifies the one selected destination independently at the provider. Do not look up
+    // every other merchant whose title this buyer happened to see in the last fifteen minutes.
+    public async Task<CreatorQuote?> CreatorCheckoutQuoteAsync(string? subject, string offerId, CancellationToken ct)
+    {
+        if (subject == null || !_policy.CreatorMarketplace || _policy.Live || !_policy.AcceptOrders ||
+            !offerId.StartsWith("listing-",StringComparison.Ordinal) ||
+            !Guid.TryParseExact(offerId.AsSpan(8),"N",out var listing) || OfferId(listing) != offerId) return null;
+        var policy = await CreatorPolicyAsync(ct);
+        if (!_policy.Permits("US","usd",policy.HoldDays)) return null;
+        await using var db = await Open(ct);
+        return (await ReadOffers(db, policy, subject, null, ct, listing)).SingleOrDefault();
+    }
+
+    public async Task<string?> CreatorPayoutStatusAsync(Enrolled? seller, bool approved, CancellationToken ct)
+    {
+        if (!_policy.CreatorMarketplace || _policy.Live) return null;
+        if (seller?.Suspended == true) return "suspended";
+        if (!approved) return null;
+        if (seller?.StripeId is not { } id) return "not-started";
+        var policy = await CreatorPolicyAsync(ct);
+        var states = await CheckPayouts([id], policy, ct);
+        return !states.TryGetValue(id, out var ready) ? "unavailable" : ready ? "ready" : "needs-attention";
+    }
+
+    private async Task<Dictionary<string,bool>> CheckPayouts(IEnumerable<string> destinations,
+        CreatorPolicy policy, CancellationToken ct) =>
+        payoutChecks == null ? [] : await payoutChecks.ReadAsync(destinations,_policy,policy.HoldDays,ct);
+
     public async Task<IReadOnlyList<CreatorQuote>> CreatorOffersAsync(string? subject, CancellationToken ct,
         QuoteRequest? request = null)
     {
@@ -20,9 +48,20 @@ public sealed partial class MarketStore
         if (request != null && !CreatorProduct(request.Product)) return [];
         var policy = await CreatorPolicyAsync(ct);
         if (!_policy.Permits("US", "usd", policy.HoldDays)) return [];
+        // Release all connections and locks during Stripe calls, then recheck the exact
+        // seller, revision, admission and policy in the transaction issuing the quote.
+        List<CreatorQuote> candidates;
+        await using (var read = await Open(ct))
+            candidates = await ReadOffers(read, policy, subject, request, ct);
+        if (candidates.Count == 0) return [];
+        var states = await CheckPayouts(candidates.Select(c => c.Payee),policy,ct);
+        var ready = candidates.Where(c => states.GetValueOrDefault(c.Payee))
+            .Select(c => (c.Terms.Listing,c.Price.Revision,c.Payee)).ToHashSet();
+        if (ready.Count == 0) return [];
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var offers = await ReadOffers(db, policy, subject, request, ct);
+        offers.RemoveAll(c => !ready.Contains((c.Terms.Listing,c.Price.Revision,c.Payee)));
         // A public product preview issues nothing. A signed quote authorizes only the exact revision shown.
         if (request != null && subject != null)
         {
@@ -58,7 +97,10 @@ public sealed partial class MarketStore
             JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
             JOIN "WorkspaceMembers" m ON m."WorkspaceId"=w."Id" AND m."AccountId"=u."Id" AND m."Role"='Owner'
             JOIN market_creator_policy p ON p.singleton AND p.revision=$1
-            WHERE l.state='active' AND a.terms=$2 AND a.terms_url=$3 AND u."Sub" IS DISTINCT FROM $4::text
+            WHERE l.state='active' AND a.terms=$2 AND a.terms_url=$3
+              AND EXISTS (SELECT FROM market_seller_consents c WHERE c.account_id=a.account_id
+                AND c.terms=a.terms AND c.terms_url=a.terms_url AND c.policy->>'revision'=p.revision::text)
+              AND u."Sub" IS DISTINCT FROM $4::text
               AND ($8::uuid IS NULL OR l.id=$8)
               AND (($5::text IS NOT NULL AND l.product=$5 AND l.resource=$6::text AND l.version=$7::text)
                 OR ($5 IS NULL AND EXISTS (
@@ -98,7 +140,7 @@ public sealed partial class MarketStore
             var terms = new CreatorTerms(id, row.GetString(5), row.GetString(4), license,
                 $"hosted-v1-{_policy.CreatorTerms}-{policy.Revision}", row.GetString(6), policy);
             var price = new MarketplacePrice(OfferId(id), offer.Label, offer.Product, offer.Resource, offer.Kind,
-                offer.Amount, offer.Currency, offer.Revision, policy.Commission(offer.Amount), license, terms.TermsVersion);
+                offer.Amount, offer.Currency, offer.Revision, policy.Commission(offer.Amount), license, terms.TermsVersion, terms.ArtifactType);
             offers.Add(new(price, offer, terms, row.GetString(11)));
         }
         await row.DisposeAsync();
@@ -177,10 +219,11 @@ public sealed partial class MarketStore
               JOIN "Accounts" u ON u."Id"=l.owner_id AND u."DeletedAt" IS NULL AND u."EmailVerified"
               JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
               JOIN "WorkspaceMembers" m ON m."WorkspaceId"=w."Id" AND m."AccountId"=u."Id" AND m."Role"='Owner'
+              JOIN market_creator_policy p ON p.singleton AND p.revision=$9
               WHERE l.id=$1 AND l.revision=$2 AND l.state='active' AND s.stripe_id=$3 AND a.terms=$4 AND a.terms_url=$5
                 AND l.owner_id=$7 AND u."Sub"=$8
             """, creator.Listing, order.Terms.Offer.Revision, order.Terms.CreatorAccount,
-            _policy.CreatorTerms, _policy.CreatorTermsUrl, order.Buyer, order.Seller, order.Terms.Offer.CreatorSub);
+            _policy.CreatorTerms, _policy.CreatorTermsUrl, order.Buyer, order.Seller, order.Terms.Offer.CreatorSub, creator.Policy.Revision);
         if (await check.ExecuteScalarAsync(ct) is not string buyer) return false;
         var offer = order.Terms.Offer;
         var admissions = await CurrentAdmissions(db, [buyer, offer.CreatorSub], [offer.Product], ct);

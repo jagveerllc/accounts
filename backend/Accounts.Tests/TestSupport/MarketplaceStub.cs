@@ -42,6 +42,8 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     private readonly List<Call> _transfers = [];
     public bool Live { get; set; }
     public bool Expired { get; set; }
+    public bool PaidAtExpiry { get; set; }
+    public string NewSessionId { get; set; } = "cs_story";
     public bool Open { get; set; }
     public bool CancelAtPeriodEnd { get; set; } = true;
     public bool Canceled { get; set; }
@@ -170,7 +172,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 data = new[] { new { id = "po_demo", status = "paid", amount = 100, currency = "usd", arrival_date = PaidAt } },
                 has_more = false
             },
-            "/v1/checkout/sessions" => new { id = "cs_story", url = "https://checkout.stripe.com/c/pay/cs_story" },
+            "/v1/checkout/sessions" => new { id = NewSessionId, url = "https://checkout.stripe.com/c/pay/" + NewSessionId },
             "/v1/checkout/sessions/cs_other" => new
             {
                 id = "cs_other", mode = "payment", metadata = new { marketplace_order = Guid.Empty.ToString("N"), installation = "studio" }
@@ -180,7 +182,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 id = "cs_story", mode = Recurring ? "subscription" : "payment", metadata = Metadata,
                 status = Expired ? "expired" : Open ? "open" : "complete",
                 url = Open ? "https://checkout.stripe.com/c/pay/cs_story" : null,
-                payment_status = Expired || Open || Unpaid ? "unpaid" : "paid", payment_intent = Recurring ? null : "pi_story",
+                payment_status = Expired && PaidAtExpiry ? "paid" : Expired || Open || Unpaid ? "unpaid" : "paid", payment_intent = Recurring ? null : "pi_story",
                 subscription = Recurring ? "sub_story" : null, invoice = Recurring ? "in_story" : null,
                 total_details = new { amount_tax = 0 }
             },

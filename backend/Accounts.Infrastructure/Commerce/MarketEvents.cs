@@ -70,7 +70,8 @@ public sealed partial class MarketStore : IMarketEventRouter
         if (order.Session == null && !replay || order.Terms.Live != _policy.Live || order.Terms.Installation != _policy.InstallationId)
             throw new InvalidDataException("Waiting for checkout mapping.");
         // Admission checks are local. Use the normal daily provider reconciliation for unchanged sessions.
-        if (job.Event == "close-listing-" + order.Id && order.Terms.Creator != null &&
+        if ((job.Event == "close-listing-" + order.Id || job.Event == "retire-terms-" + order.Id) &&
+            order.Terms.Creator != null &&
             (order.Closed || await ListingOpenAsync(order, ct)))
             return await FinishEvent(job.Event, ct);
         await stripe.VerifyPlatform(ct);
@@ -98,7 +99,7 @@ public sealed partial class MarketStore : IMarketEventRouter
                 throw new InvalidDataException("Waiting for checkout expiry.");
         }
         if (Text(session,"status") == "expired")
-            await Query("UPDATE market_orders SET closed=true WHERE id=$1",ct,order.Id);
+            await CloseExpired(order.Id,order.Session,session,ct);
         else if (Text(session,"payment_status") == "paid")
         {
             if (order.Terms.Offer.Recurring)
@@ -155,6 +156,21 @@ public sealed partial class MarketStore : IMarketEventRouter
                 await Query("UPDATE market_orders SET closed=true WHERE id=$1",ct,order.Id);
         }
         return await FinishEvent(job.Event, ct);
+    }
+
+    // Expiry is authoritative only for this exact, still-unpaid provider session.
+    // A delayed or conflicting signal must never free a paid order for repurchase.
+    private async Task CloseExpired(Guid id, string sessionId, JsonElement session, CancellationToken ct)
+    {
+        if (Text(session,"id") != sessionId || Text(session,"metadata","marketplace_order") != id.ToString("N") ||
+            Text(session,"metadata","installation") != _policy.InstallationId || Text(session,"status") != "expired" ||
+            Text(session,"payment_status") != "unpaid")
+            throw new InvalidDataException("No confirmed unpaid checkout expiry.");
+        if (await Query("""
+            UPDATE market_orders SET closed=true WHERE id=$1 AND session_id=$2
+            AND NOT EXISTS (SELECT FROM market_payments WHERE order_id=$1) RETURNING id
+            """,ct,id,sessionId) == null)
+            throw new InvalidDataException("Checkout settlement changed during expiry.");
     }
 
     private async Task<bool> FinishEvent(string id, CancellationToken ct)

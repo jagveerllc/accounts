@@ -234,6 +234,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   No matching offers are available. Open a title in the product to check access and
                   see the latest price.
                 </p>
+                @if (requestedTitle(); as title) {
+                  <a class="btn btn-secondary" [href]="title">Reopen title</a>
+                }
               }
             </div>
           </section>
@@ -477,11 +480,32 @@ export function stripeDestination(link: string, checkout: boolean): string {
         }
         @if (
           !data.creatorProgram ||
-          (selling() && (data.creator || data.countries.length || approved()))
+          (selling() && (data.creator || data.countries.length || approved() || data.payoutStatus))
         ) {
           <section class="card section" aria-labelledby="creator">
             <h2 id="creator" class="section-title">Creator payouts</h2>
-            @if (!data.creator && !data.countries.length) {
+            @switch (data.payoutStatus) {
+              @case ('not-started') {
+                <p class="hint">Start enrollment so reviewers can approve your pending listings.</p>
+              }
+              @case ('needs-attention') {
+                <p role="status">
+                  New sales and tips are on hold. Open Verification and account details to check
+                  your identity and payout account, then refresh this page.
+                </p>
+              }
+              @case ('unavailable') {
+                <p role="status">
+                  We couldn’t confirm payout eligibility. Refresh to check again before selling.
+                </p>
+              }
+              @case ('ready') {
+                <p role="status">Your payout account is ready.</p>
+              }
+            }
+            @if (data.payoutStatus === 'suspended') {
+              <p class="hint">Payouts are suspended. Contact the operator for help.</p>
+            } @else if (!data.creator && !data.countries.length) {
               <p class="hint">
                 {{
                   approved()
@@ -621,7 +645,7 @@ export class MarketplacePage implements OnDestroy {
         this.store.set(null);
         return 'This offer changed. Refresh to review the new price.';
       case 'order-exists':
-        return 'An order already exists. Check your purchases before trying again.';
+        return 'Check your purchases before trying again. If an earlier checkout expired or its terms changed, allow a moment for verification, then refresh your orders.';
       case 'billing-unavailable':
         return 'Stripe isn’t answering right now. Refresh your orders before trying again.';
       default:
@@ -695,10 +719,24 @@ export class MarketplacePage implements OnDestroy {
   titleUrl(order: MarketplaceOrder): string | null {
     if (!order.buyer || order.kind !== 'sale' || !order.artifact_type || !this.active(order))
       return null;
+    return this.productTitle(order.product, order.resource, order.artifact_type);
+  }
+
+  readonly requestedTitle = computed(() => {
+    const query = this.query();
+    const value = (key: string) => (query.getAll(key).length === 1 ? query.get(key) : null);
+    return this.productTitle(value('product'), value('resource'), value('artifact'));
+  });
+
+  private productTitle(
+    productKey?: string | null,
+    resource?: string | null,
+    artifact?: string | null
+  ): string | null {
     const product = this.config.products.find(
-      (p) => p.key === order.product && p.productId === 'ayrport'
+      (p) => p.key === productKey && p.productId === 'ayrport'
     );
-    const id = orderId(/^title-([a-f0-9]{32})$/i.exec(order.resource ?? '')?.[1] ?? null);
+    const id = orderId(/^title-([a-f0-9]{32})$/i.exec(resource ?? '')?.[1] ?? null);
     const types = {
       game: 'games',
       story: 'stories',
@@ -706,8 +744,8 @@ export class MarketplacePage implements OnDestroy {
       image: 'graphics',
       poem: 'poetry',
     };
-    if (!id || !product?.appUrl || !Object.hasOwn(types, order.artifact_type)) return null;
-    return new URL('/' + types[order.artifact_type] + '/' + id, product.appUrl).href;
+    if (!id || !product?.appUrl || !artifact || !Object.hasOwn(types, artifact)) return null;
+    return new URL('/' + types[artifact as keyof typeof types] + '/' + id, product.appUrl).href;
   }
 
   refundDue(order: MarketplaceOrder): string | null {
@@ -763,7 +801,15 @@ export class MarketplacePage implements OnDestroy {
     )
       return Promise.resolve();
     return this.run(async () => {
-      const key = ['market.attempt', account, offer.id, offer.revision].join('.');
+      // Keep retries idempotent within one version of the agreed terms. A fresh
+      // quote after expiry must not reuse the old order ID under different terms.
+      const key = [
+        'market.attempt',
+        account,
+        offer.id,
+        offer.revision,
+        ...(offer.termsVersion ? [offer.termsVersion] : []),
+      ].join('.');
       const previous = orderId(sessionStorage.getItem(key));
       const completed = this.store()?.orders.some(
         (order) => order.buyer && order.id === previous && (order.closed || order.gross != null)
@@ -774,14 +820,29 @@ export class MarketplacePage implements OnDestroy {
       try {
         result = await firstValueFrom(this.api.checkout(attempt, offer));
       } catch (error) {
-        if (offer.kind === 'tip' || problemCode(error) !== 'product-check-required') throw error;
+        const code = problemCode(error);
+        const creator = !!offer.termsVersion;
+        if (
+          !(code === 'product-check-required' && (creator || offer.kind !== 'tip')) &&
+          !(creator && code === 'offer-changed')
+        )
+          throw error;
+        if (this.destroyed || account !== this.me()?.id || !this.offers().includes(offer)) return;
         const app = this.config.products.find((product) => product.key === offer.product);
+        if (creator) {
+          this.accepted.set(null);
+          this.store.set(null);
+        }
         this.message.set(
           'Reopen ' +
             (app?.name ?? offer.product) +
-            ' and start checkout from its purchase prompt within 15 minutes of checking access.'
+            ' to check availability and current terms. Start checkout within 15 minutes of checking access.'
         );
-        this.reopen.set(app?.appUrl ?? null);
+        this.reopen.set(
+          this.productTitle(offer.product, offer.resource, offer.artifactType) ??
+            app?.appUrl ??
+            null
+        );
         return;
       }
       if (this.destroyed || account !== this.me()?.id || !this.offers().includes(offer)) return;

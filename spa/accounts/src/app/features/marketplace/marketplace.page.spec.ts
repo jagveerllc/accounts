@@ -704,6 +704,41 @@ it('offers revised applications after a decline or stale terms, never after a su
   expect(el.textContent).toContain('Start enrollment');
 });
 
+it('returns expired creator tips and changed sales to a trusted title for a fresh quote', async () => {
+  const resource = 'title-' + purchase.id.replaceAll('-', '');
+  const { page, ready, http, fixture, el, query, redirect } = setup({
+    product: 'ayrport',
+    resource,
+    artifact: 'story',
+  });
+  const expected = 'https://read.example.org/stories/' + purchase.id;
+  await ready({ offers: [] });
+  expect(el.querySelector<HTMLAnchorElement>('a[href*="/stories/"]')?.href).toBe(expected);
+  query.next(convertToParamMap({ product: 'ayrport', resource, artifact: '//other.example.org' }));
+  expect(page.requestedTitle()).toBeNull();
+  for (const [kind, code] of [
+    ['tip', 'product-check-required'],
+    ['sale', 'offer-changed'],
+  ]) {
+    void page.refresh();
+    await ready({ offers: [{ ...listed, kind, resource, artifactType: 'story' }] });
+    const item = page.offers()[0];
+    page.accepted.set(item);
+    const checkout = page.checkout(item);
+    http
+      .expectOne(base + '/checkout')
+      .flush({ code, link: 'https://other.example.org/' }, { status: 409, statusText: 'Conflict' });
+    await checkout;
+    fixture.detectChanges();
+    expect(page.reopen()).toBe(expected);
+    expect(page.accepted()).toBeNull();
+    expect(page.store()).toBeNull();
+    expect(page.message()).toContain('15 minutes');
+    sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2.' + listed.termsVersion);
+  }
+  expect(redirect).not.toHaveBeenCalled();
+});
+
 it('binds adult consent to the displayed offer and terms version, clearing it on refresh', async () => {
   const { el, ready, http, settle, page } = setup({ offer: listed.id });
   await ready({ offers: [listed] });
@@ -729,7 +764,7 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   void page.refresh();
   await ready({ offers: [{ ...listed, termsVersion: 'hosted-v2' }] });
   expect(button().disabled).toBe(true);
-  sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2');
+  sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2.' + listed.termsVersion);
 });
 
 it('opens active licenses from paged library receipts and tracks requests by receipt', async () => {
@@ -841,4 +876,30 @@ it('shows a creator the separate deductions, earnings and transfer timing', asyn
   expect(el.textContent).toContain('Creator share $8.41');
   expect(el.textContent).toContain('Eligible for release');
   expect(el.textContent).not.toContain('Request a refund');
+});
+
+it('shows payout recovery steps for an approved creator and refreshes readiness', async () => {
+  const { page, el, ready } = setup({ view: 'sell' });
+  const approved = {
+    creatorProgram: { ...program, application: { ...pending, status: 'approved' } },
+    creator: true,
+  };
+  await ready({ ...approved, payoutStatus: 'needs-attention' });
+  expect(el.textContent).toContain('New sales and tips are on hold');
+  expect(el.textContent).toContain('Verification and account details');
+  void page.refresh();
+  await ready({ ...approved, payoutStatus: 'unavailable' });
+  expect(el.textContent).toContain('Refresh to check again before selling');
+  void page.refresh();
+  await ready({ ...approved, payoutStatus: 'ready' });
+  expect(el.textContent).toContain('Your payout account is ready.');
+  expect(el.textContent).not.toContain('on hold');
+  void page.refresh();
+  await ready({
+    creatorProgram: { ...program, application: { ...pending, status: 'suspended' } },
+    payoutStatus: 'suspended',
+    countries: [],
+  });
+  expect(el.textContent).toContain('Payouts are suspended. Contact the operator for help.');
+  expect(el.textContent).not.toContain('Start enrollment');
 });
