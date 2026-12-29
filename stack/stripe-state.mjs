@@ -13,6 +13,8 @@
 //   POST /v1/checkout/sessions          forwarded; the session is remembered with the request's customer,
 //                                       client_reference_id, mode, metadata and line items, and its `url`
 //                                       becomes https://checkout.e2e.invalid/pay/{id} (never a stripe.com URL)
+//   GET  /v1/checkout/sessions          the remembered sessions of ?customer= with ?status=, on one page (stripe-mock's
+//                                       sample belongs to no customer, which the control plane refuses)
 //   GET  /v1/checkout/sessions/{id}     the remembered session (in stateful mode)
 //   POST /v1/checkout/sessions/{id}/expire  the remembered session, expired
 //   GET  /v1/subscriptions/{id}         a subscription made by /_e2e/.../complete (in stateful mode)
@@ -331,6 +333,7 @@ http
             cancel_url: form.cancel_url ?? null,
             expires_at: form.expires_at ? Number(form.expires_at) : now() + 1800,
             subscription: null,
+            payment_intent: null,
             invoice: null,
             url: `https://checkout.e2e.invalid/pay/${session.id}`,
           });
@@ -340,6 +343,12 @@ http
             subscriptionMetadata: form.subscription_data?.metadata ?? null,
           });
           return send(res, 200, session);
+        }
+        if (req.method === 'GET' && path === '/v1/checkout/sessions') {
+          const [customer, status] = ['customer', 'status'].map((name) => url.searchParams.get(name));
+          const data = [...sessions.values()].map((s) => s.object)
+            .filter((s) => (!customer || s.customer === customer) && (!status || s.status === status));
+          return send(res, 200, { object: 'list', url: path, has_more: false, data });
         }
         match = path.match(/^\/v1\/checkout\/sessions\/([^/]+)(\/expire)?$/);
         if (match && sessions.has(match[1]) && (stateful || match[2])) {
