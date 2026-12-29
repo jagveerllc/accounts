@@ -276,8 +276,15 @@ describe('ConsentPage', () => {
 
   it('requires explicit consent to post as a Team and clears it on identity or ticket change', async () => {
     const { fixture, fragment, auth, load, check, checked, select, http, el } = setup();
-    load(request('caxadia'));
+    const data = request('caxadia');
+    data.scopeGuide = data.scopeGuide!.map((rule) =>
+      rule.scope === 'caxadia.post'
+        ? { ...rule, detail: 'External publication is permanent.' }
+        : rule
+    );
+    load(data);
     select('a');
+    expect(el.textContent).toContain('External publication is permanent.');
     expect(checked()).toEqual(['offline_access']);
     expect(el.textContent).toContain('Claude can publish as Research without asking again.');
     expect(el.textContent).toContain('Posts can reach this Team or the whole network.');

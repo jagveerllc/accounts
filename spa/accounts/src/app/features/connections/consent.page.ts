@@ -123,7 +123,7 @@ export function isCallback(request: ConnectionRequest, target: string): boolean 
                       />
                       <span>
                         <span class="block font-medium text-fg">{{ option.label }}</span>
-                        @if (option.scope === 'caxadia.post') {
+                        @if (option.warning === 'publish') {
                           {{ desktop() ? 'The app' : app.clientName }} can publish as
                           {{ selected.kind === 'team' ? selected.name : 'you' }} without asking
                           again.
@@ -132,13 +132,14 @@ export function isCallback(request: ConnectionRequest, target: string): boolean 
                               ? 'Posts can reach this Team or the whole network.'
                               : 'Posts can reach the whole network.'
                           }}
-                        } @else if (option.scope === 'biostox.views') {
+                        } @else if (option.warning === 'share-views') {
                           {{
                             selected.kind === 'team'
                               ? 'The app can share saved views with ' + selected.name + '.'
                               : 'Saved views stay private.'
                           }}
-                        } @else if (option.detail) {
+                        }
+                        @if (option.detail) {
                           {{ option.detail }}
                         }
                       </span>

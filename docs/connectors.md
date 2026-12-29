@@ -219,7 +219,8 @@ requires `exhibit` in the descriptor's features and a product that implements bo
 Use up to 24 distinct product-qualified scopes, including `<product>.read`. Each needs a
 plain-text label. Add `detail` for important consequences. Viewers are excluded unless
 `viewers` is true. The `feature` check applies to all workspaces and `teamFeature` adds
-a requirement for teams. Check each role against the product's implementation. Never reuse
+a requirement for teams. Set `warning` to `publish` or `share-views` for an additional
+workspace-specific warning. If the user loses read access, every permission pauses. Check each role against the product's implementation. Never reuse
 a granted scope name to add authority. Revoke affected connections before broadening access.
 
 Two instances of the same product share this vocabulary. They use different instance keys,

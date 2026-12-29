@@ -27,7 +27,7 @@ public sealed class ConnectorPermissions
     public bool Has(string productId) => Rules(productId).Length != 0;
     public IEnumerable<string> Of(string productId) => Rules(productId).Select(p => p.Scope);
     public object[] Guide(string productId) =>
-        Rules(productId).Select(p => new { p.Scope, p.Label, p.Detail }).ToArray();
+        Rules(productId).Select(p => new { p.Scope, p.Label, p.Detail, p.Warning }).ToArray();
 
     /// <summary>Whether an assistant can ask for these together: known ones of one app, each once, and reading among them.</summary>
     public bool AreValid(string productId, string[] scopes) =>
@@ -35,8 +35,7 @@ public sealed class ConnectorPermissions
         scopes.All(s => s == ConnectorGrant.StayConnected || Of(productId).Contains(s));
 
     /// <summary>
-    /// Those of <paramref name="scopes"/> that the person's role and the plan allow now, or none when only
-    /// <see cref="ConnectorGrant.StayConnected"/> is left.
+    /// Those of <paramref name="scopes"/> that the person's role and the plan allow now, or none if mandatory read access lapsed.
     /// </summary>
     /// <param name="workspace">An entry of the person's <c>workspaces</c> claim.</param>
     /// <param name="features">The app's features in it.</param>
@@ -49,6 +48,6 @@ public sealed class ConnectorPermissions
             .Where(p => (p.Viewers || !viewer) && Included(p.Feature) && (!team || Included(p.TeamFeature)))
             .Select(p => p.Scope).ToHashSet();
         var left = scopes.Where(s => s == ConnectorGrant.StayConnected || allowed.Contains(s)).ToArray();
-        return left.Any(allowed.Contains) ? left : [];
+        return left.Contains(productId + ".read") ? left : [];
     }
 }

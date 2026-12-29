@@ -8,6 +8,7 @@ export interface ScopeDescription {
   scope: string;
   label: string;
   detail?: string | null;
+  warning?: 'publish' | 'share-views' | null;
 }
 
 export interface ConnectionRequest {

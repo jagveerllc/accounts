@@ -126,6 +126,7 @@
       },
       {
         "scope": "biostox.views",
+        "warning": "share-views",
         "label": "Save views",
         "feature": "agents"
       }
@@ -169,6 +170,7 @@
       },
       {
         "scope": "caxadia.post",
+        "warning": "publish",
         "label": "Publish posts and replies directly",
         "teamFeature": "team_publishing"
       }

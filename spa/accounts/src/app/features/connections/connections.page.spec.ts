@@ -58,15 +58,13 @@ function setup(enabled = true) {
     fixture.detectChanges();
   };
   const load = async (connections: AppConnection[]) => {
-    http
-      .expectOne({ method: 'GET', url: endpoint })
-      .flush({
-        enabled,
-        connections: connections.map((c) => ({
-          ...c,
-          scopeGuide: guides[(c.productId ?? c.product) as keyof typeof guides],
-        })),
-      });
+    http.expectOne({ method: 'GET', url: endpoint }).flush({
+      enabled,
+      connections: connections.map((c) => ({
+        ...c,
+        scopeGuide: guides[(c.productId ?? c.product) as keyof typeof guides],
+      })),
+    });
     await settle();
   };
   const click = (selector: string) => {

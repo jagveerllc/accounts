@@ -1,4 +1,5 @@
 // Sample responses from the Accounts consent endpoint.
+import type { ScopeDescription } from '@/core/services/api.types';
 export const guides = {
   arxtic: [
     {
@@ -55,6 +56,7 @@ export const guides = {
     },
     {
       scope: 'biostox.views',
+      warning: 'share-views',
       label: 'Save views',
     },
   ],
@@ -71,6 +73,7 @@ export const guides = {
     },
     {
       scope: 'caxadia.post',
+      warning: 'publish',
       label: 'Publish posts and replies directly',
     },
   ],
@@ -116,4 +119,4 @@ export const guides = {
       label: 'Record outcomes',
     },
   ],
-};
+} satisfies Record<string, ScopeDescription[]>;

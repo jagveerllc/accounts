@@ -113,6 +113,19 @@ public sealed class ProductDescriptorTests
         policy.Allowed(id, requested, new() { ["role"] = "viewer" }, new("exhibit")).Should().Equal("atelier.read");
         policy.Allowed(id, requested, new() { ["role"] = "member" }, new()).Should().Equal("atelier.read");
         policy.Allowed(id, requested, new() { ["role"] = "member" }, new("exhibit")).Should().Equal(requested);
+        options.ProductDescriptors = new Dictionary<string, ProductDescriptor>
+        {
+            [id] = options.Descriptors[id] with
+            {
+                ConnectorScopes = [
+                    new() { Scope = "atelier.read", Label = "Read frames", Feature = "exhibit" },
+                    new() { Scope = "atelier.hang", Label = "Hang works", Viewers = true }
+                ]
+            }
+        };
+        var gated = new ConnectorPermissions(new ProductCatalog(options));
+        gated.Allowed(id, requested, new() { ["role"] = "member" }, new()).Should().BeEmpty();
+        gated.Allowed(id, requested, new() { ["role"] = "viewer" }, new("exhibit")).Should().BeEmpty();
         var guide = System.Text.Json.JsonSerializer.Serialize(policy.Guide(id));
         guide.Should().Contain("Hang works").And.NotContain("exhibit");
     }
