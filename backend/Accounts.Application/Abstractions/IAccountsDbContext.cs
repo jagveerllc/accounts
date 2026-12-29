@@ -21,6 +21,8 @@ public interface IAccountsDbContext
 {
     DbSet<Account> Accounts { get; }
 
+    DbSet<CatalogJournalEntry> CatalogJournal { get; }
+
     DbSet<ConnectorGrant> ConnectorGrants { get; }
     DbSet<ConnectorRefresh> ConnectorRefreshes { get; }
 

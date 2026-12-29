@@ -1,0 +1,164 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Accounts.Application.Abstractions;
+using Accounts.Application.Administration;
+using Accounts.Domain.Common;
+using Accounts.Infrastructure.Stripe;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Accounts.Api.Endpoints;
+
+/// <summary>One private, independently authenticated provider for registered Accounts resources.</summary>
+internal static class AdministrationEndpoints
+{
+    private const string Root = "/internal/administration/v1";
+    private sealed record Permission(string Name);
+    private sealed record Delegation(AdministrationGrant Grant, string? RequestId, string? BodyDigest);
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false, AllowDuplicateProperties = false, MaxDepth = 12,
+        NumberHandling = JsonNumberHandling.Strict, RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    public static IServiceCollection AddAdministration(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<AdministrationOptions>().Bind(configuration.GetSection("Administration"))
+            .Validate(o => o.Valid(), "Review Administration signing key, instance ID and grants.").ValidateOnStart();
+        services.AddSingleton<CatalogReviewContext>();
+        services.AddScoped<CatalogReviewResource>();
+        services.AddScoped<IAdministrationResource>(sp => sp.GetRequiredService<CatalogReviewResource>());
+        services.AddHostedService<Baseline>();
+        return services;
+    }
+
+    private sealed class Baseline(IOptions<AdministrationOptions> settings, IServiceScopeFactory scopes) : IHostedService
+    {
+        public async Task StartAsync(CancellationToken ct)
+        {
+            if (!settings.Value.Enabled) return;
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<CatalogReviewResource>().PinBaselineAsync(ct);
+        }
+        public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    public static void UseAdministration(this WebApplication app)
+    {
+        var options = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value;
+        if (!options.Enabled) return;
+        using var scope = app.Services.CreateScope();
+        var resources = scope.ServiceProvider.GetServices<IAdministrationResource>()
+            .Select(r => r.Description).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();
+        var permissions = resources.SelectMany(r =>
+            r.Actions.Select(a => r.Id + "." + a.Id).Prepend(r.Id + ".read")).ToHashSet(StringComparer.Ordinal);
+        if (options.Grants.SelectMany(g => g.Permissions).Any(p => !permissions.Contains(p)))
+            throw new InvalidOperationException("Administration grants include an unregistered permission.");
+
+        if (options.Catalog.StripeAccount != null)
+        {
+            var key = app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey;
+            var mode = options.Catalog.Environment == "production" ? "live" : "test";
+            if (!key.StartsWith($"rk_{mode}_", StringComparison.Ordinal) && !key.StartsWith($"sk_{mode}_", StringComparison.Ordinal))
+                throw new InvalidOperationException("Catalog review environment does not match the Stripe credential mode.");
+        }
+        var manifest = AdministrationManifest.Encode(options.InstanceId, resources);
+        var pin = Convert.ToHexStringLower(SHA256.HashData(manifest));
+        var endpoints = app.MapGroup(Root).ExcludeFromDescription();
+        endpoints.MapGet("/manifest", () => Results.Bytes(manifest, "application/json"))
+            .WithMetadata(new Permission("manifest"));
+        foreach (var resource in resources)
+        {
+            var route = "/resources/" + resource.Id;
+            endpoints.MapGet(route, async (HttpContext http, string? q, string? cursor, CancellationToken ct) =>
+            {
+                if (q?.Length > 100 || cursor?.Length > 512) throw Invalid();
+                var grant = http.Features.GetRequiredFeature<Delegation>().Grant;
+                var page = await Resolve(http, resource.Id).ListAsync(grant, q, cursor, ct);
+                return Results.Json(page, Wire);
+            }).WithMetadata(new Permission(resource.Id + ".read"));
+            foreach (var action in resource.Actions)
+                endpoints.MapPost(route + "/actions/" + action.Id, (HttpContext http, CancellationToken ct) =>
+                    ChangeAsync(http, resource.Id, action, ct)).WithMetadata(new Permission(resource.Id + "." + action.Id));
+        }
+
+        var handler = new JsonWebTokenHandler { MaximumTokenSizeInBytes = 8192 };
+        var parameters = new TokenValidationParameters
+        {
+            ValidateLifetime = true, RequireExpirationTime = true, ClockSkew = TimeSpan.FromSeconds(5),
+            ValidateIssuer = true, ValidIssuer = "administration",
+            ValidateAudience = true, ValidAudience = "administration:" + options.InstanceId,
+            IgnoreTrailingSlashWhenValidatingAudience = false, RequireSignedTokens = true,
+            ValidateIssuerSigningKey = true, ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            IssuerSigningKey = new SymmetricSecurityKey(Convert.FromBase64String(options.SigningKey))
+        };
+        app.Use(async (http, next) =>
+        {
+            if (http.GetEndpoint()?.Metadata.GetMetadata<Permission>() is not { } capability)
+            {
+                await next(http);
+                return;
+            }
+            http.Response.Headers.CacheControl = "private, no-store";
+            var headers = http.Request.Headers;
+            if (headers.ContainsKey("Origin") || headers.ContainsKey("Sec-Fetch-Site") ||
+                !AuthenticationHeaderValue.TryParse(headers.Authorization, out var auth) ||
+                !auth.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) || auth.Parameter is not { Length: > 0 } raw ||
+                await handler.ValidateTokenAsync(raw, parameters) is not { IsValid: true, SecurityToken: JsonWebToken jwt } ||
+                jwt.IsEncrypted || !jwt.Audiences.SequenceEqual([parameters.ValidAudience]) ||
+                jwt.Azp != "administration" || jwt.ValidFrom != jwt.IssuedAt ||
+                jwt.ValidTo - jwt.IssuedAt != TimeSpan.FromSeconds(45) ||
+                !Guid.TryParseExact(jwt.Id, "D", out var jti) || jti == Guid.Empty ||
+                !jwt.TryGetPayloadValue<string>("instance", out var instance) || instance != options.InstanceId)
+            {
+                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            if (options.For(jwt.Subject) is not { } grant ||
+                !jwt.TryGetPayloadValue<string>("capability", out var operation) || operation != capability.Name ||
+                operation != "manifest" && (!grant.Allows(operation) ||
+                    !jwt.TryGetPayloadValue<string>("manifest_sha256", out var hash) || hash != pin) ||
+                !await http.RequestServices.GetRequiredService<IAccountsDbContext>().Accounts.AsNoTracking()
+                    .AnyAsync(a => a.Sub == grant.Subject && a.DeletedAt == null, http.RequestAborted))
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            jwt.TryGetPayloadValue<string>("request_id", out var requestId);
+            jwt.TryGetPayloadValue<string>("body_sha256", out var bodyHash);
+            http.Features.Set(new Delegation(grant, requestId, bodyHash));
+            headers.Remove("Authorization");
+            await next(http);
+        });
+    }
+
+    private static IAdministrationResource Resolve(HttpContext http, string id) =>
+        http.RequestServices.GetServices<IAdministrationResource>().Single(m => m.Description.Id == id);
+
+    private static DomainException Invalid() => DomainException.Invalid("validation", "Invalid provider request.");
+
+    private static async Task<IResult> ChangeAsync(HttpContext http, string resource, AdminAction action, CancellationToken ct)
+    {
+        var actor = http.Features.GetRequiredFeature<Delegation>();
+        const int limit = 32 * 1024;
+        if (!http.Request.HasJsonContentType() || http.Request.ContentLength > limit) throw Invalid();
+        var bytes = new byte[limit + 1];
+        var size = await http.Request.Body.ReadAtLeastAsync(bytes, bytes.Length, false, ct);
+        if (size > limit) throw Invalid();
+        if (Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, size))) != actor.BodyDigest)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        AdminChange? command;
+        try { command = JsonSerializer.Deserialize<AdminChange>(bytes.AsSpan(0, size), Wire); }
+        catch (JsonException) { throw Invalid(); }
+        if (command == null || command.RequestId == Guid.Empty || command.Reason.Length > 500 ||
+            action.RequiresReason && string.IsNullOrWhiteSpace(command.Reason)) throw Invalid();
+        if (actor.RequestId != command.RequestId.ToString("D")) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        return Results.Json(await Resolve(http, resource).ExecuteAsync(actor.Grant, action.Id, command, ct), Wire);
+    }
+}

@@ -56,6 +56,7 @@ builder.Services.AddOpenApi();
 
 builder.Services.AddHealthChecks().AddCheck<BillingHealthCheck>("billing");
 
+builder.Services.AddAdministration(builder.Configuration);
 builder.Services.AddAccountsApplication(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddAccountsInfrastructure(builder.Configuration);
 builder.Services.AddAccountsAuthentication(builder.Configuration);
@@ -75,6 +76,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 // /v1 only for requests that asked for /v1 (not /api/../v1); the 404 looks like any unknown route's.
 app.UseServiceApiPathGuard();
+app.UseAdministration();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

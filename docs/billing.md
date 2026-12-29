@@ -164,19 +164,23 @@ Refunds of credit packs are described above, those of creator sales in [marketpl
 
 ### 1. Run `scripts/stripe-bootstrap`
 
-It reads the catalog file (the one deployed at `Catalog:Path`) and makes the Stripe account match it. It is
-idempotent: run it again after changing the catalog. Run it yourself with a key you hold; CI never runs it against
-Stripe.
+It reads a catalog and **previews by default**. Use separate management credentials from a protected shell.
+For live writes, prepare a [commercial review](administration.md) in the correct installation and mode first.
+Set `ACCOUNTS_CATALOG_DATABASE` to a read-only connection with access to the approval journal.
+A dry run uses the Stripe API. The offline review commands work without Stripe.
+Keep output private, particularly when creating a webhook. CI never writes to Stripe.
 
 ```bash
 # Test mode first. --dry-run only lists what would change.
 STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json --dry-run
 STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json \
+  --apply --account acct_example --revision "$reviewed_revision" \
   --portal-return-url https://account.example.com/ \
   --webhook-url https://account.example.com/api/stripe/webhook
 
-# Live mode needs --live.
+# For a separately authorized live release, supply the exact approved file and reviewed revision.
 STRIPE_API_KEY=sk_live_... scripts/stripe-bootstrap --catalog path/to/catalog.json --live \
+  --apply --account acct_example --revision "$reviewed_revision" --approved proposal.json \
   --portal-return-url https://account.example.com/ --webhook-url https://account.example.com/api/stripe/webhook
 ```
 
@@ -190,9 +194,10 @@ It creates or updates:
 | Customer portal configuration | Invoice history, payment method updates and customer details (name, email, address, phone, tax ID) on; subscription cancellation and plan changes off, because plans change in the account center. Metadata `managed_by=accounts-stripe-bootstrap`. Prints `Stripe:PortalConfigurationId`. |
 | Webhook endpoint (with `--webhook-url`) | API version `2026-10-28.endive`, the events below. Prints the signing secret once, at creation. |
 
-A price whose amount, interval or product no longer matches the catalog is reported and left alone. With
-`--replace-changed` a new price takes over the lookup key (`transfer_lookup_key`); existing subscriptions keep the
-old price, which the control plane still recognises by its `catalog_item` metadata.
+An apply first checks `GET /v1/account` and the catalog revision printed in the dry run, then performs a read-only
+preflight. An existing price mismatch stops the write. Keep the previous item as retired, use a new lookup key
+and renew existing subscriptions against their original price. `--replace-changed` is preview-only.
+Only a loopback test server accepts `--api-base`.
 
 The bootstrap key needs write access to Products, Prices, Billing meters, Customer portal and (with
 `--webhook-url`) Webhook endpoints; use a secret key from your machine or a separate restricted key, never the

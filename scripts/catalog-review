@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Local release preparation and approved, public-only pricing snapshots. No Stripe client is constructed.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec dotnet run --project "$root/backend/Accounts.StripeBootstrap" --configuration Release --verbosity quiet -- catalog "$@"

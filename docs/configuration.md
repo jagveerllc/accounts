@@ -226,6 +226,8 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 
 ## Catalog
 
+[Administration and commercial reviews](administration.md) describes the optional private operator provider, independent approvals and the baseline lock.
+
 When the catalog changes (a deploy with a new file), the `catalog-claims` worker raises every workspace's claim
 revision and stores the catalog's fingerprint (in `SystemStates`) in one transaction, then queues a claim sync for
 every account (docs/billing.md, "Catalog changes").

@@ -1,0 +1,111 @@
+using System.Globalization;
+using System.Text.Json;
+using Accounts.Application.Catalog;
+using Accounts.Application.Administration;
+using Accounts.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+
+namespace Accounts.StripeBootstrap;
+
+internal static class CatalogReviewCli
+{
+    internal static CatalogDocument ReadCatalog(string path)
+    {
+        var options = new CatalogOptions();
+        options.BindFile(path, stream => new ConfigurationBuilder().AddJsonStream(stream).Build().Bind(options));
+        _ = new ProductCatalog(options);
+        return CatalogDocument.Capture(options);
+    }
+
+    internal static CatalogProposal ReadProposal(string path)
+    {
+        if (new FileInfo(path).Length > CatalogProposal.MaxBytes) throw new InvalidDataException("Proposal too large.");
+        return CatalogProposal.Parse(File.ReadAllText(path));
+    }
+
+    public static async Task<int> RunAsync(string[] args)
+    {
+        try
+        {
+            switch (args)
+            {
+                case ["manifest", var instance, "catalog"]:
+                    await Console.OpenStandardOutput().WriteAsync(AdministrationManifest.Encode(instance, [CatalogReviewResource.Definition]));
+                    return 0;
+                case ["prepare", var current, var candidate, var id, var environment, var account, var when, var summary]:
+                {
+                    if (!DateTimeOffset.TryParseExact(when, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"],
+                        CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at))
+                        throw new InvalidDataException("Use a future UTC effective time.");
+                    var baseline = ReadCatalog(current);
+                    var scope = new CommercialScope(baseline.InstallationId ?? "legacy", environment, account == "none" ? null : account);
+                    var proposal = CatalogProposal.Parse(new CatalogProposal(1, id, scope, baseline.Revision(),
+                        "new-buyers", at, summary, ReadCatalog(candidate)).Encode());
+                    var result = CommercialReview.Assess(baseline, scope, proposal, DateTimeOffset.UtcNow);
+                    if (!result.Valid)
+                    {
+                        foreach (var error in result.Errors) Console.Error.WriteLine(error);
+                        return 1;
+                    }
+                    Console.WriteLine(proposal.Encode());
+                    return 0;
+                }
+                case ["inspect", var current, var file]:
+                {
+                    var proposal = ReadProposal(file);
+                    var baseline = ReadCatalog(current);
+                    var assessment = CommercialReview.Assess(baseline, proposal.Scope, proposal, DateTimeOffset.UtcNow);
+                    Console.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        proposal.Id, proposal.Scope, proposal.Summary, proposal.Audience, proposal.EffectiveAt,
+                        Revision = proposal.Catalog.Revision(), Digest = CatalogProposal.Digest(proposal), assessment,
+                        Before = CommercialReview.Preview(baseline, 5), After = CommercialReview.Preview(proposal.Catalog, 5)
+                    }, CatalogProposal.Json));
+                    return assessment.Valid ? 0 : 1;
+                }
+                case ["snapshot", var file]:
+                {
+                    var proposal = ReadProposal(file);
+                    if (!await ApprovedAsync(proposal))
+                        throw new InvalidDataException("This revision lacks independent approval.");
+                    Console.WriteLine(JsonSerializer.Serialize(CommercialReview.PublicSnapshot(proposal), CatalogProposal.Json));
+                    return 0;
+                }
+                default:
+                    Console.Error.WriteLine("""
+                        scripts/catalog-review manifest INSTANCE catalog
+                        scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
+                        scripts/catalog-review inspect CURRENT PROPOSAL
+                        scripts/catalog-review snapshot PROPOSAL
+                        Snapshot reads the approval journal via ACCOUNTS_CATALOG_DATABASE.
+                        """);
+                    return 2;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException or
+             InvalidDataException or FormatException or System.Data.Common.DbException or ArgumentException)
+        {
+            Console.Error.WriteLine("Catalog review failed. Check the files, scope and approval database.");
+            return 1;
+        }
+    }
+
+    internal static async Task<bool> ApprovedAsync(CatalogProposal proposal)
+    {
+        var connection = Environment.GetEnvironmentVariable("ACCOUNTS_CATALOG_DATABASE");
+        if (string.IsNullOrWhiteSpace(connection)) return false;
+        await using var database = new AccountsDbContext(new DbContextOptionsBuilder<AccountsDbContext>()
+            .UseNpgsql(connection).Options);
+        return await ApprovedAsync(database, proposal);
+    }
+
+    internal static async Task<bool> ApprovedAsync(AccountsDbContext database, CatalogProposal proposal)
+    {
+        var entries = await database.CatalogJournal.AsNoTracking().Where(e =>
+            e.Scope == proposal.Scope.Key && e.Proposal == proposal.Id).OrderBy(e => e.Sequence).ToListAsync();
+        return entries.Select(e => e.State).SequenceEqual(["draft", "validated", "submitted", "approved"]) &&
+            entries[0].Document == proposal.Encode() && entries.Take(3).All(e => e.Actor != entries[3].Actor) &&
+            entries[3].RecordedAt < proposal.EffectiveAt.UtcDateTime && proposal.Audience == "new-buyers";
+    }
+}

@@ -938,6 +938,8 @@ Every code the API answers (`scripts/error-codes.test.mjs` compares this table w
 | `invalid-decision`, `personal-role` | 400 | Operator API: a request ID, target, decision or reason is missing or wrong, or a Personal workspace was given a role limit. |
 | `already-registered`, `operator-conflict`, `request-reused` | 409 | Operator API: the person already has an account, someone else decided first, or the request ID was used for another decision. |
 | `sign-in-needed` | 403 | What was asked needs a [recent sign-in](#recent-sign-in). |
+| `administration-denied` | 403 | An independent reviewer or permission is required by the [private provider](administration.md). |
+| `stale-revision` | 409 | Reload the current revision in Administration before submitting a new command. |
 | `operator-required`, `creator-required`, `creator-approval-required`, `verification-required`, `invalid-seller`, `product-check-required` | 403 | Marketplace (`operator-required` also the operator API and the moderators' routes). |
 | `route-unavailable` | 400 | Marketplace: no approved payout route for the creator's country. |
 | `payment-not-held` | 404 | Marketplace: the payment isn't waiting for a decision. |

@@ -8,6 +8,7 @@
 #
 #   STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json --dry-run
 #   STRIPE_API_KEY=sk_test_... scripts/stripe-bootstrap --catalog path/to/catalog.json \
+#     --apply --account acct_example --revision "$reviewed_revision" \
 #     --portal-return-url https://account.example.com/ --webhook-url https://account.example.com/api/stripe/webhook
 #   scripts/stripe-bootstrap --help
 

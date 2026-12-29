@@ -14,7 +14,7 @@ namespace Accounts.Api.Auth;
 public static class ServiceApiPathGuard
 {
     /// <summary>The paths that only answer requests that name them: never routed publicly.</summary>
-    public static readonly IReadOnlyList<string> InternalPaths = ["/v1", "/metrics", "/health"];
+    public static readonly IReadOnlyList<string> InternalPaths = ["/v1", "/metrics", "/health", "/internal"];
 
     public static IApplicationBuilder UseServiceApiPathGuard(this IApplicationBuilder app) => app.Use(InvokeAsync);
 
