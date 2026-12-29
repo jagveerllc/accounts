@@ -1,6 +1,6 @@
 /* Google proves no second factor, and a new account is no operator (realm/jagveer.yaml, the flow administrator). */
+.kc-login-divider,
 #kc-social-providers,
-#kc-registration-container,
-#kc-registration {
+#kc-info:has(#kc-registration) {
   display: none;
 }
