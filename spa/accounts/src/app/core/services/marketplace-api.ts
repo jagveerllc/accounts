@@ -26,6 +26,8 @@ export interface CreatorProgram {
 
 export interface SellerApplication {
   terms: string;
+  termsUrl: string;
+  policyRevision: number;
   country: 'US';
   adult: boolean;
   acceptsTerms: boolean;

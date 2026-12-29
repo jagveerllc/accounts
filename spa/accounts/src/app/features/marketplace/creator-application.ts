@@ -176,9 +176,11 @@ export class CreatorApplication {
 
   protected submit(): void {
     if (!this.ready()) return;
-    const { application, terms } = this.program();
+    const { application, terms, termsUrl, policy } = this.program();
     this.apply.emit({
       terms,
+      termsUrl,
+      policyRevision: policy.revision,
       revision: application?.revision ?? 0,
       country: 'US',
       description: this.description(),

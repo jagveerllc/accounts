@@ -806,6 +806,8 @@ export class MarketplacePage implements OnDestroy {
       !canApply(program) ||
       !this.selling() ||
       input.terms !== program.terms ||
+      input.termsUrl !== program.termsUrl ||
+      input.policyRevision !== program.policy.revision ||
       input.revision !== (program.application?.revision ?? 0)
     )
       return Promise.resolve();

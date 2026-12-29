@@ -641,6 +641,8 @@ it('accepts a US seller application without an invitation and waits for operator
   const request = http.expectOne(base + '/apply');
   expect(request.request.body).toEqual({
     terms: program.terms,
+    termsUrl: program.termsUrl,
+    policyRevision: program.policy.revision,
     revision: 0,
     adult: true,
     country: 'US',
@@ -654,6 +656,25 @@ it('accepts a US seller application without an invitation and waits for operator
   expect(el.textContent).toContain('Awaiting operator review');
   expect(el.querySelector('textarea')).toBeNull();
   expect(el.textContent).not.toContain('Start enrollment');
+});
+
+it('requires the current policy and agreement address before submitting', async () => {
+  const { page, http, ready } = setup({ view: 'sell' });
+  await ready({ creatorProgram: program });
+  const application = {
+    terms: program.terms,
+    termsUrl: program.termsUrl,
+    policyRevision: program.policy.revision,
+    revision: 0,
+    country: 'US' as const,
+    adult: true,
+    ownsRights: true,
+    acceptsTerms: true,
+    description: 'We write original poetry.',
+  };
+  await page.apply({ ...application, termsUrl: 'https://accounts.example/old' });
+  await page.apply({ ...application, policyRevision: 0 });
+  http.expectNone(base + '/apply');
 });
 
 it('offers revised applications after a decline or stale terms, never after a suspension', async () => {
