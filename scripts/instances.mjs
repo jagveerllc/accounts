@@ -59,7 +59,11 @@ export function resolveInstance(input, id, profiles = bundled) {
   check(instance.visibility === undefined || support.visibility, 'Visibility requires a visibility-enabled deployment profile');
   if (support.visibility) instance.visibility ??= 'private';
   const features = config.features ??= {};
-  features.connectors ??= input.connectors;
+  // A global opt-in cannot grant an operation the product did not declare.
+  const scopes = support.descriptor?.connectorScopes;
+  if (features.connectors === true && !scopes?.length)
+    throw new Error('Connectors require declared product scopes');
+  features.connectors ??= input.connectors && !!scopes?.length;
   // Restricted admission also closes anonymous reading, unless the operator turns it on.
   const browse = support.anonymous;
   if (browse && instance.admission !== 'open') features[browse] ??= false;

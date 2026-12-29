@@ -612,3 +612,40 @@ test('a seventh product renders two isolated bindings alongside the originals', 
     assert.match(output, /gallery-two/);
   }
 });
+
+test('new products advertise only registered operations with approved consent warnings', () => {
+  const input = pair('atelier');
+  input.connectors = true;
+  const profiles = read('profiles.example.json');
+  const descriptor = profiles.atelier.descriptor;
+  const readScope = descriptor.connectorScopes[0];
+  for (const warning of ['publish','share-views']) {
+    descriptor.connectorScopes = [readScope, { scope: 'atelier.issue', label: 'Issue exhibits', warning }];
+    const files = build(input, profiles);
+    assert.equal(files['catalog.json'].ProductDescriptors.atelier.connectorScopes[1].warning, warning);
+    assert.equal(files['atelier.values.json'].config.features.connectors, true);
+  }
+  for (const warning of [false, null, 'share', 'PUBLISH', '']) {
+    descriptor.connectorScopes[1].warning = warning;
+    assert.throws(() => build(input, profiles), /Invalid deployment/);
+  }
+  for (const empty of [[], undefined]) {
+    if (empty) descriptor.connectorScopes = empty;
+    else delete descriptor.connectorScopes;
+    const files = build(input, profiles);
+    assert.equal(files['accounts.values.json'].config.connectors.enabled, false);
+    assert.equal(files['catalog.json'].Products.atelier.ConnectorsEnabled, false);
+    assert.equal(files['second.values.json'].config.features.connectors, false);
+    input.instances.second.config = { features: { connectors: true } };
+    assert.throws(() => build(input, profiles), /declared product scopes/);
+    delete input.instances.second.config;
+  }
+  const mixed = example();
+  Object.assign(mixed.instances, input.instances);
+  Object.assign(mixed.releases, input.releases);
+  mixed.connectors = true;
+  const files = build(mixed, profiles);
+  assert.equal(files['accounts.values.json'].config.connectors.enabled, true);
+  assert.equal(files['catalog.json'].Products.atelier.ConnectorsEnabled, false);
+  assert.equal(files['catalog.json'].Products.research.ConnectorsEnabled, true);
+});

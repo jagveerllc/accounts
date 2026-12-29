@@ -61,8 +61,11 @@ export function validateDeployment(id, profile) {
   return profile;
 }
 
-export const bundled = read(new URL('../deploy/capabilities.json', import.meta.url));
-for (const [id, profile] of Object.entries(bundled)) validateDeployment(id, profile);
+const deployments = read(new URL('../deploy/capabilities.json', import.meta.url));
+const descriptors = read(new URL('../backend/Accounts.Application/Catalog/ProductDescriptors.json', import.meta.url));
+export const bundled = Object.fromEntries(Object.entries(deployments).map(([id, profile]) => [
+  id, { ...validateDeployment(id, profile), descriptor: descriptors[id] },
+]));
 
 function scopes(id, features, entries) {
   const text = (value, max) => typeof value === 'string' && value.length > 0 && value.length <= max &&
@@ -70,8 +73,9 @@ function scopes(id, features, entries) {
   check(Array.isArray(entries) && entries.length <= 24);
   const seen = new Set();
   for (const entry of entries) {
-    exact(entry, ['scope','label','detail','viewers','feature','teamFeature']);
-    const { scope, label, detail, viewers } = entry;
+    exact(entry, ['scope','label','detail','viewers','feature','teamFeature','warning']);
+    const { scope, label, detail, viewers, warning } = entry;
+    check(warning === undefined || warning === 'publish' || warning === 'share-views');
     check(typeof scope === 'string' && scope.startsWith(id + '.') && key(scope.slice(id.length + 1)) &&
       !seen.has(scope) && text(label, 180) && (detail === undefined || text(detail, 400)) &&
       (viewers === undefined || typeof viewers === 'boolean'));
@@ -112,7 +116,7 @@ export function register(additions, reserved) {
         check(n === null || (Number.isInteger(n) && n >= 0 && n <= 2147483647));
       }
     }
-    profiles[id] = deployment;
+    profiles[id] = { ...deployment, descriptor };
   }
   return profiles;
 }

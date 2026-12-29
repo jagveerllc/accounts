@@ -15,8 +15,6 @@ export { parseDocument } from './installation-json.mjs';
 const data = name => read(new URL('../deploy/' + name, import.meta.url));
 const schema = data('installation.schema.json');
 const base = data('catalog.example.json');
-// Pin only the selected release contracts into a rendered catalog.
-const descriptors = read(new URL('../backend/Accounts.Application/Catalog/ProductDescriptors.json', import.meta.url));
 const sorted = obj => Object.keys(obj).sort();
 
 // Validate the schema vocabulary used in installation.schema.json. Never print
@@ -74,7 +72,7 @@ function productProfile(id, source, descriptor) {
 }
 
 function catalogFor(input, ids, profiles, additions) {
-  const contract = id => additions[id]?.descriptor ?? descriptors[id];
+  const contract = id => profiles[id].descriptor;
   const instanceProfile = id => {
     const product = typeOf(input, id);
     const source = additions[product] ? { FreeEnabled: additions[product].freeEnabled, Tiers: additions[product].tiers } : base.Products[product];

@@ -99,8 +99,10 @@ For an additional product, use the [Atelier example](../deploy/profiles.example.
 files into `deployment` and `descriptor` under the product ID. Set `freeEnabled` and the four `tiers` locally.
 Every tier must name every limit, including `members`. This extension format supports unmetered contracts with
 optional serving feature and connector scopes. It generates no subscription prices. Keep billing and connectors
-off until you have verified your own policy. No release can replace a bundled profile, inject commands or
-environment settings, or request the legacy operator subject list.
+off until you have verified your own policy. A product without scopes stays disconnected even when connectors
+are enabled globally. Explicitly enabling connectors for such a product fails validation. The only supported
+scope warnings are `publish` and `share-views`. Additional profiles cannot replace bundled products, inject
+commands or environment settings, or request the legacy operator subject list.
 
 - `standard` supports the shared API and web chart layout. Set `worker` for a separate trusted background process,
   `s3` for external object storage or `visibility` for private-by-default social reads. Include `collab` in
