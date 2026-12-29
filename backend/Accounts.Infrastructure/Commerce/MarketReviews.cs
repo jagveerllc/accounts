@@ -13,13 +13,14 @@ public sealed partial class MarketStore
     // operator to check manually, even if the subscription has since renewed.
     private const string RefundRequests = """
         WITH requests AS (
-          SELECT a.reference,coalesce(p.order_id,o.id) AS order_id,a.created_at
+          SELECT a.reference,coalesce(p.order_id,o.id) AS order_id,a.created_at,
+            coalesce(p.guaranteed_refund,false) AS guaranteed
           FROM market_audit a
           LEFT JOIN market_payments p ON p.charge=a.reference
           LEFT JOIN market_orders o ON p.charge IS NULL AND o.id::text=a.reference
-          WHERE a.action='refund-request' AND (p.gross>p.refunded OR o.id IS NOT NULL)
+          WHERE a.action='refund-request' AND ((p.gross>p.refunded AND (p.pending OR p.disputed<p.gross)) OR o.id IS NOT NULL)
             AND NOT EXISTS (SELECT FROM market_audit reply WHERE reply.reference=a.reference
-              AND reply.created_at>=a.created_at AND reply.action IN ('refund-payment','resolve-refund')))
+              AND reply.created_at>=a.created_at AND (reply.action='resolve-refund' OR (reply.action='refund-payment' AND p.refund_requested_at IS NULL))))
         """;
 
     // Use the operator queue's exact predicate, including legacy order-based requests.
@@ -44,9 +45,13 @@ public sealed partial class MarketStore
     /// <summary>Close a request after reviewing it in Stripe. This never moves money or releases a payment hold.</summary>
     public async Task<bool> ResolveRefund(string actor,string reference,string reason,CancellationToken ct) =>
         await Query($"""
-            {RefundRequests}
+            {RefundRequests}, reviewed AS (
+              UPDATE market_payments p SET refund_requested_at=NULL,revision=revision+1
+              FROM requests r WHERE p.charge=r.reference AND r.reference=$2 AND NOT r.guaranteed
+                AND p.refund_requested_at IS NOT NULL AND NOT p.guaranteed_refund
+            )
             INSERT INTO market_audit(actor,action,reference,note)
-            SELECT $1,'resolve-refund',reference,$3 FROM requests WHERE reference=$2
+            SELECT $1,'resolve-refund',reference,$3 FROM requests WHERE reference=$2 AND NOT guaranteed
             ON CONFLICT DO NOTHING RETURNING seq
             """,ct,actor,reference,reason) is long;
 
@@ -65,8 +70,11 @@ public sealed partial class MarketStore
                 JOIN market_payments p ON p.charge=m.charge WHERE m.review AND m.provider_id IS NULL
               UNION ALL
               SELECT 'payment',p.charge,p.order_id,0,coalesce(p.review_since,p.checked_at),jsonb_build_object(
-                  'label',o.terms->'offer'->>'label','reason',CASE
+                  'label',o.terms->'offer'->>'label','refundRequested',p.refund_requested_at IS NOT NULL,
+                  'guaranteedRefund',p.guaranteed_refund,'creatorDispute',(o.terms ? 'creator' AND p.disputed>0),'reason',CASE
                     WHEN p.pending THEN 'pending' WHEN p.hold IS NOT NULL THEN p.hold
+                    WHEN p.guaranteed_refund THEN 'full-refund-requested'
+                    WHEN p.refund_requested_at IS NOT NULL THEN 'refund-exception'
                     WHEN p.refunded>0 AND p.disputed>0 THEN 'refund-and-dispute'
                     WHEN p.disputed>0 THEN 'partial-dispute' ELSE 'partial-refund' END,
                   'currency',p.currency,'gross',p.gross,'refunded',p.refunded,'disputed',p.disputed,
@@ -81,14 +89,14 @@ public sealed partial class MarketStore
               SELECT 'seller',owner_id,NULL,0,created_at,NULL,false,NULL FROM market_sellers
                 WHERE stripe_id IS NULL AND created_at<=now()-interval '20 hours'
               UNION ALL
-              SELECT 'refund-request',reference,order_id,0,created_at,NULL,true,NULL FROM requests
+              SELECT 'refund-request',reference,order_id,0,created_at,NULL,NOT guaranteed,NULL FROM requests
               ORDER BY since LIMIT 200
             ) q
             """,ct,readiness);
         return JsonSerializer.Deserialize<JsonElement>((string)pending!);
     }
 
-    private sealed record Held(Guid Order, long Gross, long Refunded);
+    private sealed record Held(Guid Order, long Gross, long Refunded, long Disputed);
 
     /// <summary>The payment an operator decides on, exactly as they saw it (<paramref name="revision"/>).</summary>
     private async Task<Held> Reviewed(string charge,int revision,CancellationToken ct)
@@ -96,7 +104,7 @@ public sealed partial class MarketStore
         await using var db = await Open(ct);
         await using var cmd = Sql(db,"""
             SELECT order_id,gross,refunded,revision,pending,
-              EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)
+              EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL),disputed
             FROM market_payments p WHERE charge=$1 AND review
             """,charge);
         await using var row = await cmd.ExecuteReaderAsync(ct);
@@ -108,7 +116,7 @@ public sealed partial class MarketStore
             throw DomainException.Conflict("transfer-unconfirmed","A transfer of this payment is unconfirmed. Look it up in Stripe first.");
         if (row.GetInt32(3) != revision)
             throw DomainException.Conflict("payment-changed","This payment changed since you loaded it. Check the amounts and decide again.");
-        return new(row.GetGuid(0),row.GetInt64(1),row.GetInt64(2));
+        return new(row.GetGuid(0),row.GetInt64(1),row.GetInt64(2),row.GetInt64(6));
     }
 
     /// <summary>
@@ -121,7 +129,7 @@ public sealed partial class MarketStore
         if (await Query("""
             WITH decided AS (
               UPDATE market_payments p SET review=false,hold=NULL,released=true,review_since=NULL,retry_at=now()
-              WHERE charge=$1 AND revision=$2 AND review AND NOT pending
+              WHERE charge=$1 AND revision=$2 AND review AND NOT pending AND refund_requested_at IS NULL
                 AND NOT EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)
               RETURNING charge)
             INSERT INTO market_audit(actor,action,reference,note) SELECT $3,'release-payment',charge,$4 FROM decided RETURNING seq
@@ -139,6 +147,8 @@ public sealed partial class MarketStore
         if (payment.Gross <= payment.Refunded)
             throw DomainException.Conflict("payment-refunded","This payment is refunded already. Release it to settle the creator's share.");
         var order = await OrderAsync(payment.Order,ct) ?? throw new InvalidDataException("Unmapped order.");
+        if (order.Terms.Creator != null && payment.Disputed > 0)
+            throw DomainException.Conflict("payment-changed","Reconcile chargebacks with the provider before any additional refund.");
         if (order.Terms.Live != _policy.Live || order.Terms.Installation != _policy.InstallationId)
             throw new InvalidDataException("Order belongs to another Stripe context.");
         await stripe.VerifyPlatform(ct);

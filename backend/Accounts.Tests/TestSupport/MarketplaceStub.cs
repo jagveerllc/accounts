@@ -18,6 +18,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     }
 
     public List<Call> Calls { get; } = [];
+    public Func<Call,Task>? BeforeResponse { get; set; }
     public Guid Order { get; init; } = Guid.NewGuid();
     public bool Recurring { get; init; }
     public bool Tip { get; init; }
@@ -26,6 +27,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public string BankCurrency { get; init; } = "usd";
     public string SettlementCurrency { get; init; } = "usd";
     public int Settled { get; init; } = 2000;
+    public int ProcessingFee { get; init; }
     public bool EnabledForPayouts { get; set; } = true;
     public bool FullAgreement { get; set; } = true;
     /// <summary>The next transfer happens, but its answer is lost.</summary>
@@ -95,6 +97,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
         var call = new Call(uri.AbsolutePath, Header("Idempotency-Key"), Header("Stripe-Account"),
             request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct));
         Calls.Add(call);
+        if (BeforeResponse != null) await BeforeResponse(call);
         if (request.Method == HttpMethod.Post && call.Key?.StartsWith("studio:", StringComparison.Ordinal) != true)
             throw new InvalidOperationException("Write without an installation-scoped key.");
         if (Unreachable) throw new HttpRequestException("Simulated outage");
@@ -175,7 +178,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 id = "ch_story", amount_captured = 2000, currency = "usd", amount_refunded = Refunded,
                 paid = true, captured = true, status = "succeeded", created = PaidAt, livemode = Live,
                 balance_transaction = new { id = "txn_story", currency = SettlementCurrency, amount = Settled,
-                    fee = 0, net = Settled, exchange_rate = Settled / 2000m }
+                    fee = ProcessingFee, net = Settled - ProcessingFee, exchange_rate = Settled / 2000m }
             },
             "/v1/refunds" or "/v1/disputes" when AdjustmentPage != null => AdjustmentPage(uri),
             "/v1/refunds" => new

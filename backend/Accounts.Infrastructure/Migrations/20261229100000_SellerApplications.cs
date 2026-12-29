@@ -19,7 +19,7 @@ public sealed class SellerApplications : Migration
         CREATE INDEX market_application_queue ON market_seller_applications(status,updated_at,account_id);
         CREATE TABLE market_seller_consents (
             account_id text NOT NULL, revision integer NOT NULL, terms text NOT NULL, terms_url text NOT NULL,
-            accepted_at timestamptz NOT NULL DEFAULT now(), country text NOT NULL CHECK(country='US'),
+            policy jsonb NOT NULL, accepted_at timestamptz NOT NULL DEFAULT now(), country text NOT NULL CHECK(country='US'),
             adult boolean NOT NULL CHECK(adult), owns_rights boolean NOT NULL CHECK(owns_rights),
             accepts_terms boolean NOT NULL CHECK(accepts_terms), PRIMARY KEY(account_id,revision)
         );

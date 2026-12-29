@@ -417,6 +417,22 @@ marketplace operator routes and controls. Buyer and creator features keep their 
 The bootstrap settings `marketplaceDelegated` and `accessDelegated` suppress legacy controls even
 when a cached response still claims operator access.
 
+### Creator applications, listings and policy
+
+For the [test creator extension](creator-marketplace.md), enable both `Administration:Enabled` and `Administration:ManageMarketplace`. Include `creators` alongside `marketplace` and the other modules that the installation exposes. For example, run `scripts/catalog-review manifest accounts access,catalog,marketplace,creators`. Review and pin the exact resulting manifest in Administration. Configure the same least-privilege grants in Accounts and Administration.
+
+| Review area | Permissions within the creators resource |
+| --- | --- |
+| View applications and listings | `creators.read` |
+| Decide applications or suspend and restore sellers | `creators.admit`, `creators.decline`, `creators.suspend`, `creators.reinstate` |
+| Decide offers or stop and restore listings | `creators.accept`, `creators.return`, `creators.restrict`, `creators.restore` |
+| Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
+| Confirm or reject a proposal | `creators.approve`, `creators.reject` |
+
+Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records. Search by account ID, listing ID or resource for a specific case. Search for `policy` to change defaults. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
+
+The same module exposes **Creator closing balances** as a separate resource. Use `balances.read`, `balances.qualify` and, for the independent reviewer, `balances.approve` or `balances.reject`. Verify the closure request and pause all listings or suspend the seller first. Search for the seller account ID or order UUID. Each approval waives only the threshold on one mature unpaid share. The worker still verifies the account, provider state, disputes, refund holds and transfer settings. The buyer and seller cannot participate in the decision.
+
 ### Existing production marketplace
 
 Live review is a separate opt-in for an already bound installation. Neither this setting nor a

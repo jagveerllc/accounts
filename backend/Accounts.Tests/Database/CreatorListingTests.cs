@@ -19,6 +19,29 @@ public partial class PostgresMarketplaceTests
         new("ayrport", $"title-{Guid.NewGuid():N}", kind, subject, workspace, Guid.NewGuid().ToString(),
             "submit", "A winter tale", type, 2000);
 
+    [PostgresFact]
+    public async Task CreatorListing_withdrawal_blocks_an_inflight_publish_or_resume_even_while_inactive()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var seller = new TestUser(setup.Factory, "Applicant");
+        await CreatorTest.Enroll(setup, seller);
+        var work = Work(await seller.PersonalIdAsync(), seller.Sub);
+        await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
+        await CreatorTest.Review(setup, "accept", work.Resource);
+        var publish = work with { Action = "publish", Revision = 1, Amount = null };
+        var receipt = new WithdrawalRequest(work.Product, work.Resource, work.Version, Guid.NewGuid());
+        await client.PostJsonAsync(Listings + "/withdraw", receipt, HttpStatusCode.OK);
+        await client.PostJsonAsync(Listings, publish, HttpStatusCode.Conflict);
+        await client.PostJsonAsync(Listings, publish with { Revision = 2 }, HttpStatusCode.OK);
+        await client.PostJsonAsync(Listings + "/withdraw", receipt, HttpStatusCode.OK);
+        await client.PostJsonAsync(Listings, publish with { Action = "pause", Revision = 3 }, HttpStatusCode.OK);
+        await client.PostJsonAsync(Listings + "/withdraw", receipt with { Receipt = Guid.NewGuid() }, HttpStatusCode.OK);
+        await client.PostJsonAsync(Listings, publish with { Action = "resume", Revision = 4 }, HttpStatusCode.Conflict);
+    }
+
     private static async Task<ListingRequest> PublishWork(BillingSetup setup, HttpClient client, ListingRequest work)
     {
         var submitted = await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
@@ -152,8 +175,9 @@ public partial class PostgresMarketplaceTests
         Assert.Empty(owned.GetProperty("offers").EnumerateArray());
         await service.PostJsonAsync(Listings, live with { Revision = 4, Action = "resume" }, HttpStatusCode.OK);
         await service.PostJsonAsync(Listings, change with { Revision = 5, Amount = 2700 }, HttpStatusCode.OK);
-        await service.PostJsonAsync(Listings + "/withdraw", request, HttpStatusCode.OK);
-        await service.PostJsonAsync(Listings + "/withdraw", request, HttpStatusCode.OK);
+        var withdrawal = new WithdrawalRequest(request.Product, request.Resource, request.Version, Guid.NewGuid());
+        await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
         Assert.Equal(7, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
         Assert.True((await Read(request with { Version = "replacement" })).GetProperty("granted").GetBoolean());
         Assert.True((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());

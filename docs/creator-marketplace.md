@@ -1,0 +1,44 @@
+# Self-service creator marketplace
+
+This optional extension lets creators apply, list work and set prices on an installation that supports [product listings](creator-listings.md). It runs only in an isolated **Stripe test** installation. Accounts rejects this configuration in live mode. A self-host runs its own platform account, agreement, review process and fee policy. The installation operator receives its commission. Hosting this software does not set up a payment to Jagveer.
+
+## Set up a test
+
+1. Configure the [marketplace](marketplace.md) on an isolated test database and apply Accounts migrations. Use a test platform account and test Connect credentials. Keep order acceptance and transfers off initially. Check the webhook endpoint, worker, installation binding and restricted key permissions.
+2. In the [example configuration](../deploy/marketplace.example.json) set `Enabled` and `CreatorMarketplace` to true. Leave `Live` false. Use a US operator and an approved, documented US creator and bank route with USD pricing and settlement. Its maximum delay must permit at least 14 days. Replace the example keys, use your installation ID and set `Offers` to an empty object if you only use creator listings. Static offers and their fees retain their own configuration.
+3. Set `CreatorProducts` to the exact product instance IDs that implement the listing and delivery checks. For example, use `["ayrport"]` for a single instance registered under that ID. Configure the product's service identity and enable its own marketplace integration. Avoid using a resource assigned to a static offer.
+4. Publish the installation's seller agreement at a durable HTTPS address. Set `CreatorTermsUrl` and a unique lowercase `CreatorTerms` version for each change. Changing either requires a new application under the current terms. Keep the historical text available. Configure support, a refund contact and an appeals procedure.
+5. Enable [delegated review](administration.md#creator-applications-listings-and-policy) and refresh the pinned manifest and permissions in both services before starting Accounts. Configure at least two different reviewers. With the test marketplace enabled, anyone who qualifies can apply from the account center. No invitation or per-creator configuration is required.
+6. Test the whole workflow below with separate creator, buyer and staff accounts. Enable `AcceptOrders` for test checkout, then `ReleaseTransfers` for simulated settlement. Never connect the test database or its identities to a live installation.
+
+## From application to delivery
+
+A recently authenticated creator with a verified email declares US residence, adulthood, rights to the work and agreement to the current seller terms. Accounts records the version, address and consent. A returned application can be corrected and resubmitted. An approved applicant completes Stripe Connect onboarding. Approval alone cannot make a work purchasable.
+
+The product verifies the creator and workspace, binds a stable resource to the work, and requests a listing for a specific release. A second staff member confirms the first review. The seller publishes the approved release and can change its price within policy or pause sales. A change in title or release requires another review. A withdrawal stops new sales. A buyer retains their personal, nontransferable hosted license through ordinary delisting, subject to refunds, safety restrictions and availability. Tips never unlock a work.
+
+The product controls free previews and discovery. A signed-in buyer obtains a short-lived quote from that product. Accounts displays price and license and asks for consent before Checkout. A verified payment creates the receipt and access grant. The product checks access server-side before delivering protected material. The buyer can revisit the purchase in the account center and request a refund. See the [listing and delivery protocol](creator-listings.md) for routes and retry behavior.
+
+## Settlement and refunds
+
+| New installation default | Behavior |
+| --- | --- |
+| $0.99 to $199.99 | USD per offer. The operator can change the price bounds for future sales. |
+| 10% commission | The seller also covers actual USD processing costs up to the remaining share. For example, a $20 sale without tax and a $0.88 processing fee leaves $17.12. |
+| 14-day refund window | A timely buyer request holds the payment for a full refund. Finance must confirm the refund through the reviewed workflow. A late request goes to the exception queue. Mandatory remedies still apply. |
+| 14-day hold | The hold must cover the refund window and fit the approved route. Pending, disputed and held payments can require a longer review. |
+| $25 transfer threshold | Qualifying mature shares are grouped by seller. Each payment retains its own transfer record. The bank payout follows the connected account's schedule. |
+
+Accounts locks the displayed agreement address and policy revision when recording seller acceptance. A stale form requires a fresh review. The checkout snapshot protects a buyer's original terms when a reviewer changes future policy. A buyer request alone does not confirm a refund. Review provider outcomes and journal postings before closing a case. A confirmed full refund revokes the paid grant and reverses the seller share, commission and processing cost recovery. The operator bears unrecovered costs. Reconcile against [the statement](../deploy/marketplace-statement.sql), provider balances and payouts. If a seller requests closure with less than the threshold, stop new sales and wait for holds to mature. Use [Creator closing balances](administration.md#creator-applications-listings-and-policy) to have two staff members approve individual remaining shares. This waives the minimum balance only. Account deletion waits for open orders and unresolved seller balances. Bank payment still follows Stripe's schedule.
+
+A confirmed full chargeback satisfies a buyer's refund request and must not prompt another refund. A pending dispute keeps the payment on hold. Reconcile partial chargebacks and overlapping refunds with Stripe and document the buyer's remaining remedy. The service blocks additional automatic refunds on disputed creator payments.
+
+To pause new purchases, disable `AcceptOrders` while keeping the service, signed events, recovery and support operational. Keep approvals available for existing orders. Removing the feature or stopping workers is not a settlement procedure.
+
+## Interrupted checkout
+
+For an unmapped creator reservation the worker can replay the original checkout with the same idempotency key between five minutes and 20 hours after reservation. It rechecks the current listing and admission and expires an open session if it is no longer valid. An order with no known session by the end of the retry window is held for operator recovery. Verify the Checkout Session in the test platform before attaching its ID. If the platform has no matching session, keep the reservation blocked and escalate for reconciliation. Creating a new payment with a different key risks a double charge.
+
+## Before a live release
+
+This test implementation cannot switch to live collection. Evaluate the legal seller model, tax calculation and remittance, agreement and license, age and location checks, privacy and retention, seller reporting, appeals, statutory remedies and residual balance handling for the actual jurisdictions. The declarations in this implementation are self-attested. Verify the Connect agreement, fee handling, delivery loss and transfer recovery with Stripe test accounts, then review a separate live release with explicit operational and legal approval.

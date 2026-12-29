@@ -48,7 +48,8 @@ public sealed partial class MarketStore
     {
         if (!_policy.CreatorMarketplace || _policy.Live)
             throw DomainException.Forbidden("seller-unavailable","Seller applications are unavailable.");
-        if (input.Terms != _policy.CreatorTerms || input.Country != "US" || !input.Adult || !input.OwnsRights ||
+        if (input.Terms != _policy.CreatorTerms || input.TermsUrl != _policy.CreatorTermsUrl ||
+            input.Country != "US" || !input.Adult || !input.OwnsRights ||
             !input.AcceptsTerms || input.Description?.Trim() is not { Length: >= 10 and <= 1000 } description ||
             input.Description.Length > 1000 || description.Any(c => char.IsControl(c) && c is not ('\n' or '\r')) ||
             input.Revision < 0)
@@ -65,9 +66,11 @@ public sealed partial class MarketStore
             throw DomainException.Forbidden("seller-ineligible","Verify your email and check account eligibility.");
         // A declined application can be revised. A suspended seller cannot self-reinstate by accepting new terms.
         await using var apply = Sql(db, """
-            WITH submitted AS (
+            WITH accepted AS (
+                SELECT to_jsonb(p)-'singleton' AS policy FROM market_creator_policy p WHERE revision=$6 FOR SHARE
+            ), submitted AS (
                 INSERT INTO market_seller_applications AS a(account_id,status,terms,terms_url,country,description,revision)
-                SELECT $1,'pending',$2,$3,'US',$4,1
+                SELECT $1,'pending',$2,$3,'US',$4,1 FROM accepted
                 WHERE $5=0 OR EXISTS (SELECT FROM market_seller_applications WHERE account_id=$1)
                 ON CONFLICT(account_id) DO UPDATE SET status='pending',terms=$2,terms_url=$3,description=$4,
                     revision=a.revision+1,reason=NULL,submitted_at=now(),updated_at=now()
@@ -75,9 +78,9 @@ public sealed partial class MarketStore
                     (a.status='declined' OR a.terms<>$2 OR a.terms_url<>$3)
                 RETURNING account_id,revision,terms,terms_url,country
             )
-            INSERT INTO market_seller_consents(account_id,revision,terms,terms_url,country,adult,owns_rights,accepts_terms)
-              SELECT account_id,revision,terms,terms_url,country,true,true,true FROM submitted
-            """,accountId,input.Terms,_policy.CreatorTermsUrl,description,input.Revision);
+            INSERT INTO market_seller_consents(account_id,revision,terms,terms_url,country,adult,owns_rights,accepts_terms,policy)
+              SELECT account_id,revision,terms,terms_url,country,true,true,true,policy FROM submitted CROSS JOIN accepted
+            """,accountId,input.Terms,_policy.CreatorTermsUrl,description,input.Revision,input.PolicyRevision);
         if (await apply.ExecuteNonQueryAsync(ct) != 1)
             throw DomainException.Conflict("seller-application-changed","Refresh your application to see its current status.");
         await tx.CommitAsync(ct);

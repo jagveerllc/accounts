@@ -321,6 +321,8 @@ instead.
 
 ## Creator marketplace (`/api/marketplace`)
 
+The [self-service extension](creator-marketplace.md) adds `creatorProgram` to the signed-in view, including current terms, policy and application status. See [creator listings](creator-listings.md) for product routes and the signed quote required at checkout. A creator listing also requires `termsVersion`, `adult: true` and `country: "US"` on checkout. Delegated review removes the local `/operator` routes below.
+
 Mapped only with `Marketplace:Enabled=true` ([marketplace.md](marketplace.md)); `404` otherwise. Every call needs an
 account-center token. Amounts are Stripe's minor units (1500 is $15.00). When Stripe is unreachable, or its answer
 doesn't match the installation's records, the answer is `502 billing-unavailable`.
@@ -333,6 +335,8 @@ doesn't match the installation's records, the answer is `502 billing-unavailable
 | `GET /memberships?after=` | signed in | The person's open memberships, 100 at a time; `after` is the last order's ID. |
 | `POST /checkout` `{offer, revision, attempt}` | signed in | `{url}` of a Stripe Checkout Session. `attempt` is a UUID the caller keeps, so asking again returns the same order. `409 offer-changed`, `creator-unavailable`, `order-exists` or `sales-closed`; `403 product-check-required` when the product didn't check access in the last 15 minutes, `invalid-seller` for one's own offer. |
 | `POST /orders/{id}/cancel`, `POST /orders/{id}/refund-request` | the buyer | Ends a membership at its period end; asks the operator for a refund (`202`). For recurring payments pass the selected payment’s `?receipt=` from the order history. |
+| `POST /apply` | verified account, recent sign-in | With the extension enabled, submit `terms`, `termsUrl`, `policyRevision`, `adult`, `country`, `acceptsTerms`, `ownsRights`, `description` (10–1000 characters) and `revision` (initially 0). Returns `{submitted: true}` pending review. |
+| `GET /library?after=` | buyer | Personal receipts for creator purchases. Pass the last order UUID for the next page. |
 | `POST /enroll` `{country}` | an approved creator, recent sign-in | Creates the creator's Stripe account. `403 creator-approval-required` or `verification-required`, `409 enrollment-required`. |
 | `POST /session`, `POST /dashboard`, `GET /payouts` | a creator, recent sign-in | `{clientSecret}` for Stripe's embedded pages, `{url}` of the Express dashboard, the latest payouts. `403 creator-required`. |
 | `GET /operator` | an operator, recent sign-in | `{queue, orders, requests}`: what waits for a decision, recent orders and the audit log. A held payment has its amounts, `reason` and `revision` in `payment`. `403 operator-required` for others, here and below. |
@@ -972,6 +976,9 @@ Every code the API answers (`scripts/error-codes.test.mjs` compares this table w
 | `administration-denied` | 403 | An independent reviewer or permission is required by the [private provider](administration.md). |
 | `support-unavailable` | 503 | Administration could not confirm a profile report. Retry with the same request ID. |
 | `stale-revision` | 409 | Reload the current revision in Administration before submitting a new command. |
+| `seller-application` | 400 | Supply the current agreement, US adult and rights declarations and a description. |
+| `seller-unavailable`, `seller-ineligible` | 403 | Applications are disabled or the account does not qualify. |
+| `seller-application-changed` | 409 | Refresh the status and review the current terms and fees before applying again. |
 | `operator-required`, `creator-required`, `creator-approval-required`, `verification-required`, `invalid-seller`, `product-check-required` | 403 | Marketplace (`operator-required` also the operator API and the moderators' routes). |
 | `route-unavailable` | 400 | Marketplace: no approved payout route for the creator's country. |
 | `payment-not-held` | 404 | Marketplace: the payment isn't waiting for a decision. |

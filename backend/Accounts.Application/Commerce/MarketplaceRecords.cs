@@ -22,7 +22,7 @@ public sealed record MarketplaceApplicationRecord(string Status, int Revision, s
     string Description, string Country, DateTime SubmittedAt, DateTime UpdatedAt, string? Reason);
 
 public sealed record MarketplaceConsentRecord(int Revision, string Terms, string TermsUrl, string Country,
-    bool Adult, bool OwnsRights, bool AcceptsTerms, DateTime AcceptedAt);
+    bool Adult, bool OwnsRights, bool AcceptsTerms, DateTime AcceptedAt, System.Text.Json.JsonElement Policy);
 
 public sealed record MarketplaceRevisionRecord(Guid Listing, string Product, string Resource, string WorkspaceId,
     string ArtifactType, string Kind, string Version, string Label, long AmountUsdCents,

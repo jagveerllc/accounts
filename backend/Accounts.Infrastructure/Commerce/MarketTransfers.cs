@@ -146,6 +146,22 @@ public sealed partial class MarketStore
     public async Task<bool> SettleAsync(MarketplaceStripe stripe, CancellationToken ct)
     {
         if (!_policy.ReleaseTransfers) return false;
+        // Qualify mature USD balances together. Moving the first charge must not strand the
+        // rest of the same group below the threshold. Qualification does not bypass holds or
+        // any subsequent seller, refund, dispute or transfer checks.
+        await Query("""
+            WITH eligible AS MATERIALIZED (
+              SELECT p.charge,o.seller,p.payable-p.transferred-p.written_off AS amount,
+                (o.terms->'creator'->'policy'->>'payoutCents')::bigint AS minimum
+              FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+              WHERE o.terms ? 'creator' AND p.currency='usd' AND p.payout_qualified_at IS NULL AND
+                NOT p.review AND NOT p.pending AND (p.disputed=0 OR p.released) AND p.release_at<=now() AND
+                p.payable>p.transferred+p.written_off
+              ORDER BY p.charge FOR UPDATE OF p
+            ), totals AS (SELECT seller,sum(amount) AS available FROM eligible GROUP BY seller)
+            UPDATE market_payments p SET payout_qualified_at=now()
+            FROM eligible e JOIN totals t USING(seller) WHERE p.charge=e.charge AND t.available>=e.minimum
+            """,ct);
         Guid orderId;
         string charge;
         await using (var db = await Open(ct))
@@ -155,7 +171,9 @@ public sealed partial class MarketStore
                   AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge
                     AND m.provider_id IS NULL AND (m.review OR m.retry_at>now() OR m.created_at<=now()-interval '20 hours')) AND
                   (payable<transferred+written_off OR
-                    (payable>transferred+written_off AND release_at<=now() AND (disputed=0 OR released)))
+                    (payable>transferred+written_off AND release_at<=now() AND (disputed=0 OR released)
+                      AND (p.payout_qualified_at IS NOT NULL OR NOT EXISTS (
+                        SELECT FROM market_orders o WHERE o.id=p.order_id AND o.terms ? 'creator'))))
                 ORDER BY retry_at LIMIT 1 FOR UPDATE SKIP LOCKED)
             RETURNING charge,order_id
             """))
@@ -176,15 +194,16 @@ public sealed partial class MarketStore
             return true;
         }
         await stripe.VerifyPlatform(ct);
+        var delay = t.Creator?.Policy.HoldDays ?? t.RefundDays;
         var eligible = _policy.ReleaseTransfers && local is { Suspended: false } &&
             local.StripeId == t.CreatorAccount && local.OwnerId == order.Seller &&
-            _policy.Permits(t.Country,t.Offer.Currency,t.RefundDays) &&
+            _policy.Permits(t.Country,t.Offer.Currency,delay) &&
             _policy.Routes.Any(route => route.CreatorCountry == t.Country && route.Currency == t.Offer.Currency &&
                 route.SettlementCurrency == t.BankCurrency);
         if (eligible)
         {
             var seller = await stripe.SellerState(t.CreatorAccount,ct);
-            eligible = seller.Eligible(_policy,t.Country,t.Offer.Currency,t.RefundDays);
+            eligible = seller.Eligible(_policy,t.Country,t.Offer.Currency,delay);
         }
         var snapshot = await Refresh(stripe,order,charge,ct);
         var move = await ClaimMove(charge,snapshot,eligible && !snapshot.Pending,ct);

@@ -157,23 +157,46 @@ public sealed partial class MarketStore
     }
 
     // The publishing service knows when it can no longer deliver this release. A stale notice cannot pause a newer one.
-    public async Task WithdrawListingsAsync(string product, string resource, string version, CancellationToken ct)
+    public async Task WithdrawListingsAsync(string product, string resource, string version, Guid receipt, CancellationToken ct)
     {
         ListingRules.Validate(resource, version);
+        if (receipt == Guid.Empty) throw DomainException.Invalid("validation","Supply a stable withdrawal receipt.");
         if (!CreatorProduct(product))
             throw DomainException.Conflict("sales-closed", "This product is unavailable for creator listings.");
-        await Query("""
-            WITH paused AS (
-              UPDATE market_listings SET state='paused',updated_at=now(),revision=revision+1
-              WHERE product=$1 AND resource=$2 AND version=$3 AND state='active'
-              RETURNING id,revision),
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        // A price or publish operation may be committing its revision while we wait.
+        // Read that revision in the next statement's fresh READ COMMITTED snapshot.
+        await using var fence = Sql(db, """
+            SELECT id FROM market_listings WHERE product=$1 AND resource=$2 AND version=$3
+            ORDER BY id FOR UPDATE
+            """, product, resource, version);
+        await fence.ExecuteNonQueryAsync(ct);
+        await using var withdraw = Sql(db, """
+            -- Serialize retries of the same notice. Fence any publish or resume
+            -- already in flight, including one whose response was lost.
+            WITH notice AS (
+              INSERT INTO market_audit(actor,action,reference,note)
+              VALUES($1,'creator-withdrawal',$1||':'||$2||':'||$3||':'||$4,$2)
+              ON CONFLICT DO NOTHING RETURNING seq
+            ), paused AS (
+              UPDATE market_listings SET state=CASE WHEN state='approved' THEN 'approved' ELSE 'paused' END,
+                updated_at=now(),revision=revision+1
+              WHERE product=$1 AND resource=$2 AND version=$3 AND state IN ('approved','active','paused')
+                AND EXISTS (SELECT FROM notice)
+              RETURNING id,revision,state),
             recorded AS (
               INSERT INTO market_revisions(listing,revision,label,amount,evidence)
-              SELECT p.id,p.revision,r.label,r.amount,r.evidence || '{"action":"withdraw","state":"paused"}'::jsonb
+              SELECT p.id,p.revision,r.label,r.amount,r.evidence || jsonb_build_object('action','withdraw','state',p.state)
               FROM paused p JOIN market_revisions r ON p.id=r.listing AND p.revision=r.revision+1
-              RETURNING listing,revision)
-            INSERT INTO market_audit(actor,action,reference,note)
-              SELECT $1,'listing-withdraw',listing::text,revision::text FROM recorded
-            """, ct, product, resource, version);
+              RETURNING listing,revision),
+            audited AS (
+              INSERT INTO market_audit(actor,action,reference,note)
+                SELECT $1,'listing-withdraw',listing::text,revision::text FROM recorded
+              RETURNING seq)
+            SELECT (SELECT count(*) FROM paused)=(SELECT count(*) FROM audited)
+            """, product, resource, version, receipt.ToString("N"));
+        if (await withdraw.ExecuteScalarAsync(ct) is not true) throw ListingRules.Changed();
+        await tx.CommitAsync(ct);
     }
 }

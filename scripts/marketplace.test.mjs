@@ -76,3 +76,24 @@ test('a sale requires a matching resource on the exact instance, tips confer no 
   configureMarketplace(files,policy);
   assert.equal(files['appsettings.extra.json'].Marketplace.Offers.story.Product,'poetry-garden');
 });
+
+test('creator applications require a selected installation, test route and versioned HTTPS terms', () => {
+  const {files, policy} = candidate();
+  const legacy = { ...policy };
+  for (const key of ['CreatorMarketplace','CreatorProducts','CreatorTerms','CreatorTermsUrl']) delete legacy[key];
+  configureMarketplace(files, legacy);
+  Object.assign(policy, { Enabled: true, CreatorMarketplace: true, CreatorProducts: ['ayrport'],
+    PlatformAccount: 'acct_demo', PublishableKey: 'pk_test_demo', Offers: {} });
+  Object.assign(policy.Routes[0], { Approved: true, Evidence: 'tested' });
+  configureMarketplace(files, policy);
+  assert.deepEqual(files['accounts.values.json'].config.extraAppSettings.Marketplace.CreatorProducts, ['ayrport']);
+  for (const change of [
+    p => p.CreatorProducts = [], p => p.CreatorProducts.push('ayrport'), p => p.CreatorProducts = ['unknown'],
+    p => p.CreatorTermsUrl = 'http://example.org/', p => p.CreatorTerms = '', p => p.Routes[0].Approved = false,
+    p => Object.assign(p, { Live: true, PublishableKey: 'pk_live_demo' }),
+  ]) {
+    const altered = structuredClone(policy);
+    change(altered);
+    assert.throws(() => configureMarketplace(files, altered), /creator/);
+  }
+});

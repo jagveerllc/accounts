@@ -21,7 +21,9 @@ function entries(obj) {
 
 export function configureMarketplace(files, policy) {
   const input = files['installation.json'];
-  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers');
+  const creatorFields = Object.hasOwn(policy, 'CreatorMarketplace')
+    ? ' CreatorMarketplace CreatorTerms CreatorTermsUrl CreatorProducts' : '';
+  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers' + creatorFields);
   requireField(input.billing === 'stripe' && input.installationId === policy.InstallationId, 'installation');
   requireField([policy.Enabled,policy.Live,policy.AcceptOrders,policy.ReleaseTransfers].every(flag) &&
     (policy.Enabled || !(policy.AcceptOrders || policy.ReleaseTransfers)), 'switches');
@@ -41,6 +43,19 @@ export function configureMarketplace(files, policy) {
     requireField(string(r.Evidence) && policy.RefundDays <= r.MaxDelayDays && (r.OperatorCountry === r.CreatorCountry ||
       (r.FullAgreement && international.has(r.OperatorCountry) && international.has(r.CreatorCountry))), 'route approval');
     allowed.add(r.Currency);
+  }
+  if (creatorFields) {
+    const { CreatorMarketplace: enabled, CreatorProducts: products, CreatorTermsUrl: address } = policy;
+    const url = typeof address === 'string' && URL.canParse(address) ? new URL(address) : null;
+    requireField(flag(enabled) && id(policy.CreatorTerms) && url?.protocol === 'https:' && address.length <= 500 &&
+      !url.username && !url.password && !url.hash && !url.search, 'creator agreement');
+    requireField(Array.isArray(products) && new Set(products).size === products.length &&
+      products.every(p => id(p) && Object.hasOwn(input.instances, p)), 'creator products');
+    if (enabled) {
+      requireField(policy.Enabled && !policy.Live && products.length && policy.OperatorCountry === 'US' &&
+        policy.Routes.some(r => r.Approved && r.CreatorCountry === 'US' && r.Currency === 'usd' &&
+          r.SettlementCurrency === 'usd' && r.MaxDelayDays >= 14), 'creator test route');
+    }
   }
   for (const fees of [policy.SaleFees, policy.TipFees]) {
     for (const [code, fee] of entries(fees)) {

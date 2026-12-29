@@ -44,7 +44,7 @@ Use `POST /v1/commerce/listings/status` with `product`, `resource`, `kind`, `acc
 
 Only submit and price accept a new amount. Other actions use the stored amount. Each successful creator change advances the revision and records the exact price and evidence. Administration may approve, reject or suspend independently. The creator cannot self-reinstate a suspended offer. On a 409 response or an uncertain write, fetch status before retrying. A 403 response indicates an authorization or eligibility problem. A 400 response indicates invalid input.
 
-When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource` and old `version`. This operation is idempotent and pauses both active kinds for that exact release. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
+When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource`, old `version` and a unique `receipt` UUID. Reuse the same receipt on retries. This operation pauses active listings for that exact release and advances approved and paused revisions to invalidate concurrent publish or resume attempts. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
 
 ## Purchase and delivery
 

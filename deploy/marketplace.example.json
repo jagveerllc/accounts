@@ -1,6 +1,10 @@
 {
   "Enabled": false,
   "Live": false,
+  "CreatorMarketplace": false,
+  "CreatorTerms": "seller-v1",
+  "CreatorTermsUrl": "https://example.org/terms/seller-v1",
+  "CreatorProducts": [],
   "AcceptOrders": false,
   "ReleaseTransfers": false,
   "InstallationId": "studio",

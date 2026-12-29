@@ -1,0 +1,61 @@
+using System.Net;
+using System.Net.Http.Json;
+using Accounts.Application.Administration;
+using Xunit;
+
+namespace Accounts.Tests.TestSupport;
+
+internal static class CreatorTest
+{
+    public static Dictionary<string,string?> Settings()
+    {
+        static AdministrationGrant Grant(string actor) => new()
+        {
+            Subject = "sub-" + actor,
+            Permissions = ["creators.read","creators.admit","creators.decline","creators.suspend","creators.reinstate",
+                "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
+                "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
+                "balances.read","balances.qualify","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve"]
+        };
+        var settings = ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"));
+        settings["Administration:ManageMarketplace"] = "true";
+        settings["Marketplace:CreatorMarketplace"] = "true";
+        settings["Marketplace:CreatorProducts:0"] = "ayrport";
+        settings["Marketplace:CreatorTerms"] = "seller-v1";
+        settings["Marketplace:CreatorTermsUrl"] = "https://example.org/seller-v1";
+        return settings;
+    }
+
+    public static object Application(int revision = 0) => new
+    {
+        adult = true, acceptsTerms = true, ownsRights = true, country = "US", description = "I write original short stories.",
+        terms = "seller-v1", termsUrl = "https://example.org/seller-v1", policyRevision = 1, revision
+    };
+
+    public static async Task Review(BillingSetup setup, string action, string target, string? value = null)
+    {
+        var first = new TestUser(setup.Factory,"operator");
+        var second = new TestUser(setup.Factory,"finance");
+        await first.MeAsync();
+        await second.MeAsync();
+        var service = new ProviderRequests(setup.Factory);
+        await service.ManifestAsync(first.Sub);
+        var row = (await service.ListAsync(first.Sub,"creators",target)).Items.Single(i =>
+            (i.Id == target || i.Values["target"] == target) && i.Actions.Contains(action));
+        var proposed = new AdminChange(row.Id,row.Revision,"Staff note",Guid.NewGuid(),value == null ? null :
+            new() { [row.Id == "policy" ? "value" : "response"] = value });
+        (await service.SendAsync(first.Sub,"creators."+action,proposed)).EnsureSuccessStatusCode();
+        var review = (await service.ListAsync(second.Sub,"creators",target)).Items.Single(i => i.Actions.Contains("approve"));
+        var decision = new AdminChange(review.Id,review.Revision,"Independent check",Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,"creators.approve",decision)).StatusCode);
+        (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
+        (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
+    }
+
+    public static async Task Enroll(BillingSetup setup, TestUser seller)
+    {
+        await seller.Client.PostJsonAsync("/api/marketplace/apply",Application(),HttpStatusCode.OK);
+        await Review(setup,"admit",await seller.AccountIdAsync());
+        await seller.Client.PostJsonAsync("/api/marketplace/enroll",new {country="US"},HttpStatusCode.OK);
+    }
+}

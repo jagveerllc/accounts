@@ -90,7 +90,7 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
         !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceConsentRecord>() :
         db.Database.SqlQuery<MarketplaceConsentRecord>($"""
             SELECT revision AS "Revision",terms AS "Terms",terms_url AS "TermsUrl",country AS "Country",adult AS "Adult",
-                owns_rights AS "OwnsRights",accepts_terms AS "AcceptsTerms",accepted_at AS "AcceptedAt"
+                owns_rights AS "OwnsRights",accepts_terms AS "AcceptsTerms",accepted_at AS "AcceptedAt",policy AS "Policy"
             FROM market_seller_consents WHERE account_id={accountId} ORDER BY revision
             """).AsAsyncEnumerable();
 

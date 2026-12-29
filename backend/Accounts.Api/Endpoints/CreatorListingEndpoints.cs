@@ -53,11 +53,11 @@ public static class CreatorListingEndpoints
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
             Listing(request, true, http, clients, db, catalog, store, ct));
 
-        group.MapPost("/listings/withdraw", async (QuoteRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/listings/withdraw", async (WithdrawalRequest request, HttpContext http, AppClients clients,
             MarketStore store, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, request.Product);
-            await store.WithdrawListingsAsync(product, request.Resource, request.Version, ct);
+            await store.WithdrawListingsAsync(product, request.Resource, request.Version, request.Receipt, ct);
             return Results.Ok(new { withdrawn = true });
         });
     }

@@ -5,7 +5,7 @@ SET LOCAL statement_timeout = '60s';
 SET LOCAL TIME ZONE 'UTC';
 -- A journal entry is balanced in exactly one currency. Zero rows expected.
 SELECT reference, currency, 'purchase' AS ledger FROM market_journal
-WHERE cash + seller + operator_fee + taxes <> 0
+WHERE cash + seller + operator_fee + taxes + processor_recovery <> 0
 UNION ALL
 SELECT reference, currency, 'settlement' FROM market_balances
 WHERE cash + creator + fees + proceeds <> 0;
@@ -13,7 +13,7 @@ WHERE cash + creator + fees + proceeds <> 0;
 -- Use the source charge and seller account to investigate. Never add currencies together.
 WITH journal AS (
   SELECT charge,currency,sum(cash) AS cash,-sum(seller) AS owed,
-         -sum(operator_fee) AS operator_share,-sum(taxes) AS tax
+         -sum(operator_fee) AS operator_share,-sum(processor_recovery) AS processing_recovered,-sum(taxes) AS tax
   FROM market_journal GROUP BY charge,currency
 ), moves AS (
   SELECT charge,sum(amount) FILTER (WHERE provider_id IS NOT NULL) AS sent,
@@ -22,12 +22,14 @@ WITH journal AS (
 )
 SELECT o.id AS order_id, o.terms->>'creatorAccount' AS connected_account, o.product,
        o.resource, o.kind,p.charge,p.paid_at,p.currency,p.gross,p.refunded,p.disputed,
-       j.cash,j.owed,j.operator_share,j.tax,p.payable,p.transferred,p.written_off,p.release_at,
-       p.pending,p.review,p.hold,p.released,coalesce(m.unconfirmed,0) AS unconfirmed,
+       j.cash,j.owed,j.operator_share,j.processing_recovered,j.tax,p.payable,p.transferred,p.written_off,p.release_at,
+       p.pending,p.review,p.refund_requested_at,p.guaranteed_refund,p.payout_qualified_at,p.hold,p.released,coalesce(m.unconfirmed,0) AS unconfirmed,
        CASE WHEN j.charge IS NULL OR j.owed<>p.payable-p.transferred-p.written_off
               OR p.transferred<>coalesce(m.sent,0) THEN 'mismatch'
             WHEN p.review OR p.pending OR coalesce(m.unconfirmed,0)>0 THEN 'investigate'
             WHEN p.transferred+p.written_off>p.payable THEN 'recovery due'
+            WHEN o.terms ? 'creator' AND p.payout_qualified_at IS NULL AND p.payable>p.transferred+p.written_off
+              THEN 'awaiting release or balance threshold'
             WHEN p.release_at<=now() AND p.payable>p.transferred+p.written_off THEN 'transfer due'
             WHEN p.payable=p.transferred+p.written_off THEN 'balanced' ELSE 'holding' END AS state
 FROM market_orders o JOIN market_payments p ON p.order_id=o.id

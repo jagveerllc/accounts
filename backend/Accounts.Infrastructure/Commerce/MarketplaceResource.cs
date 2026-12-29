@@ -61,6 +61,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         var payment = item.GetProperty("payment");
         string[] operations = !item.GetProperty("ready").GetBoolean() ? [] : kind switch
         {
+            "payment" when payment.GetProperty("creatorDispute").GetBoolean() =>
+                payment.GetProperty("refundRequested").GetBoolean() ? [] : ["release"],
+            "payment" when payment.GetProperty("refundRequested").GetBoolean() => ["refund"],
             "payment" when payment.GetProperty("reason").GetString() != "pending" =>
                 payment.GetProperty("gross").GetInt64() > payment.GetProperty("refunded").GetInt64()
                     ? ["refund", "release"] : ["release"],

@@ -50,10 +50,12 @@ internal static class CatalogReviewCli
                         enabled = enabled.Except(live).ToArray();
                     }
                     if (modules.Split(',').Distinct().Count() != modules.Split(',').Length ||
-                        enabled.Any(m => m is not ("access" or "catalog" or "marketplace" or "identity" or "identity-support")))
+                        enabled.Contains("creators") && !enabled.Contains("marketplace") ||
+                        enabled.Any(m => m is not ("access" or "catalog" or "creators" or "marketplace" or "identity" or "identity-support")))
                         throw new InvalidDataException("Choose registered modules.");
                     if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
                     if (enabled.Contains("marketplace")) definitions.Add(MarketplaceResource.Definition);
+                    if (enabled.Contains("creators")) definitions.AddRange([CreatorResource.Definition, CreatorBalanceResource.Definition]);
                     if (enabled.Contains("identity-support"))
                     {
                         if (enabled.Contains("identity")) throw new InvalidDataException("Choose one identity module.");
@@ -135,7 +137,7 @@ internal static class CatalogReviewCli
                 }
                 default:
                     Console.Error.WriteLine("""
-                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace,identity or identity-support; for live use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action)
+                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace,creators,identity or identity-support; for live use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action)
                         scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
                         scripts/catalog-review inspect CURRENT PROPOSAL
                         scripts/catalog-review snapshot PROPOSAL

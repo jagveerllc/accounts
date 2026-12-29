@@ -156,7 +156,8 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                     MarketplaceStripe.Text(previous,"metadata","marketplace_order") != id.ToString("N"))
                     throw new InvalidDataException("Checkout identity mismatch.");
                 if (MarketplaceStripe.Text(previous,"status") == "open" &&
-                    MarketplaceStripe.Text(previous,"url") is { } resume) return resume;
+                    MarketplaceStripe.Text(previous,"url") is { } resume)
+                    return await CheckedUrl(resume, active);
                 if (MarketplaceStripe.Text(previous,"status") == "expired")
                     await Query("UPDATE market_orders SET closed=true WHERE id=$1 AND session_id=$2",ct,id,active);
                 throw DomainException.Conflict("order-exists","This Checkout Session has ended. Refresh your orders.");
@@ -168,7 +169,16 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             UPDATE market_orders SET session_id=$2 WHERE id=$1 AND (session_id IS NULL OR session_id=$2)
             RETURNING id
             """, ct,id,sessionId) is null) throw new InvalidDataException("Checkout identity changed.");
-        return MarketplaceStripe.Text(session,"url") ?? throw new InvalidDataException("No checkout URL.");
+        return await CheckedUrl(MarketplaceStripe.Text(session,"url") ?? throw new InvalidDataException("No checkout URL."), sessionId);
+
+        // A sale can close while Stripe is answering. Keep the mapping so the worker can expire
+        // the session or honor a racing capture, but do not hand an ineligible caller a payment URL.
+        async Task<string> CheckedUrl(string url, string session)
+        {
+            if (terms.Creator != null && !await ListingOpenAsync(new Order(id, buyer, seller.OwnerId, terms, session, null, false), ct))
+                throw ListingRules.Changed();
+            return url;
+        }
     }
 
     private async Task<object?> ReserveOrder(Guid id, string buyer, Enrolled seller, string offerId,
@@ -247,7 +257,9 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN o.buyer=$1 THEN encode(sha256(convert_to(p.charge,'UTF8')),'hex') END AS receipt,
                 CASE WHEN $2 THEN p.charge END AS charge,
                 CASE WHEN $2 THEN p.balance_id END AS balance_id,
-                CASE WHEN $2 OR o.seller=$1 THEN p.processing_fee END AS processing_fee,
+                CASE WHEN $2 THEN p.processing_fee
+                     WHEN o.seller=$1 AND o.terms ? 'creator' THEN (SELECT -sum(processor_recovery)
+                       FROM market_journal WHERE charge=p.charge AND reference LIKE 'state:%') END AS processing_fee,
                 CASE WHEN $2 OR o.seller=$1 THEN (SELECT -sum(operator_fee) FROM market_journal
                     WHERE charge=p.charge AND reference LIKE 'state:%') END AS platform_fee,
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_currency END AS balance_currency,
@@ -275,7 +287,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         await Query("""
             WITH target AS (
               SELECT p.charge,o.buyer,o.terms,p.paid_at FROM market_orders o JOIN market_payments p ON p.order_id=o.id
-              WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (
+              WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (p.pending OR p.disputed<p.gross) AND (
                 ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
               FOR UPDATE OF p
             ), request AS (

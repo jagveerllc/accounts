@@ -39,6 +39,14 @@ internal static class AdministrationEndpoints
         services.AddOptions<AdministrationOptions>().Bind(configuration.GetSection("Administration"))
             .Validate(o => o.Valid(), "Review Administration signing key, instance ID and grants.").ValidateOnStart();
         var settings = configuration.GetSection("Administration").Get<AdministrationOptions>();
+        if (configuration.GetValue<bool>("Marketplace:CreatorMarketplace"))
+        {
+            if (settings is not { Enabled: true, ManageMarketplace: true } ||
+                !configuration.GetValue<bool>("Marketplace:Enabled"))
+                throw new InvalidOperationException("Creator applications require delegated marketplace review.");
+            services.AddScoped<IAdministrationResource, CreatorResource>();
+            services.AddScoped<IAdministrationResource, CreatorBalanceResource>();
+        }
         // This guard runs before the catalog baseline and the irreversible Support retirement marker,
         // even when workers are off or a test deployment points at a live database.
         if (settings is { Enabled: true, ManageMarketplace: true })

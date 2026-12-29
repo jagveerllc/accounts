@@ -66,16 +66,30 @@ public sealed partial class MarketStore : IMarketEventRouter
         var job = await Take(ct);
         if (job == null) return false;
         var order = await OrderAsync(job.Order,ct) ?? throw new InvalidDataException("Unmapped order.");
-        if (order.Session == null || order.Terms.Live != _policy.Live || order.Terms.Installation != _policy.InstallationId)
+        var replay = order.Session == null && job.Event == "recover-creator-" + order.Id;
+        if (order.Session == null && !replay || order.Terms.Live != _policy.Live || order.Terms.Installation != _policy.InstallationId)
             throw new InvalidDataException("Waiting for checkout mapping.");
+        // Admission checks are local. Use the normal daily provider reconciliation for unchanged sessions.
+        if (job.Event == "close-listing-" + order.Id && order.Terms.Creator != null &&
+            (order.Closed || await ListingOpenAsync(order, ct)))
+            return await FinishEvent(job.Event, ct);
         await stripe.VerifyPlatform(ct);
+        if (replay)
+        {
+            var recovered = await ReplayCreatorCheckout(order, stripe, ct);
+            if (recovered == null) return await FinishEvent(job.Event, ct);
+            order = order with { Session = recovered };
+        }
+        if (order.Session == null) throw new InvalidDataException("Missing session ID.");
         var session = await stripe.Session(order.Session,ct);
         if (Text(session,"metadata","marketplace_order") != order.Id.ToString("N") ||
             Text(session,"metadata","installation") != _policy.InstallationId)
             throw new InvalidDataException("Checkout purpose mismatch.");
         if (Text(session,"id") != order.Session || Text(session,"mode") != (order.Terms.Offer.Recurring ? "subscription" : "payment"))
             throw new InvalidDataException("Checkout identity mismatch.");
-        var closing = catalog?.FindProduct(order.Terms.Offer.Product)?.AcceptsSales == false;
+        if (replay) await BindReplayedSession(order.Id, order.Session, ct);
+        var closing = catalog?.FindProduct(order.Terms.Offer.Product)?.AcceptsSales == false ||
+            order.Terms.Creator != null && !await ListingOpenAsync(order, ct);
         if (closing && Text(session, "status") == "open")
         {
             // If payment won this race, retry from a fresh session and honor the captured payment.
@@ -140,7 +154,12 @@ public sealed partial class MarketStore : IMarketEventRouter
             if (Text(intent,"status") is "canceled" or "requires_payment_method")
                 await Query("UPDATE market_orders SET closed=true WHERE id=$1",ct,order.Id);
         }
-        await Query("UPDATE market_inbox SET processed_at=now() WHERE event_id=$1",ct,job.Event);
+        return await FinishEvent(job.Event, ct);
+    }
+
+    private async Task<bool> FinishEvent(string id, CancellationToken ct)
+    {
+        await Query("UPDATE market_inbox SET processed_at=now() WHERE event_id=$1",ct,id);
         return true;
     }
 
@@ -205,6 +224,19 @@ public sealed partial class MarketStore : IMarketEventRouter
         if (c.Amount-c.Tax != terms.Offer.Amount || c.Currency != terms.Offer.Currency ||
             terms.Offer.Recurring != c.End.HasValue) throw new InvalidDataException("Charge differs from saved terms.");
         var a = Allocation.Calculate(c.Amount,c.Tax,c.Refund,c.Disputed,new FeeSchedule(terms.Fee.BasisPoints,terms.Fee.Minimum));
+        // The creator program settles USD in USD. Use the actual fee on the original balance
+        // transaction. Charge it once, capped at positive proceeds. A fully refunded order
+        // leaves any non-returned provider cost with the operator.
+        long recovery = 0;
+        if (terms.Creator is { } creator)
+        {
+            if (c.Currency != "usd" || c.BalanceCurrency != "usd" || c.BalanceAmount != c.Amount ||
+                c.ProcessingFee < 0 || c.ProcessingFee > c.Amount || creator.Policy.BasisPoints != terms.Fee.BasisPoints ||
+                creator.Policy.RefundDays != terms.RefundDays)
+                throw new InvalidDataException("Unverified creator charge or settlement currency.");
+            recovery = Math.Min(a.Creator,c.ProcessingFee);
+            a = a with { Creator = a.Creator-recovery };
+        }
         var grant = a.BuyerNet>0 && !c.Pending && c.Disputed==0 && terms.Offer.Kind!="tip";
         var review = a.Review || (c.Disputed > 0 && !c.Pending && a.BuyerNet > 0);
         if (c.BalanceId == null || c.BalanceCurrency == null || c.BalanceAmount <= 0)
@@ -220,9 +252,13 @@ public sealed partial class MarketStore : IMarketEventRouter
             ON CONFLICT(charge) DO UPDATE SET refunded=excluded.refunded,disputed=excluded.disputed,payable=excluded.payable,
               -- An operator's release stands while the refunded and disputed amounts it was made for do.
               released=p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed,
-              review=p.hold IS NOT NULL OR (excluded.review AND NOT
+              refund_requested_at=CASE WHEN greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending THEN p.refund_requested_at END,
+              guaranteed_refund=p.guaranteed_refund AND (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending),
+              review=p.hold IS NOT NULL OR (p.refund_requested_at IS NOT NULL AND
+                  (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
                 (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed)),
-              review_since=CASE WHEN p.hold IS NOT NULL OR (excluded.review AND NOT
+              review_since=CASE WHEN p.hold IS NOT NULL OR (p.refund_requested_at IS NOT NULL AND
+                  (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
                 (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed))
                 THEN coalesce(p.review_since,now()) END,
               entitled=excluded.entitled,revision=p.revision+1,
@@ -230,10 +266,11 @@ public sealed partial class MarketStore : IMarketEventRouter
             WHERE p.order_id=excluded.order_id AND p.observed_at<=excluded.observed_at
               AND p.balance_id=excluded.balance_id AND p.balance_amount=excluded.balance_amount
               AND p.balance_currency=excluded.balance_currency AND p.gross=excluded.gross
+              AND ($22=false OR p.processing_fee=excluded.processing_fee)
             RETURNING revision,review
             """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,c.PaidAt,c.End,
-            c.PaidAt.AddDays(terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
-            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice);
+            c.PaidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
+            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null);
         int rev;
         await using (var saved = await cmd.ExecuteReaderAsync(ct))
         {
@@ -242,13 +279,13 @@ public sealed partial class MarketStore : IMarketEventRouter
             review = saved.GetBoolean(1);
         }
         await using var post = Sql(db,"""
-            INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes)
+            INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes,processor_recovery)
             SELECT $1,$2,$3,$4-coalesce(sum(cash),0),-$5-coalesce(sum(seller),0),
-              -$6-coalesce(sum(operator_fee),0),-$7-coalesce(sum(taxes),0)
+              -$6-coalesce(sum(operator_fee),0),-$7-coalesce(sum(taxes),0),-$8-coalesce(sum(processor_recovery),0)
             FROM market_journal WHERE charge=$2 AND reference LIKE 'state:%'
             HAVING $4<>coalesce(sum(cash),0) OR -$5<>coalesce(sum(seller),0)
-              OR -$6<>coalesce(sum(operator_fee),0) OR -$7<>coalesce(sum(taxes),0)
-            ""","state:"+c.Id+":"+rev,c.Id,c.Currency,a.BuyerNet,a.Creator,a.OperatorFee,a.Tax);
+              OR -$6<>coalesce(sum(operator_fee),0) OR -$7<>coalesce(sum(taxes),0) OR -$8<>coalesce(sum(processor_recovery),0)
+            ""","state:"+c.Id+":"+rev,c.Id,c.Currency,a.BuyerNet,a.Creator,a.OperatorFee,a.Tax,recovery);
         await post.ExecuteNonQueryAsync(ct);
         await using var balance = Sql(db,"""
             INSERT INTO market_balances(reference,charge,currency,cash,creator,fees,proceeds)

@@ -42,6 +42,7 @@ public sealed class CreatorListings : Migration
                 subject text NOT NULL, listing uuid NOT NULL, revision integer NOT NULL, policy_revision integer NOT NULL,
                 expires_at timestamptz NOT NULL, PRIMARY KEY(subject,listing),
                 FOREIGN KEY (listing,revision) REFERENCES market_revisions(listing,revision));
+            CREATE UNIQUE INDEX market_withdrawal_receipts ON market_audit(reference) WHERE action='creator-withdrawal';
             CREATE INDEX market_quote_expiry ON market_quotes(expires_at);
             CREATE INDEX market_quote_listing ON market_quotes(listing);
             CREATE INDEX market_journal_state ON market_journal(charge) WHERE reference LIKE 'state:%';
@@ -56,6 +57,7 @@ public sealed class CreatorListings : Migration
                     RAISE EXCEPTION 'Retain creator resource bindings and listing history';
                 END IF;
             END $$;
+            DROP INDEX market_withdrawal_receipts;
             DROP INDEX market_journal_state;
             DROP TABLE market_quotes,market_revisions,market_listings,market_resources;
             """);

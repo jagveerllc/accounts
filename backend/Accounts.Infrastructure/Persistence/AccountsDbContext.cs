@@ -206,6 +206,19 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
             }
             if (closingAccounts.Length > 0)
             {
+                if (Database.IsNpgsql())
+                {
+                    // Erase the free-text application and short-lived quotes. Retain attestation
+                    // receipts only with an existing seller relationship or order history.
+                    await Database.ExecuteSqlInterpolatedAsync($"""
+                        DELETE FROM market_quotes WHERE subject IN
+                          (SELECT "Sub" FROM "Accounts" WHERE "Id"=ANY({closingAccounts}));
+                        DELETE FROM market_seller_applications WHERE account_id=ANY({closingAccounts});
+                        DELETE FROM market_seller_consents c WHERE c.account_id=ANY({closingAccounts})
+                          AND NOT EXISTS(SELECT FROM market_sellers WHERE owner_id=c.account_id)
+                          AND NOT EXISTS(SELECT FROM market_orders WHERE seller=c.account_id);
+                        """,ct);
+                }
                 await ConnectorGrants.Where(g => closingAccounts.Contains(g.AccountId)).ExecuteDeleteAsync(ct);
                 await AccountSettings.Where(s => closingAccounts.Contains(s.AccountId)).ExecuteDeleteAsync(ct);
                 await ProfileClearances.Where(c => closingAccounts.Contains(c.ModeratorAccountId!))
