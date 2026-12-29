@@ -40,6 +40,11 @@ These sections are the same in Accounts and every app. In the chart they are `co
 | `Branding:AccentColor`, `:Theme`, `:AllowUserTheme`, `:FontFamily`, `:Tagline` | | `#rrggbb`; `dark`, `light` or `system`; `false` hides the theme picker; `system`, `sans`, `serif` or `mono`; one line of text. |
 | `Navigation:LandingPage`, `:ShowWorkspaceSwitcher`, `:ShowPoweredBy`, `:CustomLinks` | | The workspace page people start on (`overview`, `members`, `usage`, `billing` or `settings`), menus to leave out, and more footer links (`Label`, `Url`). |
 
+### Google Analytics
+
+Accounts and the sign-in pages do not use GA4. Configure [optional analytics for an app](self-hosting.md#google-analytics)
+on that app's API. Usage records and billing work independently.
+
 ### MCP connections
 
 | Key | Default | Notes |

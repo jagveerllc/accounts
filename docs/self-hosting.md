@@ -139,6 +139,20 @@ Sign-in listens on 127.0.0.1:8380, Accounts on 127.0.0.1:8300 and each app on it
 let it replace the forwarded headers. The API has no port: each app reaches it on a network of its own. Compose leaves
 out the workloads that need Kubernetes. `config` without `--quiet` prints the secrets.
 
+## Google Analytics
+
+Accounts and sign-in do not use Google Analytics. Each product starts with analytics off. To enable it for one
+instance, use your own GA4 stream and a website that collects consent. See **Google Analytics** in that product's
+`docs/self-hosting.md` for the events and `docs/shared-settings.md` for the website integration and four API settings.
+
+The installer rejects `config.analytics`. Keep the settings outside `installation.json` and reapply them after each render.
+
+- With Helm, pass an additional values file after `<instance>.values.json`. Use `backend.extraEnv` and read
+  `Analytics__ApiSecret` from a Kubernetes Secret with `valueFrom.secretKeyRef`.
+- With Compose, find the release name in `deployment.json`. Add a private `env_file` to the `<release>-api` service
+  in an override file. Pass it with a second `-f` after `compose.json` for both `config --quiet` and `up -d`.
+  Keep the GA4 secret out of the shared runtime file, which a separate worker can also read.
+
 ## Limit sign-ups
 
 Creating an account and "Forgot password" send an email to whatever address someone types, and Keycloak doesn't count them.
