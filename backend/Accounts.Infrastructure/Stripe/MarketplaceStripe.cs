@@ -20,7 +20,7 @@ public sealed record OrderTerms(SaleOffer Offer, FeeSnapshot Fee, int RefundDays
 
 /// <summary>Frozen when the buyer accepts the license. Legacy orders keep their original JSON shape.</summary>
 public sealed record CreatorTerms(Guid Listing, string ArtifactType, string Version, string License,
-    string TermsVersion, string WorkspaceId, CreatorPolicy Policy);
+    string TermsVersion, string WorkspaceId, CreatorPolicy Policy, bool Adult = false, string? BuyerCountry = null);
 public sealed record FeeSnapshot(int BasisPoints, long Minimum);
 public sealed record Seller(string Account, string Country, bool Ready, string[]? PayoutCurrencies = null)
 {
@@ -194,6 +194,8 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             ["metadata[installation]"] = terms.Installation,
             ["integration_identifier"] = "accounts_market_" + string.Concat(reference.Take(8).Select(c => (char)('a' + Convert.ToInt32(c.ToString(), 16))))
         };
+        if (terms.Creator != null)
+            fields["line_items[0][price_data][product_data][description]"] = terms.Creator.License;
         var target = offer.Recurring ? "subscription_data" : "payment_intent_data";
         fields[target + "[metadata][marketplace_order]"] = reference;
         fields[target + "[metadata][installation]"] = terms.Installation;

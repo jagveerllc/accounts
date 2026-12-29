@@ -15,13 +15,19 @@ public sealed partial class MarketStore
             INSERT INTO market_inbox(event_id,order_id)
             SELECT 'close-listing-' || o.id::text,o.id FROM market_orders o
             JOIN market_listings l ON l.id=(o.terms->'creator'->>'listing')::uuid
-            JOIN market_seller_applications a ON a.account_id=l.owner_id
+            LEFT JOIN market_seller_applications a ON a.account_id=l.owner_id
+            LEFT JOIN "WorkspaceMembers" m ON m."AccountId"=l.owner_id AND m."WorkspaceId"=l.workspace_id
+            LEFT JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
+            LEFT JOIN market_sellers s ON s.owner_id=l.owner_id AND NOT s.suspended
             WHERE NOT o.closed AND o.session_id IS NOT NULL
               AND (l.state<>'active' OR l.revision<>(o.terms->'offer'->>'revision')::int
-                OR a.status<>'approved' OR NOT $1 OR NOT (l.product=ANY($2)))
+                OR a.status IS DISTINCT FROM 'approved' OR NOT $1 OR NOT (l.product=ANY($2))
+                OR a.terms<>$3 OR a.terms_url<>$4 OR m."Role" IS DISTINCT FROM 'Owner'
+                OR w."Id" IS NULL OR s.stripe_id IS DISTINCT FROM o.terms->>'creatorAccount')
               AND NOT EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id)
             ON CONFLICT DO NOTHING
-            """, ct, _policy.CreatorMarketplace && _policy.AcceptOrders, _policy.CreatorProducts);
+            """, ct, _policy.CreatorMarketplace && _policy.AcceptOrders, _policy.CreatorProducts,
+            _policy.CreatorTerms, _policy.CreatorTermsUrl);
         // Unmatched reversals may belong to ordinary workspace billing. A later first
         // receipt still reads the full Stripe charge including all historical adjustments.
         await Query("""

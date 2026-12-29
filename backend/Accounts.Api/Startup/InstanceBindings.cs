@@ -34,6 +34,8 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
         // Legacy catalogs can still have orders. Removing their product or turning the market
         // off must not lose a pending payment or a buyer's existing right to access.
         if (!marketplace.Value.Enabled) await CheckPurchasesAsync(db, [], true, ct);
+        else if (db is DbContext context && context.Database.IsNpgsql())
+            await MarketStore.CheckLegacyResourcesAsync(context, marketplace.Value, ct);
         if (!billing.Value.Enabled && await db.DuplicateSubscriptions.AnyAsync(
                 d => d.RefundedAt == null || d.CanceledAt == null, ct))
             throw new InvalidOperationException(

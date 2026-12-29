@@ -12,27 +12,12 @@ namespace Accounts.Api.Endpoints;
 
 public static class CreatorListingEndpoints
 {
-    public static void MapCreatorListings(this WebApplication app)
+    public static void MapCreatorListings(this WebApplication app, bool enabled)
     {
         var group = app.MapGroup("/v1/commerce").RequireAuthorization(AuthenticationSetup.AppServicePolicy)
             .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
 
-        group.MapPost("/listings/status", (ListingRequest request, HttpContext http, AppClients clients,
-            IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
-            Listing(request, false, http, clients, db, catalog, store, ct));
-
-        group.MapPost("/listings", (ListingRequest request, HttpContext http, AppClients clients,
-            IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
-            Listing(request, true, http, clients, db, catalog, store, ct));
-
-        group.MapPost("/listings/withdraw", async (QuoteRequest request, HttpContext http, AppClients clients,
-            MarketStore store, CancellationToken ct) =>
-        {
-            var product = clients.Product(http.User, request.Product);
-            await store.WithdrawListingsAsync(product, request.Resource, request.Version, ct);
-            return Results.Ok(new { withdrawn = true });
-        });
-
+        // Disabling seller operations leaves the reader in place for existing licenses.
         group.MapPost("/quote", async (QuoteRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
         {
@@ -57,6 +42,23 @@ public static class CreatorListingEndpoints
                 return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
             var offers = await store.CreatorOffersAsync(subject, ct, request with { Product = product });
             return Results.Ok(new { granted, offers = offers.Select(o => o.Price) });
+        });
+
+        if (!enabled) return;
+        group.MapPost("/listings/status", (ListingRequest request, HttpContext http, AppClients clients,
+            IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
+            Listing(request, false, http, clients, db, catalog, store, ct));
+
+        group.MapPost("/listings", (ListingRequest request, HttpContext http, AppClients clients,
+            IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
+            Listing(request, true, http, clients, db, catalog, store, ct));
+
+        group.MapPost("/listings/withdraw", async (QuoteRequest request, HttpContext http, AppClients clients,
+            MarketStore store, CancellationToken ct) =>
+        {
+            var product = clients.Product(http.User, request.Product);
+            await store.WithdrawListingsAsync(product, request.Resource, request.Version, ct);
+            return Results.Ok(new { withdrawn = true });
         });
     }
 

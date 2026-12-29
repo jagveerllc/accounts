@@ -22,7 +22,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Accounts.Api.Endpoints;
 
 public sealed record CreatorEnrollment(string Country);
-public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null);
+public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null,
+    bool Adult = false, string? Country = null);
 public sealed record ResolveRefundRequest(string? Reason);
 public sealed record ConfirmMovement(string? ProviderId);
 /// <param name="Revision">The payment's revision the operator saw; a newer one is refused.</param>
@@ -41,8 +42,7 @@ public static class MarketplaceEndpoints
             }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
             return;
         }
-        if (app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.CreatorMarketplace)
-            app.MapCreatorListings();
+        app.MapCreatorListings(app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.CreatorMarketplace);
         var delegated = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.ManageMarketplace;
         var signed = app.MapGroup("/api/marketplace")
             .RequireAuthorization(AuthenticationSetup.AccountUserPolicy)
@@ -253,6 +253,8 @@ public static class MarketplaceEndpoints
                 return Results.NotFound();
             quote = (await store.CreatorOffersAsync(http.User.Sub(), ct)).SingleOrDefault(q => q.Price.Id == purchase.Offer);
             if (quote == null || quote.Terms.TermsVersion != purchase.TermsVersion) throw ListingRules.Changed();
+            if (!purchase.Adult || purchase.Country != "US")
+                throw DomainException.Invalid("validation", "Confirm that you are an adult authorized to pay in the US.");
             offer = quote.Offer;
             await ListingRules.RequireOwnerAsync(db, catalog, offer.Product, offer.CreatorSub, quote.Terms.WorkspaceId, ct);
         }
@@ -263,7 +265,7 @@ public static class MarketplaceEndpoints
         if (offer.Revision != purchase.Revision)
             throw DomainException.Conflict("offer-changed", "This offer changed. Load it again to see the new price.");
         var seller = await store.SellerAsync(offer.CreatorSub,ct);
-        var creator = quote?.Terms;
+        var creator = quote == null ? null : quote.Terms with { Adult = purchase.Adult, BuyerCountry = purchase.Country };
         var days = creator?.Policy.HoldDays ?? policy.RefundDays;
         if (seller?.StripeId == null || seller.Suspended || !policy.Permits(seller.Country,offer.Currency,days) ||
             quote != null && quote.Payee != seller.StripeId)

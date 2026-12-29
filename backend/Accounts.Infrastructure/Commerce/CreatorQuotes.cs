@@ -1,5 +1,4 @@
 using Accounts.Application.Commerce;
-using Accounts.Domain.Common;
 using Accounts.Infrastructure.Stripe;
 using Npgsql;
 
@@ -86,9 +85,14 @@ public sealed partial class MarketStore
                 LegacyResource(offer.Product, offer.Resource) || _policy.Offers.ContainsKey(OfferId(id))) continue;
             var license = offer.Kind == "tip"
                 ? "An optional one-time tip. It grants no access."
-                : "A personal, nontransferable license for hosted access, including approved updates. " +
-                  "Stopping new sales does not end your license.";
-            license += $" Request a full refund within {policy.RefundDays} days of payment.";
+                : "The platform operator licenses this work to you for personal, nontransferable hosted access, " +
+                  "including approved updates. Stopping new sales does not end your license.";
+            license += policy.RefundDays switch
+            {
+                0 => " Contact support about refund requests.",
+                1 => " Request a full refund within one day of payment.",
+                _ => $" Request a full refund within {policy.RefundDays} days of payment."
+            };
             var terms = new CreatorTerms(id, row.GetString(5), row.GetString(4), license,
                 $"hosted-v1-{_policy.CreatorTerms}-{policy.Revision}", row.GetString(6), policy);
             var price = new MarketplacePrice(OfferId(id), offer.Label, offer.Product, offer.Resource, offer.Kind,
@@ -106,7 +110,8 @@ public sealed partial class MarketStore
             """, buyer);
         if (await find.ExecuteScalarAsync(ct) is not string subject) throw ListingRules.Changed();
         var quoted = (await ReadOffers(db, creator.Policy, subject, null, ct, creator.Listing)).SingleOrDefault();
-        if (quoted == null || quoted.Offer != terms.Offer || quoted.Terms != creator || quoted.Payee != terms.CreatorAccount)
+        if (quoted == null || quoted.Offer != terms.Offer || quoted.Payee != terms.CreatorAccount ||
+            (quoted.Terms with { Adult = true, BuyerCountry = "US" }) != creator)
             throw ListingRules.Changed();
     }
 

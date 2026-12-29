@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Accounts.Application.Commerce;
 using Accounts.Domain.Common;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Accounts.Infrastructure.Commerce;
@@ -10,6 +11,24 @@ public sealed partial class MarketStore
     private bool CreatorProduct(string product) => !_policy.Live && _policy.CreatorMarketplace && _policy.CreatorProducts.Contains(product);
     private bool LegacyResource(string product, string resource) =>
         _policy.Offers.Values.Any(o => o.Product == product && o.Resource == resource);
+
+    /// <summary>Turning off the creator program must never make sold identifiers available for reassignment.</summary>
+    public static async Task CheckLegacyResourcesAsync(DbContext db, MarketplaceOptions settings, CancellationToken ct)
+    {
+        var configured = settings.Offers.ToArray();
+        if (configured.Length == 0) return;
+        var products = configured.Select(kv => kv.Value.Product).ToArray();
+        var resources = configured.Select(kv => kv.Value.Resource).ToArray();
+        var ids = configured.Select(kv => kv.Key).ToArray();
+        if (await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+              SELECT FROM unnest({products},{resources},{ids}) legacy(product,resource,offer)
+              WHERE EXISTS (SELECT FROM market_resources r WHERE r.product=legacy.product AND r.resource=legacy.resource)
+                OR EXISTS (SELECT FROM market_listings l WHERE 'listing-'||replace(l.id::text,'-','')=legacy.offer)
+            ) AS "Value"
+            """).SingleAsync(ct))
+            throw new InvalidOperationException("A configured offer conflicts with a reserved creator listing or resource.");
+    }
 
     private sealed record Listing(Guid Id, string Owner, string Workspace, string Artifact, string Version, int Revision,
         string State, string? Reason, string Label, long Amount);

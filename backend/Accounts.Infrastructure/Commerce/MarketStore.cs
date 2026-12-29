@@ -248,6 +248,8 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN $2 THEN p.charge END AS charge,
                 CASE WHEN $2 THEN p.balance_id END AS balance_id,
                 CASE WHEN $2 OR o.seller=$1 THEN p.processing_fee END AS processing_fee,
+                CASE WHEN $2 OR o.seller=$1 THEN (SELECT -sum(operator_fee) FROM market_journal
+                    WHERE charge=p.charge AND reference LIKE 'state:%') END AS platform_fee,
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_currency END AS balance_currency,
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_amount END AS balance_amount,
                 CASE WHEN $2 OR o.seller=$1 THEN p.exchange_rate END AS exchange_rate
@@ -271,12 +273,25 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
 
     public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct) =>
         await Query("""
-            INSERT INTO market_audit(actor,action,reference)
-            SELECT o.buyer,'refund-request',p.charge FROM market_orders o JOIN market_payments p ON p.order_id=o.id
-            WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (
-              ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
-            ON CONFLICT(action,reference) WHERE action IN ('refund-request','resolve-session','reconcile-transfer')
-            DO UPDATE SET action=excluded.action RETURNING seq
+            WITH target AS (
+              SELECT p.charge,o.buyer,o.terms,p.paid_at FROM market_orders o JOIN market_payments p ON p.order_id=o.id
+              WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (
+                ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
+              FOR UPDATE OF p
+            ), request AS (
+              INSERT INTO market_audit(actor,action,reference)
+              SELECT buyer,'refund-request',charge FROM target
+              ON CONFLICT(action,reference) WHERE action IN ('refund-request','resolve-session','reconcile-transfer')
+              DO UPDATE SET action=excluded.action RETURNING seq,reference,created_at
+            ), held AS (
+              UPDATE market_payments p SET review=true,review_since=coalesce(review_since,now()),
+                refund_requested_at=r.created_at,revision=p.revision+1,
+                guaranteed_refund=r.created_at<=t.paid_at+make_interval(days=>(t.terms->>'refundDays')::int)
+              FROM request r JOIN target t ON t.charge=r.reference
+              WHERE p.charge=t.charge AND t.terms ? 'creator' AND p.refund_requested_at IS NULL AND
+                NOT EXISTS (SELECT FROM market_audit a WHERE a.reference=p.charge AND a.action='resolve-refund'
+                            AND a.created_at>=r.created_at)
+            ) SELECT seq FROM request
             """,ct,id,owner,receipt) is long;
 
     public async Task<JsonElement> Audit(CancellationToken ct)

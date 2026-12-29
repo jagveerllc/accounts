@@ -44,11 +44,20 @@ public sealed class CreatorListings : Migration
                 FOREIGN KEY (listing,revision) REFERENCES market_revisions(listing,revision));
             CREATE INDEX market_quote_expiry ON market_quotes(expires_at);
             CREATE INDEX market_quote_listing ON market_quotes(listing);
+            CREATE INDEX market_journal_state ON market_journal(charge) WHERE reference LIKE 'state:%';
             """);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.Sql("DROP TABLE market_quotes,market_revisions,market_listings,market_resources");
+        migrationBuilder.Sql("""
+            DO $$ BEGIN
+                IF EXISTS (SELECT FROM market_resources) THEN
+                    RAISE EXCEPTION 'Retain creator resource bindings and listing history';
+                END IF;
+            END $$;
+            DROP INDEX market_journal_state;
+            DROP TABLE market_quotes,market_revisions,market_listings,market_resources;
+            """);
     }
 }
