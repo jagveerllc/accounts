@@ -238,6 +238,7 @@ With the [creator marketplace](creator-marketplace.md) it also needs these. The 
 | Connected accounts (`connected_account_write`) | Write | The platform's own account, whether a creator can be paid out to a bank account in the right currency, and asking a creator in the US for their tax details |
 | Account Sessions (`account_session_write`) | Write | Stripe's embedded pages in the account center: onboarding, account, payouts and tax forms |
 | Transfers (`transfer_write`) | Write | Sending creators their share, and taking back what was refunded |
+| Balance settings (`balance_settings_write`) | Write | Keeping creators' shares in your Stripe balance until they are due (`Marketplace:ReserveShares`) |
 | Balance (`balance_read`) | Read | The fee and the settled amount of a payment |
 | Payouts (`payout_read`), also for connected accounts | Read | A creator's payout history |
 | Tax rates (`tax_rate_read`) | Read | Where sales tax was collected |

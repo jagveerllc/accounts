@@ -113,7 +113,7 @@ internal static class CatalogReviewCli
                     await database.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
                     var previous = await database.CatalogJournal.AsNoTracking().Where(e => e.Proposal == "baseline" &&
                         e.Scope == proposal.Scope.Key).OrderByDescending(e => e.Sequence).FirstAsync();
-                    var pins = await activation.ApplyAsync(database, proposal, previous, DateTimeOffset.UtcNow, default, preflight: true);
+                    var pins = await activation.ApplyAsync(database, proposal, previous, DateTimeOffset.UtcNow, sole: true, default, preflight: true);
                     Console.WriteLine(JsonSerializer.Serialize(new { activation.Proposal, activation.ApprovedDigest,
                         activation.EvidenceDigest, CatalogRevision = proposal.Catalog.Revision(), Prices = pins.PriceIds.Count },
                         CatalogProposal.Json));
@@ -131,7 +131,7 @@ internal static class CatalogReviewCli
                 {
                     var proposal = ReadProposal(file);
                     if (!await ApprovedAsync(proposal))
-                        throw new InvalidDataException("This revision lacks independent approval.");
+                        throw new InvalidDataException("This revision isn't approved.");
                     Console.WriteLine(JsonSerializer.Serialize(CommercialReview.PublicSnapshot(proposal), CatalogProposal.Json));
                     return 0;
                 }
@@ -183,6 +183,6 @@ internal static class CatalogReviewCli
     {
         var entries = await database.CatalogJournal.AsNoTracking().Where(e =>
             e.Scope == proposal.Scope.Key && e.Proposal == proposal.Id).OrderBy(e => e.Sequence).ToListAsync();
-        return CatalogActivation.Approved(entries, proposal);
+        return CatalogActivation.Approved(entries, proposal, sole: true);
     }
 }

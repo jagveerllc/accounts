@@ -176,7 +176,7 @@ public partial class PostgresMarketplaceTests
         var december = rows.Single(r => r.Id == "wa-sales-tax-2026-12");
         Assert.Equal("Washington sales tax, December 2026", december.Values["target"]);
         Assert.StartsWith("Due 2027-01-25 · Creators' sales in US-WA: 1, USD 20.00 before tax, USD 2.11 tax collected", december.Values["details"]);
-        Assert.Contains("1 creators were paid, 0 of them", rows.Single(r => r.Id == "1099-2026-01").Values["details"]);
+        Assert.Contains("1 creators sold something", rows.Single(r => r.Id == "1099-2026-01").Values["details"]);
 
         var early = rows.Single(r => r.Id == "1099-2027-01");
         Assert.Equal(HttpStatusCode.Conflict, (await service.SendAsync("sub-operator", "taxes.done",

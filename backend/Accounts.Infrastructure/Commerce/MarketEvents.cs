@@ -52,7 +52,9 @@ public sealed partial class MarketStore : IMarketEventRouter
               WHERE i.processed_at IS NULL AND i.retry_at<=now() AND i.attempts<20
                 AND coalesce(i.order_id,p.order_id) IS NOT NULL
               ORDER BY i.retry_at LIMIT 1 FOR UPDATE OF i SKIP LOCKED)
-            UPDATE market_inbox i SET retry_at=now()+interval '3 minutes',attempts=attempts+1,order_id=ready.mapped
+            -- Three times after 3 minutes, then ever more slowly: 20 attempts outlast an outage of three days.
+            UPDATE market_inbox i SET retry_at=now()+interval '3 minutes'*power(2,greatest(0,least(attempts,9)-2)),
+              attempts=attempts+1,order_id=ready.mapped
             FROM ready WHERE i.event_id=ready.event_id
             RETURNING i.event_id,i.order_id,i.charge,i.invoice
             """);

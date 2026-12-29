@@ -30,6 +30,7 @@ public sealed class MarketplaceWorker(IServiceScopeFactory scopes, ILogger<Marke
             if (!cancellationToken.IsCancellationRequested)
                 settled = await store.SettleAsync(gateway, cancellationToken);
         }
+        await store.ReserveShares(gateway, cancellationToken);
         var monitored = await store.CheckPayouts(gateway, cancellationToken);
         return processed || settled || monitored;
     }

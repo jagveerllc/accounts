@@ -19,7 +19,11 @@ public sealed class CatalogActivation
         if (!ok) throw new InvalidOperationException("Catalog activation requires the exact approved release, scope, time and provider evidence.");
     }
 
-    public static bool Approved(IReadOnlyList<CatalogJournalEntry> entries, CatalogProposal proposal) =>
+    /// <param name="sole">
+    /// Whether whoever proposed it may also have approved it: one operator runs the installation, or the caller can't know
+    /// and relies on the service, which refuses such an approval otherwise.
+    /// </param>
+    public static bool Approved(IReadOnlyList<CatalogJournalEntry> entries, CatalogProposal proposal, bool sole) =>
         proposal.Id != "baseline" && proposal.Audience == "new-buyers" &&
         entries.Select(e => e.State).SequenceEqual(["draft", "validated", "submitted", "approved"]) &&
         entries.Select(e => e.Sequence).SequenceEqual([0, 1, 2, 3]) &&
@@ -27,16 +31,17 @@ public sealed class CatalogActivation
             !string.IsNullOrWhiteSpace(e.Actor) && e.RequestId != Guid.Empty) &&
         entries[0].Document == proposal.Encode() && entries.Skip(1).All(e => e.Document == null) &&
         entries.Zip(entries.Skip(1)).All(pair => pair.First.RecordedAt <= pair.Second.RecordedAt) &&
+        (sole || entries.Take(3).All(e => e.Actor != entries[3].Actor)) &&
         entries[3].RecordedAt < proposal.EffectiveAt.UtcDateTime;
 
     public async Task<CatalogPins> ApplyAsync(IAccountsDbContext db, CatalogProposal current,
-        CatalogJournalEntry previous, DateTimeOffset now, CancellationToken ct, bool preflight = false)
+        CatalogJournalEntry previous, DateTimeOffset now, bool sole, CancellationToken ct, bool preflight = false)
     {
         var journal = db.CatalogJournal.AsNoTracking().Where(e => e.Scope == current.Scope.Key);
         var decisions = await journal.Where(e => e.Proposal == Proposal).OrderBy(e => e.Sequence).ToListAsync(ct);
         Check(decisions.Count == 4 && Proposal != "baseline");
         var release = CatalogProposal.Parse(decisions[0].Document!);
-        Check(Approved(decisions, release) && release.Scope == current.Scope &&
+        Check(Approved(decisions, release, sole) && release.Scope == current.Scope &&
             release.EffectiveAt <= now && CatalogProposal.Digest(release) == ApprovedDigest &&
             CatalogProposal.Digest(current.Catalog) == CatalogProposal.Digest(release.Catalog));
         if (previous.State == "activated" && previous.Reason == Proposal)

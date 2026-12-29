@@ -7,6 +7,7 @@
   "CreatorProducts": [],
   "AcceptOrders": false,
   "ReleaseTransfers": false,
+  "ReserveShares": false,
   "InstallationId": "studio",
   "OperatorCountry": "US",
   "PlatformAccount": "acct_REPLACE",

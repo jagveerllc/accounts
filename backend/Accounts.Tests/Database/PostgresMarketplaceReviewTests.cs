@@ -146,10 +146,10 @@ public partial class PostgresMarketplaceTests
         await using var setup = stub.Start(db);
         await Purchase(setup, stub);
         await Pay(setup, stub);
-        stub.RefuseMoney = "balance_insufficient";
+        stub.RefuseMoney = "account_closed";
         await SettleNow(setup, db);
         (await db.ScalarAsync("SELECT count(*) FROM market_moves")).Should().Be(0);
-        (await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE note='refused: balance_insufficient'")).Should().Be(1);
+        (await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE note='refused: account_closed'")).Should().Be(1);
         await SettleNow(setup, db, expected: false);
         (await Granted(setup)).Should().BeTrue("the buyer paid");
 
@@ -158,7 +158,7 @@ public partial class PostgresMarketplaceTests
         var payment = (await HeldPayment(admin)).GetProperty("payment");
         payment.Str("reason").Should().Be("refused");
         await admin.Client.PostJsonAsync(Held + "/release",
-            new { revision = payment.GetProperty("revision").GetInt32(), reason = "Balance topped up" }, HttpStatusCode.NoContent);
+            new { revision = payment.GetProperty("revision").GetInt32(), reason = "Account opened again" }, HttpStatusCode.NoContent);
         await SettleNow(setup, db);
         var attempts = stub.Calls.Where(c => c.Path == "/v1/transfers").ToArray();
         attempts.Select(a => a.Key).Distinct().Should().HaveCount(2, "Stripe would repeat its refusal for the same key");

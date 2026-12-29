@@ -98,16 +98,25 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             ON CONFLICT(owner_id) DO UPDATE SET country=excluded.country
             WHERE market_sellers.country=excluded.country AND NOT market_sellers.suspended
             AND (market_sellers.stripe_id IS NOT NULL OR market_sellers.created_at>now()-interval '20 hours')
-            RETURNING coalesce(stripe_id,'')
+            RETURNING coalesce(stripe_id,'')||CASE WHEN tax_form THEN '' ELSE '?' END
             """, ct, owner, country);
         if (prior is not string account)
             throw DomainException.Conflict("enrollment-required", "Contact the operator to resolve enrollment.");
-        if (account.Length > 0) return account;
-        var id = await stripe.CreateSeller(owner, country, email, ct);
-        return (string?)await Query("""
-            UPDATE market_sellers SET stripe_id=$2 WHERE owner_id=$1 AND NOT suspended
-                AND (stripe_id IS NULL OR stripe_id=$2) RETURNING stripe_id
-            """, ct, owner, id) ?? throw DomainException.Conflict("seller-conflict", "Creator account changed.");
+        var asked = !account.EndsWith('?');
+        account = account.TrimEnd('?');
+        // Keep the account before anything else is asked of Stripe: a second one would split the creator's money.
+        if (account.Length == 0)
+            account = (string?)await Query("""
+                UPDATE market_sellers SET stripe_id=$2 WHERE owner_id=$1 AND NOT suspended
+                    AND (stripe_id IS NULL OR stripe_id=$2) RETURNING stripe_id
+                """, ct, owner, await stripe.CreateSeller(owner, country, email, ct))
+                ?? throw DomainException.Conflict("seller-conflict", "Creator account changed.");
+        if (!asked)
+        {
+            await stripe.RequestTaxForm(account, country, ct);
+            await Query("UPDATE market_sellers SET tax_form=true WHERE owner_id=$1", ct, owner);
+        }
+        return account;
     }
 
     public sealed record Order(Guid Id, string Buyer, string Seller, OrderTerms Terms, string? Session, string? Subscription, bool Closed);
@@ -309,16 +318,21 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         return JsonSerializer.Deserialize<JsonElement>((string)data!);
     }
 
-    public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct) =>
-        await Query("""
+    public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct)
+    {
+        var recorded = await Query("""
             WITH target AS (
               SELECT p.charge,o.buyer,o.terms,p.paid_at FROM market_orders o JOIN market_payments p ON p.order_id=o.id
               WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (p.pending OR greatest(p.disputed,p.remedy_total)<p.gross) AND (
                 ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
               FOR UPDATE OF p
+            ), decided AS (
+              SELECT t.charge FROM target t JOIN market_audit r ON r.reference=t.charge AND r.action='refund-request'
+              JOIN market_audit a ON a.reference=t.charge AND a.action='resolve-refund' AND a.created_at>=r.created_at
+              WHERE t.terms ? 'creator'
             ), request AS (
               INSERT INTO market_audit(actor,action,reference)
-              SELECT buyer,'refund-request',charge FROM target
+              SELECT buyer,'refund-request',charge FROM target WHERE NOT EXISTS (SELECT FROM decided)
               ON CONFLICT(action,reference) WHERE action IN ('refund-request','resolve-session','reconcile-transfer')
               DO UPDATE SET action=excluded.action RETURNING seq,reference,created_at
             ), held AS (
@@ -326,11 +340,14 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 refund_requested_at=r.created_at,revision=p.revision+1,
                 guaranteed_refund=r.created_at<=t.paid_at+make_interval(days=>(t.terms->>'refundDays')::int)
               FROM request r JOIN target t ON t.charge=r.reference
-              WHERE p.charge=t.charge AND t.terms ? 'creator' AND p.refund_requested_at IS NULL AND
-                NOT EXISTS (SELECT FROM market_audit a WHERE a.reference=p.charge AND a.action='resolve-refund'
-                            AND a.created_at>=r.created_at)
-            ) SELECT seq FROM request
-            """,ct,id,owner,receipt) is long;
+              WHERE p.charge=t.charge AND t.terms ? 'creator' AND p.refund_requested_at IS NULL
+            ) SELECT CASE WHEN EXISTS (SELECT FROM decided) THEN 0 ELSE (SELECT seq FROM request) END
+            """,ct,id,owner,receipt);
+        if (recorded is 0L)
+            throw DomainException.Conflict("refund-decided",
+                "This refund request was already answered. If something is new, write to us under this order’s help.");
+        return recorded is long;
+    }
 
     public async Task<JsonElement> Audit(CancellationToken ct)
     {

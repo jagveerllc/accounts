@@ -172,6 +172,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 has_more = false, data = new[] { new
                     { @object = "bank_account", country = SellerCountry, currency = BankCurrency, default_for_currency = true, status = "verified" } }
             },
+            "/v1/balance_settings" => new { @object = "balance_settings" },
             "/v1/account_sessions" => new { client_secret = "test_session" },
             "/v2/core/account_links" => new { url = "https://connect.stripe.com/express/test" },
             "/v1/payouts" => new

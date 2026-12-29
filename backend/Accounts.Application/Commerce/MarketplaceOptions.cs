@@ -62,6 +62,8 @@ public sealed class MarketplaceOptions
     public string[] CreatorProducts { get; set; } = [];
     public bool AcceptOrders { get; set; }
     public bool ReleaseTransfers { get; set; }
+    /// <summary>Sets the Stripe account's minimum balance to what creators are still owed, so that it isn't paid out to the operator.</summary>
+    public bool ReserveShares { get; set; }
     public string InstallationId { get; set; } = "";
     public string OperatorCountry { get; set; } = "";
     public string PlatformAccount { get; set; } = "";

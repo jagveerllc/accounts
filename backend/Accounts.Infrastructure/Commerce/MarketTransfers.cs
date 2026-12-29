@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Accounts.Application.Billing;
 using Accounts.Domain.Commerce;
 using Accounts.Infrastructure.Stripe;
@@ -142,14 +143,23 @@ public sealed partial class MarketStore
 
     /// <summary>
     /// Stripe refused a movement on its first attempt, so it doesn't exist: forget it and hold the payment. Releasing the
-    /// payment tries again as a new movement (the same one would only repeat Stripe's refusal).
+    /// payment tries again as a new movement (the same one would only repeat Stripe's refusal). A share that the operator's
+    /// own Stripe balance didn't cover needs no decision: it is tried again until the money is there.
     /// </summary>
     private async Task Refuse(Move move,string? reason,CancellationToken ct)
     {
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         await using var forget = Sql(db,"DELETE FROM market_moves WHERE id=$1 AND provider_id IS NULL",move.Id);
-        if (await forget.ExecuteNonQueryAsync(ct) == 1)
+        var forgotten = await forget.ExecuteNonQueryAsync(ct) == 1;
+        if (forgotten && move.Reverse == null && reason == "balance_insufficient")
+        {
+            await using var later = Sql(db,"""
+                UPDATE market_payments SET balance_short=true,retry_at=now()+interval '3 hours' WHERE charge=$1
+                """,move.Charge);
+            await later.ExecuteNonQueryAsync(ct);
+        }
+        else if (forgotten)
         {
             await Hold(db,move.Charge,"refused",reason,ct);
             if (move.Fresh && move.Reverse != null && reason == "balance_insufficient")
@@ -289,7 +299,7 @@ public sealed partial class MarketStore
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         await using var payment = Sql(db,"""
-            UPDATE market_payments SET transferred=transferred+$2,retry_at=now()
+            UPDATE market_payments SET transferred=transferred+$2,retry_at=now(),balance_short=false
             WHERE charge=$1 RETURNING currency
             """,m.Charge,m.Amount);
         var currency = (string?)await payment.ExecuteScalarAsync(ct) ?? throw new InvalidDataException();
@@ -323,6 +333,63 @@ public sealed partial class MarketStore
             await audit.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
+        if (m.Amount > 0) await RetryRecoveries(m.Charge,m.Amount,ct);
+    }
+
+    /// <summary>
+    /// A creator who just received <paramref name="sent"/> has that much in their Stripe balance until it goes to their
+    /// bank. Reversals that Stripe refused earlier, because the balance was empty, are tried again now, the oldest first.
+    /// </summary>
+    internal Task<object?> RetryRecoveries(string charge,long sent,CancellationToken ct) => Query("""
+        WITH owed AS (
+          SELECT p.charge,sum(p.transferred+p.written_off-p.payable) OVER (ORDER BY p.review_since,p.charge) AS total
+          FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+          JOIN market_payments paid ON paid.charge=$1 AND paid.currency=p.currency
+          JOIN market_orders sale ON sale.id=paid.order_id AND sale.seller=o.seller
+          WHERE p.review AND p.hold='refused' AND p.payable<p.transferred+p.written_off AND NOT p.pending
+            AND p.refund_requested_at IS NULL
+            AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)),
+        retried AS (
+          UPDATE market_payments p SET review=false,hold=NULL,review_since=NULL,retry_at=now()
+          FROM owed WHERE p.charge=owed.charge AND owed.total<=$2 AND p.review AND p.hold='refused' RETURNING p.charge)
+        INSERT INTO market_audit(actor,action,reference,note) SELECT 'system','retry-recovery',charge,$1 FROM retried
+        """,ct,charge,sent);
+
+    /// <summary>
+    /// Keeps what buyers paid and creators haven't received in the operator's Stripe balance, as the minimum that
+    /// automatic payouts to the operator's bank leave there (<c>Marketplace:ReserveShares</c>). Without it Stripe pays
+    /// everything out within days, and refuses the transfers when the shares are due.
+    /// </summary>
+    public async Task ReserveShares(MarketplaceStripe stripe,CancellationToken ct)
+    {
+        if (!_policy.ReserveShares) return;
+        // One look every ten minutes. Repeated once a day, in case somebody changed it in Stripe.
+        if (await Query("""
+            INSERT INTO market_reserve AS r(singleton,retry_at) VALUES(true,now()+interval '10 minutes')
+            ON CONFLICT(singleton) DO UPDATE SET retry_at=excluded.retry_at WHERE r.retry_at<=now() RETURNING singleton
+            """,ct) is null) return;
+        await using var db = await Open(ct);
+        await using var read = Sql(db,"""
+            SELECT coalesce((SELECT jsonb_object_agg(currency,cash) FROM (
+                SELECT b.currency,sum(b.cash) AS cash FROM market_payments p JOIN market_balances b ON b.charge=p.charge
+                WHERE p.pending OR p.payable>p.transferred+p.written_off
+                GROUP BY b.currency HAVING sum(b.cash)>0) due),'{}'::jsonb)::text,
+              coalesce(amounts,'{}'::jsonb)::text,coalesce(set_at>now()-interval '1 day',false)
+            FROM market_reserve
+            """);
+        Dictionary<string,long> due, before;
+        await using (var row = await read.ExecuteReaderAsync(ct))
+        {
+            if (!await row.ReadAsync(ct)) return;
+            due = JsonSerializer.Deserialize<Dictionary<string,long>>(row.GetString(0))!;
+            before = JsonSerializer.Deserialize<Dictionary<string,long>>(row.GetString(1))!;
+            if (row.GetBoolean(2) && due.Count == before.Count && due.All(d => before.GetValueOrDefault(d.Key) == d.Value)) return;
+        }
+        if (due.Count == 0 && before.Count == 0) return;
+        await stripe.VerifyPlatform(ct);
+        await stripe.KeepBalance(due,before.Keys.Except(due.Keys),ct);
+        await using var saved = Sql(db,"UPDATE market_reserve SET amounts=$1::jsonb,set_at=now()",JsonSerializer.Serialize(due));
+        await saved.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<int> FlagUncertain(CancellationToken ct) =>

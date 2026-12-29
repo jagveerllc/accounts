@@ -35,9 +35,13 @@ public sealed record MarketplaceQuoteRecord(Guid Listing, string Product, string
     int PolicyRevision, DateTime ExpiresAt);
 
 /// <summary>What waits for an operator of the creator marketplace.</summary>
+/// <param name="Payments">On hold, for a decision.</param>
+/// <param name="Unsettled">Transfers, checkouts, seller accounts and events that got no usable answer from Stripe.</param>
+/// <param name="Short">Creators' shares that the operator's Stripe balance doesn't cover.</param>
 /// <param name="CaseDue">When the first open order case is due.</param>
 /// <param name="LastUrgent">When the newest open case, refund request or dispute came in or changed: those have a deadline.</param>
-public sealed record MarketplaceWaiting(int Applications, int Listings, int Cases, int Payments, DateTime? CaseDue, DateTime? LastUrgent);
+public sealed record MarketplaceWaiting(int Applications, int Listings, int Cases, int Payments, int Unsettled, int Short,
+    DateTime? CaseDue, DateTime? LastUrgent);
 
 /// <summary>
 /// What the rest of the control plane reads from the marketplace's own tables, which aren't part of the entity model:

@@ -167,10 +167,10 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         await CreatorTest.Review(setup, "suspend", await seller.AccountIdAsync(), "Seller requested closure.");
-        Assert.Empty((await service.ListAsync("sub-operator","balances")).Items);
+        Assert.DoesNotContain((await service.ListAsync("sub-operator","balances")).Items,i => i.Actions.Contains("qualify"));
         await db.ScalarAsync("UPDATE market_payments SET release_at=now()-interval '1 day',retry_at=now()");
         Assert.False(await Settle(setup));
-        var balance = Assert.Single((await service.ListAsync("sub-operator","balances")).Items);
+        var balance = Assert.Single((await service.ListAsync("sub-operator","balances")).Items,i => i.Actions.Contains("qualify"));
         var proposal = new AdminChange(balance.Id,balance.Revision,"Final share after closure",Guid.NewGuid());
         (await service.SendAsync("sub-operator","balances.qualify",proposal)).EnsureSuccessStatusCode();
         Assert.False(await Settle(setup));

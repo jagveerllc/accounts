@@ -79,7 +79,7 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
         {
             if (prior == null) throw new InvalidOperationException("An approved release needs a pinned predecessor.");
             runtime.Activate(context.Baseline.Catalog.Revision(),
-                await activation.ApplyAsync(db, context.Baseline, prior, clock.GetUtcNow(), ct));
+                await activation.ApplyAsync(db, context.Baseline, prior, clock.GetUtcNow(), context.SoleOperator, ct));
             return true;
         }
         var digest = CatalogProposal.Digest(context.Baseline);

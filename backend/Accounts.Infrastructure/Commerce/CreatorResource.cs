@@ -15,7 +15,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
     IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
-    private static AdminAction Response(string id, string label) =>
+    internal static AdminAction Response(string id, string label) =>
         new(id,label,"Provide a message for the seller. Keep internal review notes in the reason field.",
             Fields: [new("response","Message to seller","text",true,240)]);
 

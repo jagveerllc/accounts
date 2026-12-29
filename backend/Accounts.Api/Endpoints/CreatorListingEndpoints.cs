@@ -37,6 +37,10 @@ public static class CreatorListingEndpoints
                         return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
                 }
                 granted = await store.EntitledAsync(product, request.Resource, subject, ct);
+                // Nobody buys their own title. They see its price like everyone else, and no quote is made.
+                if (await store.SellsAsync(product, request.Resource, subject, ct))
+                    return Results.Ok(new { granted, own = true,
+                        offers = (await store.CreatorOffersAsync(null, ct, request with { Product = product, AccountSub = null })).Select(o => o.Price) });
             }
             else if (!catalog.Products[product].OpenToAll)
                 return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
@@ -68,7 +72,7 @@ public static class CreatorListingEndpoints
         var product = clients.Product(http.User, request.Product);
         var owner = await ListingRules.RequireOwnerAsync(db, catalog, product, request.AccountSub, request.WorkspaceId, ct);
         var view = await store.ListingAsync(owner, request with { Product = product }, write, ct);
-        if (write) return Results.Ok(view);
+        if (write || view.Shared) return Results.Ok(view);
         // Studio checks status before converting a previously public title to paid access.
         // Keep the pause action available even when this owner needs to update their consent.
         string? issue = null;

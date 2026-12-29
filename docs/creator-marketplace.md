@@ -95,7 +95,7 @@ Stripe's reports have the amounts for each return. Filing stays with the operato
 
 ## Creators' tax forms
 
-Stripe prepares the 1099 forms from what each creator was paid and the tax details they gave Stripe. Accounts requests them for each creator in the US (`tax_reporting_us_1099_misc`), and Stripe pauses the payouts of a creator above $600 without a name, address and verified tax number. Turn on delivery to the creators in Stripe's Dashboard (Connect, Tax forms). The operator reviews and files them there in January. Creators open and download theirs with **Tax forms** in the account center, which also asks for a missing tax number.
+Stripe prepares the 1099 forms from what each creator was paid and the tax details they gave Stripe. Accounts requests them for each creator in the US (`tax_reporting_us_1099_misc`), and Stripe pauses the payouts of a creator who passes its limit without a name, address and verified tax number. Turn on delivery to the creators in Stripe's Dashboard (Connect, Tax forms). The operator reviews and files them there in January. Creators open and download theirs with **Tax forms** in the account center, which also asks for a missing tax number.
 
 ## Emails
 
@@ -107,4 +107,4 @@ Accounts emails creators when their application, a listing or their account is d
 2. Have the seller agreement, the license, refunds, taxes, privacy and retention reviewed for the places you sell in. What creators and buyers declare about age and residence isn't verified beyond Stripe's own checks.
 3. Turn on Connect in live mode in Stripe's Dashboard, and set up Stripe Tax and the tax forms there. Create a restricted live key with the [permissions](billing.md#2-restricted-key).
 4. Deploy with `Live: true`, live keys, a database that never had a test marketplace, and [the live approval](administration.md#live-marketplace) of Administration. The first start binds the database to the installation, the Stripe account and live mode.
-5. Turn on `AcceptOrders`, buy one title yourself and refund it. Turn on `ReleaseTransfers` when the first payout is due.
+5. Turn on `AcceptOrders`, buy one title yourself and refund it. Turn on `ReleaseTransfers` when the first payout is due. Turn on `ReserveShares` with the first sale: a share is sent from your own Stripe balance after the hold, and Stripe would have paid that money out to your bank by then. A share that the balance doesn't cover is tried again every three hours, and the operators get an email.

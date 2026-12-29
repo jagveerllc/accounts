@@ -71,6 +71,11 @@ public sealed class RemindOperatorsCommandHandler(
                 ? "The first one is due " + due.ToString("d MMMM, HH:mm", CultureInfo.InvariantCulture) + " UTC." : null, null);
         if (grant.Allows("marketplace.read") && waiting.Payments > 0)
             yield return new(Count(waiting.Payments, "payment on hold", "payments on hold"), null, null);
+        if (grant.Allows("marketplace.read") && waiting.Unsettled > 0)
+            yield return new(Count(waiting.Unsettled, "transfer or order without an answer from Stripe", "transfers or orders without an answer from Stripe"), null, null);
+        if (grant.Allows("marketplace.read") && waiting.Short > 0)
+            yield return new(Count(waiting.Short, "creator’s share", "creators’ shares") + " couldn’t be sent",
+                "Your Stripe balance is too low. Add funds in Stripe’s Dashboard. The transfers are tried again every three hours.", null);
         if (grant.Allows("creators.read") && waiting.Applications > 0)
             yield return new(Count(waiting.Applications, "seller application", "seller applications"), null, null);
         if (grant.Allows("creators.read") && waiting.Listings > 0)

@@ -71,7 +71,7 @@ Accounts stops settling a payment when it can't tell what is right, and shows it
 | `overlap` | The same buyer holds two paid orders for one resource, for example after a refund failed. |
 | `recovery` | The creator's share was taken back and is due again, for example after a won dispute. Stripe doesn't allow a second transfer from the original charge, so this one comes from your own balance. |
 | `rounding` | What is left is less than the smallest unit of the settlement currency. |
-| `refused` | Stripe refused the transfer, or an unconfirmed one turned out not to exist. The audit log has Stripe's reason. |
+| `refused` | Stripe refused the transfer or a recovery, or an unconfirmed one turned out not to exist. The audit log has Stripe's reason. A share that your own Stripe balance didn't cover isn't held: it is tried again every three hours. |
 
 For a creator charge with a partial dispute, compare the final credits in Stripe with the support case.
 Keep the case on hold if evidence is incomplete. Never assume that two credits cover distinct amounts.

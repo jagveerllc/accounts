@@ -23,9 +23,9 @@ export function configureMarketplace(files, policy) {
   const input = files['installation.json'];
   const creatorFields = Object.hasOwn(policy, 'CreatorMarketplace')
     ? ' CreatorMarketplace CreatorTerms CreatorTermsUrl CreatorProducts' : '';
-  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers' + creatorFields);
+  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers ReserveShares InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers' + creatorFields);
   requireField(input.billing === 'stripe' && input.installationId === policy.InstallationId, 'installation');
-  requireField([policy.Enabled,policy.Live,policy.AcceptOrders,policy.ReleaseTransfers].every(flag) &&
+  requireField([policy.Enabled,policy.Live,policy.AcceptOrders,policy.ReleaseTransfers,policy.ReserveShares].every(flag) &&
     (policy.Enabled || !(policy.AcceptOrders || policy.ReleaseTransfers)), 'switches');
   requireField(/^acct_[A-Za-z0-9]+$/.test(policy.PlatformAccount) && country(policy.OperatorCountry) &&
     (policy.Live ? /^pk_live_[A-Za-z0-9]+$/ : /^pk_test_[A-Za-z0-9]+$/).test(policy.PublishableKey), 'Stripe profile');

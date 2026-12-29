@@ -14,6 +14,9 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - **Sales tax on creators' titles**: with `Stripe:AutomaticTax`, Stripe taxes each title by its kind and sends the buyer a receipt. Creators see their
   sales by month and state and download their tax forms in the account center. Administration lists the operator's returns and forms with their
   due dates (`Marketplace:TaxTasks`).
+- **Creators' shares stay in the operator's Stripe balance** until they are due with `Marketplace:ReserveShares`. A share that the balance
+  doesn't cover is tried again, and what a creator owes after a refund is taken back once they have a new share.
+- Operators can hold a seller's payouts, and an email tells them of transfers and orders that Stripe hasn't answered.
 - The preview of a plan's next invoice shows sales tax only when that subscription has it.
 
 ## 0.35.0 (2026-12-29)

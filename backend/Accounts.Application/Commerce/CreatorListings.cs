@@ -13,8 +13,10 @@ public sealed record ListingRequest(string Product, string Resource, string Kind
     string Version, string? Action = null, string? Label = null, string? ArtifactType = null, long? Amount = null, int Revision = 0, int? PolicyRevision = null);
 public sealed record WithdrawalRequest(string Product, string Resource, string Version, Guid Receipt);
 public sealed record QuoteRequest(string Product, string Resource, string Version, string? AccountSub = null);
+/// <param name="Shared">Another owner of the workspace sells this. Whoever asks can pause it and submit an update at the same price.</param>
 public sealed record ListingView(string Id, string Product, string Resource, string Kind, string State, string Label,
-    long Amount, string Currency, int Revision, string Version, string? Reason, long Fee, CreatorPolicy Policy, string? PublishIssue = null);
+    long Amount, string Currency, int Revision, string Version, string? Reason, long Fee, CreatorPolicy Policy, string? PublishIssue = null,
+    bool Shared = false);
 
 public sealed record MarketplacePrice(string Id, string Label, string Product, string Resource, string Kind, long Amount,
     string Currency, int Revision, long Fee, string? License = null, string? TermsVersion = null, string? ArtifactType = null);

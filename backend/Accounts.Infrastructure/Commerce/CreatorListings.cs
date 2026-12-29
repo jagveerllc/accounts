@@ -56,14 +56,19 @@ public sealed partial class MarketStore
         if (request.Kind is not ("sale" or "tip"))
             throw DomainException.Invalid("validation", "Choose a one-time sale or an optional tip.");
 
-        if (write && request.Action != "pause" && !await SellerApprovedAsync(owner, ct))
+        // A workspace can have several owners, but its title only ever pays the one who put it up for sale.
+        var seller = (string?)await Query("SELECT owner_id FROM market_listings WHERE product=$1 AND resource=$2 AND kind=$3",
+            ct, product, resource, request.Kind) ?? owner;
+        if (write && request.Action != "pause" && !await SellerApprovedAsync(seller, ct))
             throw DomainException.Forbidden("creator-approval-required", "Confirm your seller approval and current terms.");
         var policy = await CreatorPolicyAsync(ct);
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var prior = await ReadListing(db, request, ct);
-        if (prior != null && (prior.Owner != owner || prior.Workspace != request.WorkspaceId))
-            throw DomainException.Forbidden("invalid-seller", "The seller for a resource cannot be changed.");
+        if (prior != null && (prior.Owner != seller || prior.Workspace != request.WorkspaceId ||
+            seller != owner && write && request.Action != "pause" && !(request.Action == "submit" && request.Amount == prior.Amount)))
+            throw DomainException.Forbidden("invalid-seller",
+                "Another owner of this workspace sells this title. You can pause it, or submit an update at the same price.");
         var state = prior?.State ?? "new";
         var revision = prior?.Revision ?? 0;
         var label = prior?.Label ?? "";
@@ -95,24 +100,24 @@ public sealed partial class MarketStore
                 SELECT a."Id" FROM "Accounts" a
                 JOIN "WorkspaceMembers" m ON m."AccountId"=a."Id" AND m."Role"='Owner'
                 JOIN "Workspaces" w ON w."Id"=m."WorkspaceId" AND w."DeletedAt" IS NULL
-                JOIN market_seller_applications s ON s.account_id=a."Id"
+                JOIN market_seller_applications s ON s.account_id=$8
                 JOIN market_creator_policy p ON p.singleton
                 WHERE a."Id"=$1 AND a."Sub"=$2 AND a."DeletedAt" IS NULL AND a."EmailVerified" AND w."Id"=$3
                   AND p.revision=$4 AND ($5 OR (s.status='approved' AND s.terms=$6 AND s.terms_url=$7 AND EXISTS (
-                    SELECT FROM market_seller_consents c WHERE c.account_id=a."Id" AND c.terms=s.terms
+                    SELECT FROM market_seller_consents c WHERE c.account_id=s.account_id AND c.terms=s.terms
                       AND c.terms_url=s.terms_url AND c.policy->>'revision'=p.revision::text)))
                 FOR SHARE
                 """, owner, request.AccountSub, request.WorkspaceId, policy.Revision, request.Action == "pause",
-                _policy.CreatorTerms, _policy.CreatorTermsUrl);
+                _policy.CreatorTerms, _policy.CreatorTermsUrl, seller);
             if (await authorized.ExecuteScalarAsync(ct) == null)
                 throw DomainException.Forbidden("creator-approval-required", "Confirm your seller approval and current terms.");
             if (state == "active")
             {
-                await using var seller = Sql(db, """
+                await using var enrolled = Sql(db, """
                     SELECT owner_id FROM market_sellers WHERE owner_id=$1 AND country='US'
                       AND stripe_id IS NOT NULL AND NOT suspended FOR SHARE
                     """, owner);
-                if (await seller.ExecuteScalarAsync(ct) == null ||
+                if (await enrolled.ExecuteScalarAsync(ct) == null ||
                     !_policy.Permits("US", "usd", Math.Max(policy.HoldDays, policy.RefundDays)))
                     throw DomainException.Conflict("creator-unavailable", "Finish US payout enrollment before publishing.");
             }
@@ -137,7 +142,7 @@ public sealed partial class MarketStore
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                 ON CONFLICT(product,resource,kind) DO UPDATE SET revision=$9,state=$10,version=$7,reason=NULL,updated_at=now()
                 WHERE market_listings.id=$1 AND market_listings.revision=$9-1 RETURNING id
-                """, id, product, resource, owner, request.WorkspaceId, request.ArtifactType, version,
+                """, id, product, resource, seller, request.WorkspaceId, request.ArtifactType, version,
                 request.Kind, revision, state);
             if (await save.ExecuteScalarAsync(ct) == null) throw ListingRules.Changed();
 
@@ -156,8 +161,15 @@ public sealed partial class MarketStore
         }
         await tx.CommitAsync(ct);
         return new(id == Guid.Empty ? "" : OfferId(id), product, resource, request.Kind, state, label, amount, "usd",
-            revision, version, write ? null : prior?.Reason, policy.Commission(amount), policy);
+            revision, version, write ? null : prior?.Reason, policy.Commission(amount), policy, Shared: seller != owner);
     }
+
+    /// <summary>Whether this person is the one whom a creator's title or its tips pay.</summary>
+    public async Task<bool> SellsAsync(string product, string resource, string subject, CancellationToken ct) =>
+        await Query("""
+            SELECT EXISTS(SELECT FROM market_listings l JOIN "Accounts" a ON a."Id"=l.owner_id
+              WHERE l.product=$1 AND l.resource=$2 AND a."Sub"=$3)
+            """, ct, product, resource, subject) is true;
 
     // The publishing service knows when it can no longer deliver this release. A stale notice cannot pause a newer one.
     public async Task WithdrawListingsAsync(string product, string resource, string version, Guid receipt, CancellationToken ct)

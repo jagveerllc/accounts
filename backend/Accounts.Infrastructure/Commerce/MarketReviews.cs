@@ -163,12 +163,16 @@ public sealed partial class MarketStore
         {
             throw DomainException.Conflict("refund-refused",$"Stripe refused the refund{(ex.Code is { } code ? $" ({code})" : "")}. Check the payment in Stripe.");
         }
-        // The amounts decide from here. If reading them back fails, the refund's webhook or the daily check brings them.
+        // The amounts decide from here.
         await Query("""
             WITH decided AS (UPDATE market_payments SET hold=NULL WHERE charge=$1 RETURNING charge)
             INSERT INTO market_audit(actor,action,reference,note) SELECT $2,'refund-payment',charge,$3 FROM decided RETURNING seq
             """,ct,charge,actor,reason);
-        await Refresh(stripe,order,charge,ct);
+        try { await Refresh(stripe,order,charge,ct); }
+        catch (Exception ex) when (ex is BillingProviderException or InvalidDataException)
+        {
+            // The refund stands. Its webhook or the daily check brings the amounts.
+        }
     }
 
     private async Task<(Move Move,Order Order,DateTimeOffset Since,bool Settled)?> Uncertain(Guid id,CancellationToken ct)

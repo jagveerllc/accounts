@@ -214,6 +214,7 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 | `Marketplace:Live` | `false` | Which Stripe mode the installation sells in. `Stripe:ApiKey`, the publishable key and the stored records must match it. |
 | `Marketplace:AcceptOrders` | `false` | Take new orders. Off pauses sales; existing access, refunds and settlement continue. |
 | `Marketplace:ReleaseTransfers` | `false` | Send creators their shares and take back what is due. Off pauses both. |
+| `Marketplace:ReserveShares` | `false` | Set the minimum balance that Stripe keeps back from the automatic payouts to your own bank to what buyers paid and creators haven't received yet. Turn it on when Stripe pays you out automatically and nothing else sets that minimum. |
 | `Marketplace:InstallationId` | (required) | Binds the database to this installation, with the platform account and mode. The catalog's `InstallationId`, when it has one. |
 | `Marketplace:OperatorCountry` | (required) | The operator's country (`US`). |
 | `Marketplace:PlatformAccount` | (required) | The operator's Stripe account (`acct_...`). |

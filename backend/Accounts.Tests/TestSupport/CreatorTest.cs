@@ -24,7 +24,7 @@ internal static class CreatorTest
                 "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
                 "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
                 .. Support(actor).Permissions,
-                "balances.read","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
+                "balances.read","balances.withhold","balances.payout","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
                 "taxes.read","taxes.done","taxes.approve"]
         };
         var settings = alone ? ProviderRequests.Settings(Grant("operator")) :
@@ -48,7 +48,7 @@ internal static class CreatorTest
         terms = "seller-v1", termsUrl = "https://example.org/seller-v1", policyRevision, revision
     };
 
-    public static async Task Review(BillingSetup setup, string action, string target, string? value = null)
+    public static async Task Review(BillingSetup setup, string action, string target, string? value = null, string resource = "creators")
     {
         var alone = setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator;
         var first = new TestUser(setup.Factory,"operator");
@@ -57,16 +57,16 @@ internal static class CreatorTest
         await second.MeAsync();
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync(first.Sub);
-        var row = (await service.ListAsync(first.Sub,"creators",target)).Items.Single(i =>
+        var row = (await service.ListAsync(first.Sub,resource,target)).Items.Single(i =>
             (i.Id == target || i.Values["target"] == target) && i.Actions.Contains(action));
         var proposed = new AdminChange(row.Id,row.Revision,"Staff note",Guid.NewGuid(),value == null ? null :
             new() { [row.Id == "policy" ? "value" : "response"] = value });
-        (await service.SendAsync(first.Sub,"creators."+action,proposed)).EnsureSuccessStatusCode();
-        var review = (await service.ListAsync(second.Sub,"creators",target)).Items.Single(i => i.Actions.Contains("approve"));
+        (await service.SendAsync(first.Sub,resource+"."+action,proposed)).EnsureSuccessStatusCode();
+        var review = (await service.ListAsync(second.Sub,resource,target)).Items.Single(i => i.Actions.Contains("approve"));
         var decision = new AdminChange(review.Id,review.Revision,"Independent check",Guid.NewGuid());
-        if (!alone) Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,"creators.approve",decision)).StatusCode);
-        (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
-        (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
+        if (!alone) Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,resource+".approve",decision)).StatusCode);
+        (await service.SendAsync(second.Sub,resource+".approve",decision)).EnsureSuccessStatusCode();
+        (await service.SendAsync(second.Sub,resource+".approve",decision)).EnsureSuccessStatusCode();
     }
 
     public static async Task Enroll(BillingSetup setup, TestUser seller)

@@ -134,12 +134,18 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
                 { stripe_balance = new { stripe_transfers = new { requested = true } } } } },
             metadata = new { installation = _settings.InstallationId, seller = owner }
         });
-        var id = PathId(created.GetProperty("id").GetString()!);
-        // Stripe then asks for the name, address and tax number of a 1099, and holds payouts above its limit without them.
+        return PathId(created.GetProperty("id").GetString()!);
+    }
+
+    /// <summary>
+    /// Asks Stripe for a creator's 1099: it then wants their name, address and tax number, and holds payouts above its limit
+    /// without them. Nothing outside the US.
+    /// </summary>
+    public async Task RequestTaxForm(string seller, string country, CancellationToken ct)
+    {
         if (country == "US")
-            await Request($"v1/accounts/{id}/capabilities/tax_reporting_us_1099_misc", ct, "seller-tax:" + owner,
+            await Request($"v1/accounts/{PathId(seller)}/capabilities/tax_reporting_us_1099_misc", ct, "seller-tax:" + PathId(seller),
                 new Dictionary<string, string> { ["requested"] = "true" });
-        return id;
     }
 
     public async Task<Seller> SellerState(string seller, CancellationToken ct)
@@ -357,6 +363,19 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         else path += "/" + PathId(reverse) + "/reversals";
         var result = await Request(path, ct, "move:" + id.ToString("N"), fields);
         return PathId(result.GetProperty("id").GetString()!);
+    }
+
+    /// <summary>
+    /// How much of the operator's own balance stays in Stripe when it pays out to their bank, by currency in its smallest
+    /// unit. <paramref name="freed"/> are currencies that need nothing any more.
+    /// </summary>
+    public Task KeepBalance(IReadOnlyDictionary<string, long> amounts, IEnumerable<string> freed, CancellationToken ct)
+    {
+        const string field = "payments[payouts][minimum_balance_by_currency]";
+        var fields = amounts.ToDictionary(a => $"{field}[{a.Key}]", a => a.Value.ToString(CultureInfo.InvariantCulture));
+        foreach (var currency in freed) fields[$"{field}[{currency}]"] = "";
+        // Never the key of an earlier change to the same amount: Stripe would answer that one again and change nothing.
+        return Request("v1/balance_settings", ct, "reserve:" + Guid.NewGuid().ToString("N"), fields);
     }
 
     /// <summary>Refunds what is left of a charge. The same charge and key refund it once.</summary>

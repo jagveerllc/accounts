@@ -26,7 +26,6 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
     protected override Task<bool> IndependentAsync(string? scopeId, string actor, CancellationToken ct) => Task.FromResult(true);
 
     private sealed record Sales(int Payments, long Net, long Tax, long Returned);
-    private sealed record Paid(int Creators, int Reportable);
 
     protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
     {
@@ -69,13 +68,12 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
                 """).SingleAsync(ct);
             return $"Creators' sales in {region}: {sales.Payments}, {Usd(sales.Net)} before tax, {Usd(sales.Tax)} tax collected, {Usd(sales.Returned)} refunded";
         }
-        // The federal threshold of form 1099-K. States can have lower ones: the provider's list decides.
-        var paid = await db.Database.SqlQuery<Paid>($"""
-            SELECT count(*)::int AS "Creators",(count(*) FILTER (WHERE total>2000000 AND payments>200))::int AS "Reportable"
-            FROM (SELECT o.seller,sum(p.gross) AS total,count(*) AS payments FROM market_payments p JOIN market_orders o ON o.id=p.order_id
-              WHERE o.terms ? 'creator' AND p.paid_at>={from} AND p.paid_at<{to} GROUP BY o.seller) creators
+        // Who needs a form depends on the year, the state and the kind of income: the provider's list decides.
+        var creators = await db.Database.SqlQuery<int>($"""
+            SELECT count(DISTINCT o.seller)::int AS "Value" FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+            WHERE o.terms ? 'creator' AND p.paid_at>={from} AND p.paid_at<{to}
             """).SingleAsync(ct);
-        return $"{paid.Creators} creators were paid, {paid.Reportable} of them over USD 20,000 and 200 payments. Stripe's list has the states' own limits";
+        return $"{creators} creators sold something. Stripe's list of tax forms says who needs one";
     }
 
     private static string Usd(long cents) => "USD " + (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);

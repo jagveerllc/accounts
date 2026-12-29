@@ -217,6 +217,10 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
                         DELETE FROM market_seller_consents c WHERE c.account_id=ANY({closingAccounts})
                           AND NOT EXISTS(SELECT FROM market_sellers WHERE owner_id=c.account_id)
                           AND NOT EXISTS(SELECT FROM market_orders WHERE seller=c.account_id);
+                        UPDATE market_support_cases s SET message='Removed with the account.',revision=s.revision+1,updated_at=now()
+                          FROM market_orders o WHERE o.id=s.order_id AND o.buyer=ANY({closingAccounts}) AND s.buyer_details;
+                        UPDATE market_support_history h SET message='Removed with the account.'
+                          FROM market_orders o WHERE o.id=h.order_id AND o.buyer=ANY({closingAccounts}) AND h.buyer_details;
                         """,ct);
                 }
                 await ConnectorGrants.Where(g => closingAccounts.Contains(g.AccountId)).ExecuteDeleteAsync(ct);

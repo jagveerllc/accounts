@@ -7,14 +7,17 @@ using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
 using Accounts.Domain.Entitlements;
+using Accounts.Application.Billing;
 using Accounts.Infrastructure.Stripe;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Only the existing marketplace operations under the pinned deployment policy. No arbitrary provider request or amount.</summary>
 public sealed class MarketplaceResource(AccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
-    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe, MarketplaceNotices notices)
+    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe, MarketplaceNotices notices,
+    ILogger<MarketplaceResource> logger)
     : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
     public static AdminResource Definition { get; } = Define("marketplace", "Marketplace review",
@@ -160,8 +163,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         RequireBound();
         var queue = (await store.Queue(ct, readiness: true)).EnumerateArray().ToArray();
         var ids = queue.Select(Id).ToArray();
-        var aborted = await Database.StaffDecisions.Where(d => d.Resource == "marketplace" &&
-            d.Stage == "aborted" && ids.Contains(d.Target)).GroupBy(d => d.Target)
+        var aborted = await Ended().Where(d => ids.Contains(d.Target)).GroupBy(d => d.Target)
             .Select(g => new { Key = g.Key, Count = g.Count() }).ToDictionaryAsync(d => d.Key, d => d.Count, ct);
         var rows = queue.Select(item => QueueRow(item, aborted.GetValueOrDefault(Id(item)))).ToList();
         foreach (var kind in new[] { "Order", "Operator audit" })
@@ -200,9 +202,21 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private async Task<AdminItem> Current(JsonElement row, CancellationToken ct)
     {
         var target = Id(row);
-        var aborted = await Database.StaffDecisions.CountAsync(d =>
-            d.Resource == "marketplace" && d.Stage == "aborted" && d.Target == target, ct);
-        return QueueRow(row, aborted);
+        return QueueRow(row, await Ended().CountAsync(d => d.Target == target, ct));
+    }
+
+    /// <summary>
+    /// How long a decision without an answer blocks its item. Then it can be made again, and does nothing twice: a refund
+    /// is only ever what is left of the charge, and every other action looks at Stripe or our records first.
+    /// </summary>
+    private static readonly TimeSpan Unanswered = TimeSpan.FromMinutes(15);
+
+    /// <summary>Decisions that ended without an effect we know of. Each one gives its item a new revision.</summary>
+    private IQueryable<StaffDecision> Ended()
+    {
+        var since = Now - Unanswered;
+        return Database.StaffDecisions.Where(d => d.Resource == "marketplace" && (d.Stage == "aborted" ||
+            d.Stage == "dispatch" && d.RecordedAt <= since && !Database.StaffDecisions.Any(done => done.Previous == d.Id)));
     }
 
     private async Task<JsonElement> Target(string target, string[] staff, CancellationToken ct)
@@ -240,8 +254,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             _ => throw Invalid()
         };
         await ((AccountsDbContext)Database).Database.ExecuteSqlAsync(sql, ct);
+        var since = Now - Unanswered;
         if (policy.Value.Live && await Database.StaffDecisions.AnyAsync(d =>
-            d.Resource == "marketplace" && d.Target == target && d.Stage == "dispatch" &&
+            d.Resource == "marketplace" && d.Target == target && d.Stage == "dispatch" && d.RecordedAt > since &&
             !Database.StaffDecisions.Any(done => done.Previous == d.Id), ct))
             throw Stale();
         return await Current(await Target(target, staffIds, ct), ct);
@@ -272,11 +287,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
                     return;
                 case "refund":
                     await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
-                    if (await store.OrderAsync(row.GetProperty("order_id").GetGuid(), ct) is { } refunded)
-                        await notices.TellAsync(request.Id, refunded.Buyer, refunded.Terms.Offer.Product,
-                            $"Your payment for “{refunded.Terms.Offer.Label}” is refunded",
-                            "It goes back to the card you paid with. Your bank can take 5 to 10 days to show it.",
-                            "See your order", MarketplaceNotices.Order(refunded.Id), ct);
+                    await TellRefundedAsync(request.Id, row.GetProperty("order_id").GetGuid(), ct);
                     return;
                 case "reconcile":
                     var (total, evidence) = Remedy(request.Value, payment);
@@ -301,12 +312,36 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             }
         }
         catch (DomainException ex) when (ex.Code is "payment-not-held" or "payment-pending" or "transfer-unconfirmed"
-            or "payment-changed" or "payment-refunded" or "transfer-pending")
+            or "payment-changed" or "payment-refunded" or "refund-refused")
         {
-            // MarketStore only raises these precondition errors before any provider operation.
+            // MarketStore raises these before any provider operation, or when Stripe has definitely refused it.
             throw new NotDispatched(ex);
         }
-        if (request.Action is "resolve" or "retry") throw new NotDispatched(Stale());
-        throw Stale();
+        catch (Exception ex) when (request.Action is "check" or "confirm" or "recover" &&
+            ex is DomainException or BillingProviderException or InvalidDataException)
+        {
+            // These only read Stripe, so a mistyped ID or an outage has changed nothing.
+            throw new NotDispatched(ex as DomainException ?? DomainException.Conflict("stripe-mismatch",
+                "Stripe has nothing with this ID that belongs to this order, or it didn’t answer. Nothing was changed. Check the ID and try again."));
+        }
+        throw new NotDispatched(Stale());
+    }
+
+    /// <summary>The refund stands, whether or not its email can be written.</summary>
+    private async Task TellRefundedAsync(Guid decision, Guid orderId, CancellationToken ct)
+    {
+        try
+        {
+            if (await store.OrderAsync(orderId, ct) is { } refunded)
+                await notices.TellAsync(decision, refunded.Buyer, refunded.Terms.Offer.Product,
+                    $"Your payment for “{refunded.Terms.Offer.Label}” is refunded",
+                    "It goes back to the card you paid with. Your bank can take 5 to 10 days to show it.",
+                    "See your order", MarketplaceNotices.Order(refunded.Id), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogWarning(ex, "No email about the refund of order {Order}", orderId);
+        }
     }
 }

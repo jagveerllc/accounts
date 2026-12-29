@@ -15,7 +15,7 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         await db.ScalarAsync("UPDATE market_payments SET release_at=now()-interval '1 day',retry_at=now()");
-        var balance = Assert.Single((await service.ListAsync("sub-operator","balances")).Items);
+        var balance = Assert.Single((await service.ListAsync("sub-operator","balances")).Items,i => i.Actions.Contains("qualify"));
         var proposal = new AdminChange(balance.Id,balance.Revision,"Final earnings",Guid.NewGuid());
         (await service.SendAsync("sub-operator","balances.qualify",proposal)).EnsureSuccessStatusCode();
         var row = (await service.ListAsync("sub-finance","balances")).Items.Single(i => i.Actions.Contains("approve"));

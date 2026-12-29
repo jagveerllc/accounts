@@ -48,6 +48,11 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
                 WHERE l.state='pending') AS "Listings",
               (SELECT count(*)::int FROM market_support_cases WHERE due_at IS NOT NULL) AS "Cases",
               (SELECT count(*)::int FROM market_payments WHERE review) AS "Payments",
+              ((SELECT count(*) FROM market_moves WHERE review AND provider_id IS NULL)
+                +(SELECT count(*) FROM market_inbox WHERE processed_at IS NULL AND attempts>=20)
+                +(SELECT count(*) FROM market_orders WHERE NOT closed AND session_id IS NULL AND created_at<=now()-interval '20 hours')
+                +(SELECT count(*) FROM market_sellers WHERE stripe_id IS NULL AND created_at<=now()-interval '20 hours'))::int AS "Unsettled",
+              (SELECT count(*)::int FROM market_payments WHERE balance_short AND payable>transferred+written_off) AS "Short",
               (SELECT min(due_at) FROM market_support_cases WHERE due_at IS NOT NULL) AS "CaseDue",
               -- A case nobody has answered yet, or a payment that an event put on hold.
               greatest((SELECT max(updated_at) FROM market_support_cases WHERE due_at IS NOT NULL AND (owner_id IS NULL OR status<>'escalated')),
