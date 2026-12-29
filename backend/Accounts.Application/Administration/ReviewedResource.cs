@@ -9,7 +9,10 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Application.Administration;
 
-/// <summary>Two-person authorization bound to live grants and the exact target state.</summary>
+/// <summary>
+/// Two-person authorization bound to live grants and the exact target state. With <see cref="AdministrationOptions.SoleOperator"/>
+/// one person does both steps. What belongs to them stays out of their reach.
+/// </summary>
 public abstract class ReviewedResource(IAccountsDbContext db, IOptions<AdministrationOptions> settings,
     TimeProvider time, AdminResource description) : IAdministrationResource
 {
@@ -54,6 +57,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         string[] staffIds, CancellationToken ct);
     protected abstract Task ApplyAsync(StaffDecision request, string approver, CancellationToken ct);
 
+    // Whether this person may end a request.
+    private bool Decides(StaffDecision request, string actor) => settings.Value.SoleOperator || request.ActorId != actor;
     private static string ReviewId(StaffDecision decision) => decision.Id.ToString("N");
     private bool Can(AdministrationGrant grant, string action) => grant.Allows(Description.Id + "." + action);
     private async Task<string> ActorIdAsync(AdministrationGrant grant, CancellationToken ct) =>
@@ -93,7 +98,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var expired = entry.RecordedAt.AddHours(24) <= Now;
             var current = CurrentProposal(grant, entry);
             var eligible = current && target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
-            if (entry.ActorId != actor)
+            if (Decides(entry, actor))
             {
                 if (eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
                 if (Can(grant, "reject")) actions.Add("reject");
@@ -102,7 +107,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             if (review.Length > 2000) actions.Remove("approve");
             rows.Add(Row(ReviewId(entry), entry.Fingerprint, "Review", target?.Values["target"] ?? entry.Target,
                 expired ? "Expired" : !current ? "Permissions changed. Submit a new request." :
-                    eligible ? "Awaiting independent review" : "Search exact ID or refresh",
+                    eligible ? "Awaiting approval" : "Search exact ID or refresh",
                 review.Length > 2000 ? review[..1999] + "…" : review,
                 actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId });
         }
@@ -167,13 +172,13 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var scope = source?.ScopeId;
             if (stage == "rejected")
             {
-                if (source!.ActorId == actor || !await IndependentAsync(scope, actor, token)) throw Denied();
+                if (!Decides(source!, actor) || !await IndependentAsync(scope, actor, token)) throw Denied();
             }
             else
             {
                 if (source != null)
                 {
-                    if (source.ActorId == actor || !Can(grant, source.Action)) throw Denied();
+                    if (!Decides(source, actor) || !Can(grant, source.Action)) throw Denied();
                     if (source.RecordedAt.AddHours(24) <= Now || !CurrentProposal(grant, source)) throw Stale();
                     var author = await db.Accounts.AsNoTracking().Where(a => a.Id == source.ActorId && a.DeletedAt == null)
                         .Select(a => a.Sub).SingleOrDefaultAsync(token);
@@ -226,7 +231,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         }
         return new(change.RequestId, "applied", saved.Stage switch
         {
-            "requested" => "Submitted for independent approval.", "rejected" => "Request rejected.",
+            "requested" => "Submitted for approval.", "rejected" => "Request rejected.",
             _ => "Reviewed operation applied."
         }, saved.Fingerprint);
     }

@@ -254,3 +254,50 @@ metadata:
 # The pods that need the token say so themselves.
 automountServiceAccountToken: false
 {{- end }}
+
+{{/* ---- Network policies ---- */}}
+
+{{/* Pods of this release. Usage: include "accounts.networkPolicy.peer" (list $ "backend") */}}
+{{- define "accounts.networkPolicy.peer" -}}
+- podSelector:
+    matchLabels:
+      {{- include "accounts.componentSelectorLabels" (dict "root" (index . 0) "component" (index . 1)) | nindent 6 }}
+{{- end }}
+
+{{/* DNS, wherever the cluster's resolver runs: its pods, a cache on the node (169.254.20.10) or the cloud's own. */}}
+{{- define "accounts.networkPolicy.dns" -}}
+- ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+{{- end }}
+
+{{/*
+Every address but what only the machine itself should ask: the link-local ones, where most clouds have the metadata server that
+hands out its credentials, and the addresses that Azure, Alibaba Cloud, AWS and Google Cloud have for that elsewhere.
+*/}}
+{{- define "accounts.networkPolicy.anywhere" -}}
+- ipBlock:
+    cidr: 0.0.0.0/0
+    except:
+      - 169.254.0.0/16
+      - 168.63.129.16/32
+      - 100.100.100.200/32
+- ipBlock:
+    cidr: ::/0
+    except:
+      - fe80::/10
+      - fd00:ec2::254/128
+      - fd20:ce::254/128
+{{- end }}
+
+{{/* Usage: include "accounts.networkPolicy.head" (list $ "backend-egress") */}}
+{{- define "accounts.networkPolicy.head" -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "accounts.componentName" . }}
+  labels:
+    {{- include "accounts.labels" (index . 0) | nindent 4 }}
+{{- end }}

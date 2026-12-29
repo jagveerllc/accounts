@@ -128,7 +128,7 @@ public sealed class SubmitReportCommandHandler(IAccountsDbContext db, Moderation
         if (summary?.Length > 500) summary = summary[..500];
         var ticket = await support.ReportAsync(new ProfileNotice(request.RequestId ?? Guid.NewGuid(), request.Reporter,
             request.Category!.Value.ToString().ToLowerInvariant(), request.Reason, item.Kind, item.Id, item.Version,
-            author, true, summary), ct);
+            author, true, summary, new ProfileCopy(item.Url, item.Text, item.Context, item.Images)), ct);
         return new SubmittedReport(ticket.ToString("D"), Created: true);
     }
 

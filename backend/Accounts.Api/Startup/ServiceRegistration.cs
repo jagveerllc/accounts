@@ -138,7 +138,9 @@ public static class ServiceRegistration
             sp.GetRequiredService<ProductCatalog>(), InstanceConfigurationReader.ReadAccounts(sp.GetRequiredService<IConfiguration>()).Instance.Name));
         services.AddOptions<OperatorOptions>()
             .Bind(configuration.GetSection(OperatorOptions.SectionName))
-            .Validate(o => o.Unlimited.All(o.Subjects.Contains), "Operator:Unlimited may only name people of Operator:Subjects.")
+            .Validate<IOptions<AdministrationOptions>>((o, administration) =>
+                    o.Unlimited.All(s => o.Subjects.Contains(s) || administration.Value.For(s) != null),
+                "Operator:Unlimited may only name people of Operator:Subjects or Administration:Grants.")
             .ValidateOnStart();
         services.AddOptions<AdmissionOptions>()
             .Bind(configuration.GetSection("Instance"))

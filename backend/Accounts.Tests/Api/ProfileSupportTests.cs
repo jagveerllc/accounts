@@ -158,6 +158,81 @@ public sealed class ProfileSupportTests
     }
 
     [Fact]
+    public async Task A_notice_emails_the_people_it_names_without_saying_what_the_case_is_about()
+    {
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var settings = new Dictionary<string, string?>
+        {
+            ["ProfileSupport:DispatchKey"] = key, ["ProfileSupport:ConsoleOrigin"] = "https://console.test",
+            ["ProfileSupport:PublicOrigin"] = "https://support.test"
+        };
+        await using var factory = new AccountsApiFactory(settings, AccountsApiFactory.FreeMemberLimit(10));
+        factory.Time.SetUtcNow(new DateTimeOffset(2030, 1, 1, 10, 20, 0, TimeSpan.Zero));
+        var (reviewer, owner, admin, viewer, asker) = (new TestUser(factory, "reviewer"), new TestUser(factory, "owner"),
+            new TestUser(factory, "admin"), new TestUser(factory, "viewer"), new TestUser(factory, "asker"));
+        await reviewer.MeAsync();
+        await asker.MeAsync();
+        var team = (await owner.CreateTeamAsync("Readers")).Str("id");
+        await owner.AddMemberAsync(team, admin, "admin");
+        await owner.AddMemberAsync(team, viewer, "viewer");
+        await factory.WithScopeAsync(sp => sp.GetRequiredService<AccountsDbContext>().NotificationEmails.ExecuteDeleteAsync());
+
+        async Task<HttpStatusCode> Send(string topic, (string Subject, string Audience)[] people, Guid? id = null, string? secret = null)
+        {
+            var notice = id ?? Guid.NewGuid();
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Dispatch-Key", secret ?? key);
+            client.DefaultRequestHeaders.Add("Idempotency-Key", notice.ToString("D"));
+            return (await client.PostAsJsonAsync("/internal/support/v1/accounts/notices", new
+            {
+                id = notice, caseId = Guid.NewGuid(), revision = 1, instance = "ayrport", topic, createdAt = DateTime.UtcNow,
+                recipients = people.Select(p => new { subject = p.Subject, audience = p.Audience })
+            })).StatusCode;
+        }
+        // Who gets what since the last question, and when it goes out.
+        var seen = 0L;
+        Task<string[]> Queued() => factory.WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AccountsDbContext>();
+            var rows = await db.NotificationEmails.Where(e => e.Id > seen).OrderBy(e => e.Id)
+                .Join(db.Accounts, e => e.AccountId, a => a.Id, (e, a) => new { Email = e, a.Sub }).ToListAsync();
+            if (rows.Count > 0) seen = rows[^1].Email.Id;
+            return rows.Select(r => $"{r.Sub} {r.Email.Kind} {r.Email.Product} {r.Email.NextAttemptAt:HH:mm} " +
+                JsonDocument.Parse(r.Email.Content!).RootElement.GetProperty("Action").Str("Url")).ToArray();
+        });
+        var staff = new[] { (reviewer.Sub, "staff") };
+
+        Assert.Equal(HttpStatusCode.NotFound, await Send("urgent", staff, secret: OwnerKey));
+        Assert.Equal(HttpStatusCode.BadRequest, await Send("urgent", [(reviewer.Sub, "everybody")]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, await Send("urgent", [("nobody", "staff")]));
+        Assert.Equal(HttpStatusCode.NoContent, await Send("visibility", staff));
+        Assert.Empty(await Queued());
+
+        // Urgent ones each at once. The others at most once an hour, with none left out.
+        var repeated = Guid.NewGuid();
+        string[] topics = ["routine", "reply", "specialist", "urgent", "overdue-privacy"];
+        foreach (var topic in topics) Assert.Equal(HttpStatusCode.NoContent, await Send(topic, staff));
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.NoContent, await Send("deputy", staff, repeated));
+        Assert.Equal(new[] { "10:20", "11:00", "10:20", "10:20", "10:20" }
+            .Select(at => $"{reviewer.Sub} AppNotice accounts {at} https://console.test"), await Queued());
+
+        Assert.Equal(HttpStatusCode.NoContent, await Send("response", [("workspace/" + team, "owner"), (asker.Sub, "applicant")]));
+        var told = await Queued();
+        Assert.Equal(new[] { $"{admin.Sub} AppNotice", $"{asker.Sub} AppActivity", $"{owner.Sub} AppNotice" }
+            .Select(who => $"{who} ayrport 10:20 https://support.test"), told.Order());
+        Assert.Equal(HttpStatusCode.NoContent, await Send("response", []));
+        Assert.Empty(await Queued());
+
+        ProfileSupportOptions Options(string? dispatch, string? console, string? portal) =>
+            new() { DispatchKey = dispatch, ConsoleOrigin = console, PublicOrigin = portal, OwnerKey = OwnerKey };
+        Assert.True(Options(key, "https://console.test", "https://support.test").Valid(null));
+        Assert.False(Options(key, null, "https://support.test").Valid(null));
+        Assert.False(Options(key, "https://console.test/", "https://support.test").Valid(null));
+        Assert.False(Options(OwnerKey, "https://console.test", "https://support.test").Valid(null));
+        Assert.False(Options(null, "https://console.test", null).Valid(null));
+    }
+
+    [Fact]
     public async Task Forwards_only_after_current_member_and_agent_checks_without_storing_cases_or_images()
     {
         var ticket = Guid.NewGuid();
@@ -187,7 +262,8 @@ public sealed class ProfileSupportTests
         var report = await app.PostJsonAsync("/v1/reports", input, HttpStatusCode.Created);
         Assert.Equal(ticket.ToString("D"), report.Str("id"));
         Assert.Equal(owner.Sub, JsonDocument.Parse(remote.RequestBodies[0]).RootElement.Str("author"));
-        Assert.DoesNotContain("private context", remote.RequestBodies[0]);
+        var copy = JsonDocument.Parse(remote.RequestBodies[0]).RootElement.GetProperty("copy");
+        Assert.Equal(("private context", item.url), (copy.Str("context"), copy.Str("url")));
         Assert.Equal("own-content", (await app.PostJsonAsync("/v1/reports", input with { reporter = owner.Sub }, HttpStatusCode.BadRequest)).Code());
         var agentItem = item with { kind = "agent", id = agent };
         Assert.Equal("own-content", (await app.PostJsonAsync("/v1/reports",
