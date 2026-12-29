@@ -23,6 +23,7 @@ public sealed class ProfileSupportOptions
     public string Origin { get; set; } = "";
     public string? ServiceKey { get; set; }
     public string? OwnerKey { get; set; }
+    public string? DeletionReceiptKey { get; set; }
     public string? ReviewerKey { get; set; }
     /// <summary>Explicit legacy interoperability permission for direct consumers of personal subjects.</summary>
     public string[] SubjectProducts { get; set; } = [];
@@ -36,6 +37,8 @@ public sealed class ProfileSupportOptions
         if (OwnerKey != null && (!Key(OwnerKey) || OwnerKey == ServiceKey || OwnerKey == providerKey)) return false;
         if (ReviewerKey != null && (!Key(ReviewerKey) || ReviewerKey == OwnerKey || ReviewerKey == ServiceKey ||
             ReviewerKey == providerKey)) return false;
+        if (DeletionReceiptKey is { } proof && (!Key(proof) || proof == providerKey || proof == OwnerKey ||
+            proof == ReviewerKey || proof == ServiceKey)) return false;
         static bool ValidDigest(string digest) => digest.Length == 64 && digest.All(char.IsAsciiHexDigitLower);
         if (LegacyDisabled && (!Enabled || FreezeLegacy && RetireLegacy || OwnerKey == null || ReviewerKey == null ||
             !Uri.TryCreate(PublicOrigin, UriKind.Absolute, out var portal) || !string.IsNullOrEmpty(portal.UserInfo) ||

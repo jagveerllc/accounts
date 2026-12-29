@@ -19,6 +19,7 @@ public static class SupportOwnershipEndpoints
     public static void MapSupportOwnership(this IEndpointRouteBuilder app)
     {
         var settings = app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value;
+        if (settings.DeletionReceiptKey is { } key) DeletionReceiptEndpoint.Map(app, settings.InstanceId, key);
         if (settings.OwnerKey != null)
         {
             Map("owns", settings.OwnerKey);

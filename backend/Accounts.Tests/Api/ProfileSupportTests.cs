@@ -47,6 +47,56 @@ public sealed class ProfileSupportTests
         app.GetJsonAsync("/v1/report-decisions?after=" + after);
 
     [Fact]
+    public async Task Only_the_correct_queue_can_confirm_a_subsequent_account_and_issuer_deletion()
+    {
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var settings = new Dictionary<string, string?> { ["ProfileSupport:DeletionReceiptKey"] = key };
+        await using var factory = new AccountsApiFactory(settings);
+        var person = new TestUser(factory, "rita");
+        await person.MeAsync();
+        var client = factory.CreateClient();
+        var now = factory.Time.GetUtcNow();
+        var request = new { caseId = Guid.NewGuid(), verificationRevision = 3, subject = person.Sub, receivedAt = now.AddHours(-1) };
+        const string path = "/internal/privacy/v1/accounts/account-deletion/status";
+        client.DefaultRequestHeaders.Add("X-Processor-Key", OwnerKey);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path, request)).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-Processor-Key");
+        client.DefaultRequestHeaders.Add("X-Processor-Key", key);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path.Replace("accounts/", "east/"), request)).StatusCode);
+        async Task<JsonElement> Check() => await client.PostJsonAsync(path, request, HttpStatusCode.OK);
+        var pending = await Check();
+        Assert.Equal("pending", pending.Str("status"));
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("receipt").ValueKind);
+        await factory.WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AccountsDbContext>();
+            var account = await db.Accounts.SingleAsync(a => a.Sub == person.Sub);
+            account.MarkDeleted(now.UtcDateTime);
+            db.AccountDeletions.Add(Accounts.Domain.Accounts.AccountDeletion.For(account, now.UtcDateTime));
+            await db.SaveChangesAsync();
+            return true;
+        });
+        Assert.Equal("pending", (await Check()).Str("status"));
+        await factory.WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AccountsDbContext>();
+            (await db.AccountDeletions.SingleAsync()).IdentityDeleted(now.UtcDateTime);
+            await db.SaveChangesAsync();
+            return true;
+        });
+        var done = await Check();
+        Assert.Equal(4, done.EnumerateObject().Count());
+        Assert.Equal("fulfilled", done.Str("status"));
+        Assert.Equal(64, done.Str("receipt").Length);
+        Assert.DoesNotContain(person.Sub, done.GetRawText());
+        Assert.Equal(done.Str("receipt"), (await Check()).Str("receipt"));
+        Assert.Equal("pending", (await client.PostJsonAsync(path, request with { receivedAt = now.AddDays(1) }, HttpStatusCode.OK)).Str("status"));
+        client.DefaultRequestHeaders.Add("Origin", "https://browser.example.org");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.False(new ProfileSupportOptions { DeletionReceiptKey = key, OwnerKey = key }.Valid(null));
+    }
+
+    [Fact]
     public async Task Team_ownership_verification_is_separate_from_reporting_and_never_returns_member_details()
     {
         var settings = new Dictionary<string, string?>

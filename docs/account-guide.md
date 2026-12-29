@@ -125,3 +125,5 @@ If the menu doesn't have it, the people who run the app take reports in another 
 
 Did you get an email about a change that you didn't make? Tell the people who run the app, from a device that you trust. Never send
 anyone a password, a sign-in code or an invitation link.
+
+See [private account deletion receipts](privacy-receipts.md) for the optional, read-only Support check.
