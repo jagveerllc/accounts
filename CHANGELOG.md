@@ -4,7 +4,7 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
-## Unreleased
+## 0.35.0 (2026-12-29)
 
 - Accounts reads [app-owned product descriptors](docs/configuration.md#product-descriptors) for catalog validation,
   quota bounds, add-ons, paid features and serving rights. The installer includes only the selected contracts.
