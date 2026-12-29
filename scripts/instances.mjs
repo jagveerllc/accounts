@@ -170,12 +170,17 @@ export function validateRegistry(input) {
       failDuplicate(origins, origin, 'origin');
       failDuplicate(hosts, url(origin).hostname, 'Administration host');
     }
-    check(!ids.some(id => ['administrator', 'administration-api', 'support', 'support-api'].includes(id) ||
+    check(!ids.some(id => ['administrator', 'administration-api', 'support', 'support-api', 'general', 'administration-operator', 'administration-migrate', 'administration-support'].includes(id) ||
       hosts.has(url(input.instances[id].origin).hostname)), 'Administration client or host collision');
     check(reviewers.length <= 100 && ![operatorOrigin, internalOrigin].includes(url(source).origin),
       'Invalid Administration reviewers or source URL');
-    for (const link of [...Object.values(input.links), ...Object.values(input.config?.links ?? {})])
-      check(![operatorOrigin, internalOrigin].includes(url(link).origin), 'Private Administration link');
+    const privateHosts = [operatorOrigin, internalOrigin].map(origin => url(origin).hostname);
+    for (const config of [{ links: input.links }, input.config, ...Object.values(input.instances).map(app => app.config)]) {
+      const links = [...Object.values(config?.links ?? {}), ...(config?.navigation?.customLinks ?? []).map(link => link.url)];
+      for (const link of links)
+        check(!privateHosts.includes(url(link, true)?.hostname), 'Private Administration link');
+    }
+    check(!privateHosts.includes(url(source).hostname), 'Private Administration source link');
     ports.add(5290);
     ports.add(5291);
   }

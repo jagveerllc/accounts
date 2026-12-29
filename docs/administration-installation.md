@@ -44,3 +44,9 @@ issuer, clients, image and database backup prefix in `operations.json`. Store th
    active Team ownership, routing, preservation and mailbox coverage. Switch the existing support
    link only when that deployment is verified. Products still require explicit provider grants,
    a matching SDK and a reconciled migration before changing the source of moderation decisions.
+
+The public directory includes a general intake option. It lists individual instances only when
+installation admission and instance admission are open and the instance is listed. Never identify
+private installations in the general queue name. For private instances, use a protected Support
+deployment for member history and owner appeals before enabling in-app routing there. The renderer
+rejects links and custom navigation targeting either private host.

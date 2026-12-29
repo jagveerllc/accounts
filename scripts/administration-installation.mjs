@@ -29,7 +29,12 @@ export function administrationFiles(input, files) {
   services['administration-migrate'] = workload('migrate', 'operator');
   services['administration-operator'] = workload('operator', 'operator', 5290);
   services['administration-support'] = workload('support', 'support', 5291);
-  const queues = idsOf(input).map(id => ({ Id: id, Name: resolveInstance(input, id).config.instance.name }));
+  const instances = idsOf(input).map(id => resolveInstance(input, id));
+  const queue = app => ({ Id: app.id, Name: app.config.instance.name });
+  const general = { Id: 'general', Name: 'General support' };
+  const queues = [general, ...instances.map(queue)];
+  const publicQueues = [general, ...instances.filter(app => input.admission === 'open' &&
+    app.listed && app.config.instance.admission === 'open').map(queue)];
   const common = { Authority: issuer, SourceUrl: source, Providers: [] };
   const enabled = { Enabled: true, FallbackEmail: fallbackEmail };
   files['administration-operator.template.json'] = {
@@ -39,7 +44,7 @@ export function administrationFiles(input, files) {
   };
   files['administration-migrate.template.json'] = { Administration: common };
   files['administration-support.template.json'] = {
-    Administration: common, Support: { ...enabled, Public: true, Queues: queues,
+    Administration: common, Support: { ...enabled, Public: true, Queues: publicQueues,
       ...(admin.memberSignIn && { MemberClientId: 'support', MemberAudience: 'support-api' }) },
   };
   files['administration.values.json'] = {

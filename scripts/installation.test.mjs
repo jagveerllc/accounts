@@ -478,7 +478,19 @@ test('optional independent Administration and Support deployment carries no app 
   assert.equal(support.Support.Public, true);
   assert.equal(support.Support.MemberClientId, 'support');
   assert.equal(support.Support.FallbackEmail, admin.fallbackEmail);
-  assert.deepEqual(support.Support.Queues.map(q => q.Id), idsOf(input));
+  assert.deepEqual(support.Support.Queues.map(q => q.Id), ['general', ...idsOf(input)]);
+  const hidden = structuredClone(input);
+  for (const instance of Object.values(hidden.instances)) instance.listed = false;
+  const publicQueues = build(hidden)['administration-support.template.json'].Support.Queues;
+  assert.deepEqual(publicQueues, [{ Id: 'general', Name: 'General support' }]);
+  for (const config of [
+    { links: { support: admin.internalOrigin + '/secret' } },
+    { navigation: { customLinks: [{ label: 'Staff', url: admin.operatorOrigin + '/desk' }] } },
+  ]) {
+    const forbidden = structuredClone(input);
+    forbidden.instances[idsOf(input)[0]].config = config;
+    assert.throws(() => build(forbidden), /Private Administration link/);
+  }
   assert.doesNotMatch(JSON.stringify(support), /first-reviewer|operators.example|internal.example|assword|erviceKey/);
   assert.equal(files['administration-operator.template.json'].Support.Queues[0].Specialists.length, 2);
   assert.equal(files['operations.json'].administration.clients.length, 2);
