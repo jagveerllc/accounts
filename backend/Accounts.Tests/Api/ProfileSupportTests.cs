@@ -23,6 +23,7 @@ public sealed class ProfileSupportTests
     private static Dictionary<string, string?> Settings() => new()
     {
         ["ProfileSupport:Enabled"] = "true", ["ProfileSupport:ServiceKey"] = ServiceKey,
+        ["ProfileSupport:SubjectProducts:0"] = "ayrport",
         ["ProfileSupport:Origin"] = "https://support.test", ["ProfileSupport:OwnerKey"] = OwnerKey,
         ["App:ProductLinks:caxadia:AppUrl"] = "https://app.caxadia.test",
         ["App:ProductLinks:ayrport:AppUrl"] = "https://app.ayrport.test",
@@ -174,6 +175,9 @@ public sealed class ProfileSupportTests
         var hidden = Assert.Single((await Events(other)).GetProperty("events").EnumerateArray());
         Assert.True(hidden.GetProperty("hidden").GetBoolean());
         Assert.Equal(user.Sub, hidden.Str("sub"));
+        var minimal = Assert.Single((await Events(app)).GetProperty("events").EnumerateArray());
+        Assert.False(minimal.TryGetProperty("sub", out _));
+        Assert.Equal(personal, minimal.Str("itemId"));
         var first = hidden.GetProperty("id").GetInt64();
         Assert.True((await app.GetJsonAsync("/v1/profile-changes?after=0")).GetProperty("events").EnumerateArray()
             .Single(e => e.Str("profileId") == personal).GetProperty("profile").GetProperty("hidden").GetBoolean());
@@ -196,6 +200,7 @@ public sealed class ProfileSupportTests
             await mod.Client.PutJsonAsync("/api/moderation/profiles/" + personal, new { hidden = hide, reason = "Separate hold" }, HttpStatusCode.OK);
             var item = Assert.Single((await Events(app, cursor)).GetProperty("events").EnumerateArray());
             Assert.True(item.GetProperty("hidden").GetBoolean());
+            Assert.False(item.TryGetProperty("sub", out _));
             return item.GetProperty("id").GetInt64();
         }
         var second = await Local(true, first);

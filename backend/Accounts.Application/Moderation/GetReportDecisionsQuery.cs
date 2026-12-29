@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Accounts.Application.Abstractions;
+using Accounts.Application.Profiles;
+using Microsoft.Extensions.Options;
 using Accounts.Domain.Moderation;
 using Accounts.Domain.Workspaces;
 using FluentValidation;
@@ -34,7 +36,7 @@ public sealed class GetReportDecisionsQueryValidator : AbstractValidator<GetRepo
     }
 }
 
-public sealed class GetReportDecisionsQueryHandler(IAccountsDbContext db) : IRequestHandler<GetReportDecisionsQuery, ReportDecisionPage>
+public sealed class GetReportDecisionsQueryHandler(IAccountsDbContext db, IOptions<ProfileSupportOptions> support) : IRequestHandler<GetReportDecisionsQuery, ReportDecisionPage>
 {
     public async Task<ReportDecisionPage> Handle(GetReportDecisionsQuery request, CancellationToken cancellationToken)
     {
@@ -66,9 +68,12 @@ public sealed class GetReportDecisionsQueryHandler(IAccountsDbContext db) : IReq
                                     (c.Kind == ReportCase.ProfileKind || c.Kind == ReportCase.AgentKind)),
                             DecidedAt = r.ChangedAt
                         };
+        // A legacy-only installation retains its contract. New support deployments expose
+        // workspace identifiers by default, with subject disclosure controlled by the server.
+        var includeSubject = !support.Value.Enabled || support.Value.SubjectProducts.Contains(request.Product, StringComparer.Ordinal);
         var events = await legacy.Concat(projected).OrderBy(e => e.Id).Take(request.Limit)
             .Select(e => new ReportDecisionEvent(e.Id, e.Kind, e.ItemId,
-                e.Kind != ReportCase.ProfileKind ? null : db.Workspaces
+                !includeSubject || e.Kind != ReportCase.ProfileKind ? null : db.Workspaces
                     .Where(w => w.Id == e.ItemId && w.Kind == WorkspaceKind.Personal)
                     .SelectMany(w => w.Members).Join(db.Accounts, m => m.AccountId, a => a.Id, (_, a) => a.Sub)
                     .FirstOrDefault(),

@@ -18,6 +18,8 @@ public sealed class ProfileSupportOptions
     public string? ServiceKey { get; set; }
     public string? OwnerKey { get; set; }
     public string? ReviewerKey { get; set; }
+    /// <summary>Explicit legacy interoperability permission for direct consumers of personal subjects.</summary>
+    public string[] SubjectProducts { get; set; } = [];
     public bool AllowPrivateHttp { get; set; }
 
     public bool Valid(string? providerKey)
