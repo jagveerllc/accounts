@@ -69,6 +69,7 @@ public partial class PostgresMarketplaceTests
         Assert.Contains("Awaiting payout enrollment",pending.Values["details"]);
         // Who asks and where the title is, so that the reviewer can look at it.
         var handle = (await seller.Client.GetJsonAsync("/api/workspaces")).EnumerateArray().First().Str("slug");
+        Assert.EndsWith($" · sale · @{handle}",pending.Values["target"]);
         Assert.StartsWith($"@{handle} · ",pending.Values["details"]);
         Assert.Contains($"https://app.ayrport.test/stories/{Guid.ParseExact(work.Resource[6..],"N"):D} · ",pending.Values["details"]);
         Assert.Equal("return",Assert.Single(pending.Actions));

@@ -99,8 +99,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" => ["reinstate"],
                 _ => []
             };
-            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller",a.Account,a.Status,
-                $"@{a.Handle} · {a.Submitted:O} · US adult and rights attested · Agreement {a.Terms}" +
+            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller","@"+a.Handle,a.Status,
+                $"{a.Account} · {a.Submitted:O} · US adult and rights attested · Agreement {a.Terms}" +
                 (current ? "" : " · Verification or terms out of date") + $" · {a.Description} {a.Reason}",
                 actions) with { ScopeId = a.Account });
         }
@@ -134,8 +134,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" when eligible => ["restore"],
                 _ => []
             };
-            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",l.Resource,l.State,
-                $"@{l.Handle} · {l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · " +
+            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",$"{l.Label} · {l.Kind} · @{l.Handle}",l.State,
+                $"@{l.Handle} · {l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · {l.Resource} · " +
                 (Page(l) is { } page ? page + " · " : "") +
                 $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}" +
                 (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to set up payouts in Accounts before approval." : ""),

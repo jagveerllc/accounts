@@ -58,7 +58,7 @@ internal static class CreatorTest
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync(first.Sub);
         var row = (await service.ListAsync(first.Sub,resource,target)).Items.Single(i =>
-            (i.Id == target || i.Values["target"] == target) && i.Actions.Contains(action));
+            (i.Id == target || i.Values["details"].Contains(target)) && i.Actions.Contains(action));
         var proposed = new AdminChange(row.Id,row.Revision,"Staff note",Guid.NewGuid(),value == null ? null :
             new() { [row.Id == "policy" ? "value" : "response"] = value });
         (await service.SendAsync(first.Sub,resource+"."+action,proposed)).EnsureSuccessStatusCode();

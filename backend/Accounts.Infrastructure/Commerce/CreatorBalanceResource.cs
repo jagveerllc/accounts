@@ -72,8 +72,8 @@ public sealed class CreatorBalanceResource(AccountsDbContext db, IOptions<Admini
             WHERE s.stripe_id IS NOT NULL AND ({query}='' OR s.owner_id={query} OR {SellerPrefix}||s.owner_id={query})
             ORDER BY s.suspended DESC,s.created_at,s.owner_id LIMIT 200
             """).ToListAsync(ct);
-        return sellers.Select(s => Row(SellerPrefix+s.Account,CatalogProposal.Digest(new { s.Account, s.Held }),"Payouts",s.Account,
-            s.Held ? "On hold" : "As they become due",$"@{s.Handle} · USD {s.Owed} cents not sent yet",
+        return sellers.Select(s => Row(SellerPrefix+s.Account,CatalogProposal.Digest(new { s.Account, s.Held }),"Payouts","@"+s.Handle,
+            s.Held ? "On hold" : "As they become due",$"{s.Account} · USD {s.Owed} cents not sent yet",
             [s.Held ? "payout" : "withhold"]) with { ScopeId = SellerPrefix + s.Account })
             .Concat(rows.Select(b => Row(b.Id.ToString(),CatalogProposal.Digest(b),"Closing balance",b.Seller,
             b.Amount < 0 ? "Reversal refused" : "Awaiting threshold",
