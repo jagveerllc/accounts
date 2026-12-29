@@ -31,6 +31,9 @@ public static class StartupTasks
         if (billing.Enabled && stripe.ApiKey.StartsWith("sk_live_", StringComparison.Ordinal))
             app.Logger.LogWarning("Stripe:ApiKey is a secret key with full access; use a restricted key (rk_live_...) instead");
         var market = app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value;
+        if (market is { Enabled: true, Live: false } && stripe.ApiKey.StartsWith("sk_", StringComparison.Ordinal))
+            app.Logger.LogWarning("The marketplace runs in test mode with a full Stripe:ApiKey. Try it with a restricted key (rk_test_...) before " +
+                "going live: only that shows whether a permission is missing");
         if (market is { Enabled: true, Live: true, CreatorMarketplace: true, AcceptOrders: true } && !stripe.AutomaticTax)
             app.Logger.LogWarning("Creators' titles are sold without sales tax: Stripe:AutomaticTax is off");
         if (market is { Enabled: true, Live: true, ReleaseTransfers: true, ReserveShares: false })
