@@ -35,7 +35,7 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
             ) AS "Value"
             """).SingleAsync(ct);
 
-    private sealed record Case(Guid Id, string Reason, string Message, string Status, int Revision, DateTime? Due,
+    private sealed record Case(Guid Id, string Label, string Reason, string Message, string Status, int Revision, DateTime? Due,
         string? Owner, string? Response, bool Appealed, string? Complaint, string? Decision, string Payments,
         long Gross, long Refunded, long Disputed, long Remaining, bool Uncertain,
         bool Requested, bool Guaranteed, bool Pending, bool Held);
@@ -45,7 +45,7 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
         // Distinct credits can overlap. Until reconciliation, subtract only the larger amount
         // per charge, never both. Include every payment revision in the approval fingerprint.
         var rows = await db.Database.SqlQuery<Case>($"""
-            SELECT c.order_id AS "Id",c.reason AS "Reason",c.message AS "Message",c.status AS "Status",
+            SELECT c.order_id AS "Id",coalesce(o.terms->'offer'->>'label','') AS "Label",c.reason AS "Reason",c.message AS "Message",c.status AS "Status",
               c.revision AS "Revision",c.due_at AS "Due",c.owner_id AS "Owner",c.response AS "Response",
               c.appealed_at IS NOT NULL AS "Appealed",
               original.message AS "Complaint",original.response AS "Decision",
@@ -67,7 +67,7 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
                 ORDER BY h.revision DESC LIMIT 1
             ) original ON true
             WHERE o.terms ? 'creator' AND (({query}='' AND c.due_at IS NOT NULL) OR c.order_id::text={query})
-            GROUP BY c.order_id,original.message,original.response ORDER BY c.due_at,c.order_id LIMIT 200
+            GROUP BY c.order_id,o.id,original.message,original.response ORDER BY c.due_at,c.order_id LIMIT 200
             """).ToListAsync(ct);
         var now = Now;
         static string Flag(bool value) => value ? "yes" : "no";
@@ -85,7 +85,7 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
                 (c.Appealed ? $" · Complaint: {c.Complaint} · Decision: {c.Decision} · Appeal: {c.Message}" : $" · Case: {c.Message}") +
                 (c.Response == null || c.Response == c.Decision ? "" : $" · Update: {c.Response}");
             var missingDecision = c.Appealed && (c.Complaint == null || c.Decision == null);
-            return Row(c.Id.ToString(), CatalogProposal.Digest(c), c.Reason, c.Id.ToString(), state, details,
+            return Row(c.Id.ToString(), CatalogProposal.Digest(c), c.Reason, c.Label, state, details,
                 c.Due == null || missingDecision ? [] : blocked ? ["respond"] : ["respond", "resolve"]) with { ScopeId = c.Id.ToString() };
         }).ToList();
     }

@@ -124,6 +124,7 @@ it('filters reused links exactly and refreshes the order pause before selling', 
   void page.refresh();
   await ready();
   expect(el.textContent).toContain('A tip gives you no additional access');
+  expect(el.textContent).not.toContain('before tax');
   expect(page.offers().map((x) => x.id)).toEqual(['tip']);
   await page.checkout(old);
 });
@@ -834,6 +835,7 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   await ready({ offers: [listed] });
   const button = () => el.querySelector<HTMLButtonElement>('[data-offer]')!;
   expect(button().disabled).toBe(true);
+  expect(el.textContent).toContain('before tax');
   expect(el.textContent).toContain(listed.license);
   await page.checkout(page.offers()[0]);
   http.expectNone(base + '/checkout');
@@ -1219,12 +1221,14 @@ it('shows payout recovery steps for an approved creator and refreshes readiness'
   http.expectOne(base + '/statement').flush([]);
   expect(el.textContent).toContain('New sales and tips are on hold');
   expect(el.textContent).toContain('Verification and account details');
+  expect(el.textContent).toContain('Set up your payouts with Stripe below.');
   void page.refresh();
   await ready({ ...approved, payoutStatus: 'unavailable' });
   expect(el.textContent).toContain('Refresh to check again before selling');
   void page.refresh();
   await ready({ ...approved, payoutStatus: 'ready' });
   expect(el.textContent).toContain('Your payout account is ready.');
+  expect(el.textContent).not.toContain('Set up your payouts');
   expect(el.textContent).not.toContain('on hold');
   void page.refresh();
   await ready({

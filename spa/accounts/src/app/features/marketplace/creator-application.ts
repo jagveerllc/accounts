@@ -67,8 +67,11 @@ export function canApply(program: CreatorProgram): boolean {
           } @else if (application.status === 'approved') {
             <p class="font-semibold">Approved</p>
             <p class="text-sm">
-              Complete payout verification with Stripe Connect. In Studio, open a title you own and
-              choose Sales and tips to set a price or accept tips.
+              @if (setUp()) {
+                Set up your payouts with Stripe below.
+              }
+              In Studio, open a title you own and choose Sales and tips to set a price or accept
+              tips.
             </p>
           } @else if (application.status === 'pending') {
             <p class="font-semibold">Awaiting operator review</p>
@@ -154,7 +157,11 @@ export function canApply(program: CreatorProgram): boolean {
 })
 export class CreatorApplication {
   readonly program = input.required<CreatorProgram>();
+  readonly payouts = input<string | null>();
   readonly busy = input.required<boolean>();
+  protected readonly setUp = computed(() =>
+    ['not-started', 'needs-attention'].includes(this.payouts() ?? 'not-started')
+  );
   readonly apply = output<SellerApplication>();
   protected readonly support = inject(APP_CONFIG).settings.supportOrigin;
   protected readonly date = formatDate;

@@ -207,6 +207,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             <app-creator-application
               class="mt-5 block"
               [program]="program"
+              [payouts]="data.payoutStatus"
               [busy]="busy()"
               (apply)="apply($event)"
             />
@@ -244,7 +245,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
                           ? 'per year'
                           : 'once'
                     }}
-                    before tax
+                    @if (offer.kind !== 'tip') {
+                      before tax
+                    }
                   </p>
                   @if (offer.termsVersion) {
                     <p class="hint">
@@ -252,10 +255,10 @@ export function stripeDestination(link: string, checkout: boolean): string {
                       pays processing fees.
                     </p>
                     <p class="mt-3 text-sm">{{ offer.license }}</p>
-                    <p class="hint mt-2">
-                      Stripe shows the final total including any applicable tax before payment.
-                    </p>
                     @if (offer.kind !== 'tip') {
+                      <p class="hint mt-2">
+                        Stripe shows the final total including any applicable tax before payment.
+                      </p>
                       <!-- Some states want this apart from every other term. -->
                       <div class="mt-4 text-sm">
                         <label class="flex items-start gap-2">
