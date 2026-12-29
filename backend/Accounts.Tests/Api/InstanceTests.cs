@@ -371,6 +371,66 @@ public sealed class InstanceTests
             .Which.Code.Should().Be("sales-closed");
     }
 
+    [Fact]
+    public async Task Billing_cannot_stop_while_usage_reporting_or_meter_reconciliation_is_pending()
+    {
+        await using var setup = BillingSetup.Create();
+        var id = await new TestUser(setup.Factory, "Meter").PersonalIdAsync();
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var now = setup.Factory.Time.GetUtcNow().UtcDateTime;
+            var db = services.GetRequiredService<IAccountsDbContext>();
+            var period = OnDemandPeriod.Create(id, now.AddDays(-31), now.AddDays(-1));
+            period.Add(5 * OnDemandPeriod.MicrosPerCent);
+            var report = period.QueueReport(now)!;
+            db.OnDemandPeriods.Add(period);
+            db.MeterEventReports.Add(report);
+            await db.SaveChangesAsync(default);
+            var guard = ActivatorUtilities.CreateInstance<InstanceBindings>(services,
+                Microsoft.Extensions.Options.Options.Create(new BillingOptions()));
+            Task Disable() => guard.StartAsync(default);
+            await FluentActions.Invoking(Disable).Should().ThrowAsync<InvalidOperationException>().WithMessage("*metered usage*");
+            report.MarkReported(now);
+            await db.SaveChangesAsync(default);
+            await FluentActions.Invoking(Disable).Should().ThrowAsync<InvalidOperationException>().WithMessage("*metered usage*");
+            period.Reconcile(5, now);
+            await db.SaveChangesAsync(default);
+            await Disable();
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Billing_cannot_stop_before_both_unwanted_subscription_remedies_finish(bool bound, bool refundFirst)
+    {
+        await using var setup = bound ? BillingSetup.Create(Settings(), extension: Instances) : BillingSetup.Create();
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var now = setup.Factory.Time.GetUtcNow().UtcDateTime;
+            var db = services.GetRequiredService<IAccountsDbContext>();
+            var row = DuplicateSubscription.Detect("sub_unwanted", "ws_removed", now, UnwantedSubscriptionReason.DeletedWorkspace);
+            db.DuplicateSubscriptions.Add(row);
+            await db.SaveChangesAsync(default);
+            var guard = ActivatorUtilities.CreateInstance<InstanceBindings>(services,
+                Microsoft.Extensions.Options.Options.Create(new BillingOptions()));
+            Task Disable() => guard.StartAsync(default);
+            await FluentActions.Invoking(Disable).Should().ThrowAsync<InvalidOperationException>().WithMessage("*unwanted subscriptions*");
+            if (refundFirst) row.MarkRefunded(true, now);
+            else row.MarkCanceled(now);
+            await db.SaveChangesAsync(default);
+            await FluentActions.Invoking(Disable).Should().ThrowAsync<InvalidOperationException>().WithMessage("*unwanted subscriptions*");
+            if (refundFirst) row.MarkCanceled(now);
+            else row.MarkRefunded(true, now);
+            await db.SaveChangesAsync(default);
+            await Disable();
+            return true;
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

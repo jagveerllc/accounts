@@ -74,7 +74,9 @@ An instance's `CommerceState`:
 
 A local checkout deadline schedules a provider check. Keep the current release running until
 Accounts confirms expiry or processes the payment. The same check applies before disabling
-billing on a bound installation. Before disabling the marketplace, reconcile refund requests for
+billing, including on legacy installations. Wait for both refund reconciliation and
+cancellation of unwanted subscriptions, including those associated with deleted workspaces. Allow metered
+usage reporting and reconciliation to finish. Before disabling the marketplace, reconcile refund requests for
 individual charges and older requests filed against whole orders, including settled payments.
 Verify the [operator queue and financial statement](marketplace.md#reconcile-and-recover) before
 closing a request. Do not clear session identifiers or edit the journal to force retirement.

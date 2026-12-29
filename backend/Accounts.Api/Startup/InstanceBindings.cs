@@ -34,10 +34,19 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
         // Legacy catalogs can still have orders. Removing their product or turning the market
         // off must not lose a pending payment or a buyer's existing right to access.
         if (!marketplace.Value.Enabled) await CheckPurchasesAsync(db, [], true, ct);
+        if (!billing.Value.Enabled && await db.DuplicateSubscriptions.AnyAsync(
+                d => d.RefundedAt == null || d.CanceledAt == null, ct))
+            throw new InvalidOperationException(
+                "Keep billing enabled until unwanted subscriptions have confirmed refunds and cancellations.");
+        if (!billing.Value.Enabled &&
+            (await db.MeterEventReports.AnyAsync(r => r.ReportedAt == null && r.AbandonedAt == null, ct) ||
+             await db.OnDemandPeriods.AnyAsync(p => p.ReconciledAt == null && p.QueuedCents > 0, ct)))
+            throw new InvalidOperationException("Keep billing enabled until outstanding metered usage is reconciled.");
         if (!catalog.HasInstanceBindings)
         {
             if (await db.SystemStates.AnyAsync(s => s.Key == Prefix + "installation", ct))
                 throw new InvalidOperationException("This database already contains instance bindings. Restore the instance catalog.");
+            if (!billing.Value.Enabled) await CheckObligationsAsync(db, ct);
             return;
         }
         CheckOrigins();
