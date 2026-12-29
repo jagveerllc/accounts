@@ -22,11 +22,13 @@ import {
   MarketplaceOrder,
   MarketplaceStore,
   OrderAction,
+  OrderSupportRequest,
   SellerApplication,
 } from '@/core/services/marketplace-api';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { CreatorApplication, canApply } from './creator-application';
 import { MarketplaceOperator } from './marketplace-operator';
+import { canViewSupport, OrderSupport, supportAction } from './order-support';
 
 interface StripeSession {
   create(name: string): HTMLElement;
@@ -86,7 +88,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
 
 @Component({
   selector: 'app-marketplace-page',
-  imports: [RouterLink, CreatorApplication, MarketplaceOperator],
+  imports: [RouterLink, CreatorApplication, MarketplaceOperator, OrderSupport],
   template: `
     <div class="page page-narrow">
       <header class="page-header">
@@ -245,7 +247,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             <h2 id="orders" class="section-title mb-4">
               {{
                 library()
-                  ? 'Your purchase library'
+                  ? 'Your purchases and tips'
                   : memberships()
                     ? 'Your open memberships'
                     : 'Purchases and earnings'
@@ -269,7 +271,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   [disabled]="busy()"
                   (click)="loadLibrary()"
                 >
-                  Purchase library
+                  Purchases and tips
                 </button>
               }
               @if (!memberships()) {
@@ -285,13 +287,14 @@ export function stripeDestination(link: string, checkout: boolean): string {
             </div>
             @if (data.creatorProgram) {
               <p class="hint mb-3">
-                For missing access or refund exceptions, contact
+                For help with a purchase or tip, choose Get order help on the receipt. If you cannot
+                find your order, contact
                 @if (support) {
                   <a class="link" [href]="support" rel="noreferrer">Support</a>
                 } @else {
                   the operator
                 }
-                with your order ID.
+                with your order ID if available.
               </p>
             }
             @if (returned()) {
@@ -444,12 +447,28 @@ export function stripeDestination(link: string, checkout: boolean): string {
                     </div>
                   }
                 }
+                @if (canViewSupport(order)) {
+                  <app-order-support
+                    [order]="order"
+                    [busy]="busy()"
+                    (send)="requestSupport(order, $event)"
+                  />
+                } @else if (order.creator && !order.buyer) {
+                  @switch (order.support_notice) {
+                    @case ('open') {
+                      <p class="hint mt-2">A support case is open for this order.</p>
+                    }
+                    @case ('closed') {
+                      <p class="hint mt-2">The support case for this order is closed.</p>
+                    }
+                  }
+                }
               </article>
             } @empty {
               <p class="hint">
                 {{
                   library()
-                    ? 'No more purchases.'
+                    ? 'No more purchases or tips.'
                     : memberships()
                       ? 'No more memberships.'
                       : 'No orders yet.'
@@ -463,7 +482,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
                 [disabled]="busy()"
                 (click)="loadLibrary(library()?.at(-1)?.id)"
               >
-                Older purchases
+                Older purchases and tips
               </button>
             }
             @if (memberships()?.length === 100) {
@@ -598,6 +617,8 @@ export class MarketplacePage implements OnDestroy {
     );
   });
   readonly accepted = signal<MarketplaceOffer | null>(null);
+  readonly canViewSupport = canViewSupport;
+  private libraryAfter?: string;
   readonly library = signal<MarketplaceOrder[] | null>(null);
   readonly memberships = signal<MarketplaceOrder[] | null>(null);
   readonly busy = this.requests.busy;
@@ -646,6 +667,10 @@ export class MarketplacePage implements OnDestroy {
         return 'This offer changed. Refresh to review the new price.';
       case 'order-exists':
         return 'Check your purchases before trying again. If an earlier checkout expired or its terms changed, allow a moment for verification, then refresh your orders.';
+      case 'support-changed':
+        return 'Your support request changed. Refresh your orders to see the latest decision.';
+      case 'order-not-found':
+        return 'This order is unavailable. Refresh your purchases and check the receipt.';
       case 'billing-unavailable':
         return 'Stripe isn’t answering right now. Refresh your orders before trying again.';
       default:
@@ -685,12 +710,61 @@ export class MarketplacePage implements OnDestroy {
   }
 
   loadLibrary(after?: string): Promise<void> {
+    return this.run(() => this.showLibrary(after));
+  }
+
+  private async showLibrary(after?: string): Promise<void> {
+    const account = this.me()?.id;
+    const page = await firstValueFrom(this.api.library(after));
+    if (!this.destroyed && account === this.me()?.id) {
+      this.recentOrders();
+      this.libraryAfter = after;
+      this.library.set(page);
+    }
+  }
+
+  requestSupport(order: MarketplaceOrder, request: OrderSupportRequest): Promise<void> {
+    const account = this.me()?.id;
+    const action = supportAction(order);
+    if (
+      !account ||
+      !action ||
+      !this.firstPayment(order) ||
+      request.revision !== (order.support?.revision ?? 0) ||
+      (action === 'new'
+        ? request.reason !== 'purchase' && (request.reason !== 'delivery' || order.kind === 'tip')
+        : request.reason !== action)
+    )
+      return Promise.resolve();
     return this.run(async () => {
-      const account = this.me()?.id;
-      const page = await firstValueFrom(this.api.library(after));
-      if (!this.destroyed && account === this.me()?.id) {
-        this.recentOrders();
-        this.library.set(page);
+      const inLibrary = !!this.library();
+      const after = this.libraryAfter;
+      try {
+        await firstValueFrom(this.api.requestSupport(order.id, request));
+      } catch (error) {
+        if (problemCode(error) !== 'validation') throw error;
+        this.message.set('Use 10–500 characters of plain text on one line and check your topic.');
+        return;
+      }
+      if (this.destroyed || account !== this.me()?.id) return;
+      const sent =
+        action === 'appeal'
+          ? 'Appeal submitted.'
+          : action === 'details'
+            ? 'Details submitted.'
+            : 'Support request submitted.';
+      try {
+        // Refresh both views so switching back to recent orders cannot offer a duplicate appeal.
+        await this.load();
+        if (inLibrary && !this.destroyed && account === this.me()?.id)
+          await this.showLibrary(after);
+        this.message.set(sent);
+      } catch (error) {
+        const next =
+          problemCode(error) === 'sign-in-needed'
+            ? this.failure(error)
+            : 'Refresh to see the latest status.';
+        this.message.set(sent + ' We couldn’t reload your purchases. ' + next);
       }
     });
   }

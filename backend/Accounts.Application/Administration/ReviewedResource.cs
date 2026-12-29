@@ -17,6 +17,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected IAccountsDbContext Database => db;
     protected DateTime Now => time.GetUtcNow().UtcDateTime;
     protected virtual bool External => false;
+    protected virtual bool RequiresIndependentReader => false;
     protected virtual bool CanPropose(AdministrationGrant grant) => true;
 
     /// <summary>Only known rejections before dispatch. Do not use for unknown provider outcomes.</summary>
@@ -109,12 +110,18 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
             .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
         rows.AddRange(audit.Select(d => Row(ReviewId(d), d.Fingerprint, "Audit", d.Target, d.Stage,
-            $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason)));
-        var page = rows.Skip(offset).Take(size).ToArray();
-        for (var i = 0; i < page.Length; i++)
-            if (page[i].Actions.Length > 0 && !await IndependentAsync(page[i].ScopeId, actor, ct))
-                page[i] = page[i] with { Actions = [] };
-        return new(page, offset + size < rows.Count
+            $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason) with { ScopeId = d.ScopeId }));
+        var page = new List<AdminItem>();
+        foreach (var row in rows.Skip(offset).Take(size))
+        {
+            if ((RequiresIndependentReader || row.Actions.Length > 0) && !await IndependentAsync(row.ScopeId, actor, ct))
+            {
+                // Private correspondence and staff notes must also be hidden on reviews and audit rows.
+                if (!RequiresIndependentReader) page.Add(row with { Actions = [] });
+            }
+            else page.Add(row);
+        }
+        return new(page.ToArray(), offset + size < rows.Count
             ? (offset + size).ToString(CultureInfo.InvariantCulture) : null);
     }
 

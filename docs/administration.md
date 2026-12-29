@@ -435,6 +435,22 @@ The same module exposes **Creator closing balances** as a separate resource. Use
 
 A later refund or chargeback can reverse a transfer after account deletion. The worker checks the original Stripe transfer against the stored operation, destination, currency and amount. It cannot issue a new payout through this recovery path. For a refused reversal, retry recovery through the payment review queue if appropriate. If recovery is exhausted after closure, two independent staff with `balances.absorb` can book the exact unpaid recovery as an operator loss. The second reviewer also needs `balances.approve`. Include the protected case and provider evidence references in each reason. This action moves no funds. It requires a first-attempt `balance_insufficient` refusal and no unconfirmed movement, open refund request or pending provider decision. Reconcile other refusals or mismatched transfers with the provider first. A later provider correction can unwind the loss in the journal.
 
+### Creator order support
+
+The `creators` module also publishes **Creator order support**. Refresh the manifest pin and explicitly grant
+`remedies.read` and the applicable action, `remedies.respond` for a progress update or `remedies.resolve`
+for a decision. The second person needs the same permissions and `remedies.approve`. A reviewer can
+decline a proposal with `remedies.reject`. Prepare four eligible people for a full case and appeal. The
+original decision makers cannot read or act on the appeal. The buyer, seller and current members of
+the seller workspace are excluded throughout.
+
+Check the queue by deadline each shift. Search an order UUID to see its current case and decision records.
+Use the staff reason for the private evidence reference and the response field for the buyer. Keep personal
+and payment details out of messages. An approved update assigns the proposer as owner, escalates the case
+and sets the next 48-hour response target. Coordinate payment issues in the finance queue. A support
+decision cannot grant access, initiate a payment or clear a hold. Confirm delivery and any refund outcome
+before resolving. Run the [pilot checks](creator-marketplace-pilot.md) to find overdue cases.
+
 ### Existing production marketplace
 
 Live review is a separate opt-in for an already bound installation. Neither this setting nor a

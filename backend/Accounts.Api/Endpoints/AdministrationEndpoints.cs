@@ -46,6 +46,7 @@ internal static class AdministrationEndpoints
                 throw new InvalidOperationException("Creator applications require delegated marketplace review.");
             services.AddScoped<IAdministrationResource, CreatorResource>();
             services.AddScoped<IAdministrationResource, CreatorBalanceResource>();
+            services.AddScoped<IAdministrationResource, CreatorRemedyResource>();
         }
         // This guard runs before the catalog baseline and the irreversible Support retirement marker,
         // even when workers are off or a test deployment points at a live database.

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Accounts.Api.Startup;
 using Accounts.Application.Commerce;
+using Microsoft.Extensions.Options;
 using Accounts.Application.Entitlements;
 using Accounts.Domain.Entitlements;
 using Accounts.Infrastructure.Commerce;
@@ -252,6 +254,41 @@ public partial class PostgresMarketplaceTests
             .Field("line_items[0][price_data][product_data][description]"));
         Assert.False((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
         Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray());
+        var path = $"{Market}/orders/{stub.Order}/support";
+        const string message = "I need help with this payment.";
+        await buyer.Client.PostJsonAsync(path, new { reason = "delivery", message }, HttpStatusCode.NotFound);
+        await buyer.Client.PostJsonAsync(path, new { reason = "purchase", message = "short" }, HttpStatusCode.BadRequest);
+        await buyer.Client.PostJsonAsync(path, new { reason = "purchase", message }, HttpStatusCode.Accepted);
+        const string history = Market + "/library?includeTips=true";
+        var receipt = (await buyer.Client.GetJsonAsync(history)).EnumerateArray().Single();
+        Assert.Equal("purchase", receipt.GetProperty("support").Str("reason"));
+        Assert.Empty((await buyer.Client.GetJsonAsync(history + "&after=" + stub.Order)).EnumerateArray());
+        var buyerData = (await buyer.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
+        var report = buyerData.GetProperty("support").EnumerateArray().Single();
+        Assert.Equal(message, report.Str("message"));
+        Assert.False(report.TryGetProperty("ownerId", out _));
+        var sellerData = (await creator.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
+        Assert.Empty(sellerData.GetProperty("support").EnumerateArray());
+
+        // A fully settled tip has no grant or remaining balance. Keep its open support case reachable.
+        await db.ScalarAsync("""
+            UPDATE market_orders SET closed=true;
+            UPDATE market_payments SET review=false,pending=false,entitled=false,transferred=payable;
+            UPDATE market_inbox SET processed_at=now() WHERE processed_at IS NULL
+            """);
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var store = services.GetRequiredService<AccountsDbContext>();
+            Assert.True(await MarketStore.HasOutstandingPurchasesAsync(store, ["ayrport"], false, default));
+            Assert.False(await MarketStore.HasOutstandingPurchasesAsync(store, ["another"], false, default));
+            var disabled = ActivatorUtilities.CreateInstance<InstanceBindings>(services,
+                Options.Create(new MarketplaceOptions { Enabled = true }));
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => disabled.StartAsync(default));
+            Assert.Contains("Keep creator support enabled", failure.Message);
+            await db.ScalarAsync("UPDATE market_support_cases SET status='resolved',due_at=NULL,revision=revision+1");
+            Assert.False(await MarketStore.HasOutstandingPurchasesAsync(store, [], true, default));
+            return true;
+        });
     }
     private static Task InspectCreatorOrders(BillingSetup setup) => setup.Factory.WithScopeAsync(async sp =>
     {

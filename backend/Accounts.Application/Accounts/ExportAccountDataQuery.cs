@@ -545,6 +545,7 @@ public sealed class ExportAccountDataQueryHandler : IRequestHandler<ExportAccoun
             JsonSerializerOptions.Web).WriteTo(json);
         await WriteRows("consents", _marketplace.ConsentsAsync(accountId));
         await WriteRows("listingRevisions", _marketplace.RevisionsAsync(accountId));
+        await WriteRows("support", _marketplace.SupportAsync(accountId));
         await WriteRows("quotes", _marketplace.QuotesAsync(accountId));
 
         async Task WriteRows<T>(string name, IAsyncEnumerable<T> rows)

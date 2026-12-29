@@ -51,7 +51,23 @@ export interface MarketplaceOffer {
   currency: string;
 }
 
+export interface OrderSupportRequest {
+  reason: 'delivery' | 'purchase' | 'appeal' | 'details';
+  message: string;
+  revision: number;
+}
+
 export interface MarketplaceOrder {
+  creator?: boolean;
+  support_notice?: 'open' | 'closed' | null;
+  support?: {
+    status: 'open' | 'escalated' | 'resolved' | 'appealed' | 'final';
+    can_add_details?: boolean;
+    revision: number;
+    due_at: string | null;
+    response: string | null;
+    reason: string;
+  } | null;
   product?: string;
   resource?: string;
   tax?: number | null;
@@ -177,7 +193,7 @@ export class MarketplaceApi {
   library(after?: string): Observable<MarketplaceOrder[]> {
     return this.http.get<MarketplaceOrder[]>(base + '/library', {
       ...this.silent,
-      params: after ? { after } : {},
+      params: after ? { after, includeTips: true } : { includeTips: true },
     });
   }
 
@@ -201,6 +217,10 @@ export class MarketplaceApi {
   act(order: string, action: OrderAction, receipt?: string): Observable<unknown> {
     const query = action === 'refund-request' && receipt ? `?receipt=${enc(receipt)}` : '';
     return this.post(`${base}/orders/${enc(order)}/${action}${query}`);
+  }
+
+  requestSupport(order: string, request: OrderSupportRequest): Observable<unknown> {
+    return this.post(`${base}/orders/${enc(order)}/support`, request);
   }
 
   enroll(country: string): Observable<unknown> {

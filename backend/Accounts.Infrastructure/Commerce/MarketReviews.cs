@@ -33,6 +33,7 @@ public sealed partial class MarketStore
                         NOT o.closed AND (o.subscription IS NOT NULL OR
                             NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id))
                         OR EXISTS (SELECT FROM requests WHERE order_id=o.id)
+                        OR EXISTS (SELECT FROM market_support_cases c WHERE c.order_id=o.id AND c.due_at IS NOT NULL)
                         OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
                         OR EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id AND (
                             p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())

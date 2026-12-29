@@ -35,7 +35,14 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
         // off must not lose a pending payment or a buyer's existing right to access.
         if (!marketplace.Value.Enabled) await CheckPurchasesAsync(db, [], true, ct);
         else if (db is DbContext context && context.Database.IsNpgsql())
+        {
+            if (!marketplace.Value.CreatorMarketplace && await context.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (SELECT FROM market_support_cases WHERE due_at IS NOT NULL) AS "Value"
+                """).SingleAsync(ct))
+                throw new InvalidOperationException(
+                    "Keep creator support enabled until open order cases are resolved. Pause new sales with AcceptOrders.");
             await MarketStore.CheckLegacyResourcesAsync(context, marketplace.Value, ct);
+        }
         if (!billing.Value.Enabled && await db.DuplicateSubscriptions.AnyAsync(
                 d => d.RefundedAt == null || d.CanceledAt == null, ct))
             throw new InvalidOperationException(

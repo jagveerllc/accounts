@@ -32,6 +32,16 @@ public partial class PostgresMarketplaceTests
         await buyer.Client.PostJsonAsync(path,null,HttpStatusCode.Accepted);
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='refund-request'"));
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE guaranteed_refund AND review"));
+        var initial = (await buyer.Client.GetJsonAsync(Market+"/library")).EnumerateArray().Single().GetProperty("support");
+        Assert.True(initial.GetProperty("can_add_details").GetBoolean());
+        var details = new { reason = "details", message = "The final stage fails to load.", revision = initial.GetProperty("revision").GetInt32() };
+        var supportPath = $"{Market}/orders/{stub.Order}/support";
+        await buyer.Client.PostJsonAsync(supportPath, details, HttpStatusCode.Accepted);
+        var updated = (await buyer.Client.GetJsonAsync(Market+"/library")).EnumerateArray().Single().GetProperty("support");
+        Assert.Equal(initial.Str("due_at"), updated.Str("due_at"));
+        Assert.False(updated.GetProperty("can_add_details").GetBoolean());
+        await buyer.Client.PostJsonAsync(supportPath,
+            new { details.reason, details.message, revision = updated.GetProperty("revision").GetInt32() }, HttpStatusCode.Conflict);
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         var page = await service.ListAsync("sub-operator","marketplace");
@@ -67,6 +77,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal("refund",Assert.Single(queue.Items.Single(i=>i.Values["kind"]=="payment").Actions));
         var receipt = (await buyer.Client.GetJsonAsync(Market+"/library")).EnumerateArray().Single();
         Assert.Equal("reopened",receipt.Str("refund_status"));
+        Assert.Equal("refund",receipt.GetProperty("support").Str("reason"));
         Assert.True(receipt.GetProperty("refund_guaranteed").GetBoolean());
         Assert.Single(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
     }

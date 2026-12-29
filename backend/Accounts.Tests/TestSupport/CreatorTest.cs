@@ -9,15 +9,22 @@ internal static class CreatorTest
 {
     public static Dictionary<string,string?> Settings()
     {
+        static AdministrationGrant Support(string actor) => new()
+        {
+            Subject = "sub-" + actor,
+            Permissions = ["remedies.read","remedies.respond","remedies.resolve","remedies.approve","remedies.reject"]
+        };
         static AdministrationGrant Grant(string actor) => new()
         {
             Subject = "sub-" + actor,
             Permissions = ["creators.read","creators.admit","creators.decline","creators.suspend","creators.reinstate",
                 "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
                 "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
+                .. Support(actor).Permissions,
                 "balances.read","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile"]
         };
-        var settings = ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"));
+        var settings = ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"),
+            Support("reader"), Support("support"), Support("appeals"));
         settings["Administration:ManageMarketplace"] = "true";
         settings["Marketplace:CreatorMarketplace"] = "true";
         settings["Marketplace:CreatorProducts:0"] = "ayrport";

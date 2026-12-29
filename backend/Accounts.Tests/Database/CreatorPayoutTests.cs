@@ -10,11 +10,12 @@ namespace Accounts.Tests.Database;
 
 public partial class PostgresMarketplaceTests
 {
-    [Fact]
+    [PostgresFact]
     public async Task CreatorListing_simultaneous_previews_share_inflight_checks_without_caching_approvals()
     {
         using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
-        await using var setup = stub.Start();
+        await using var db = TemporaryDatabase.Create();
+        await using var setup = stub.Start(db);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         stub.BeforeResponse = call =>

@@ -55,7 +55,7 @@ internal static class CatalogReviewCli
                         throw new InvalidDataException("Choose registered modules.");
                     if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
                     if (enabled.Contains("marketplace")) definitions.Add(MarketplaceResource.Definition);
-                    if (enabled.Contains("creators")) definitions.AddRange([CreatorResource.Definition, CreatorBalanceResource.Definition]);
+                    if (enabled.Contains("creators")) definitions.AddRange([CreatorResource.Definition, CreatorBalanceResource.Definition, CreatorRemedyResource.Definition]);
                     if (enabled.Contains("identity-support"))
                     {
                         if (enabled.Contains("identity")) throw new InvalidDataException("Choose one identity module.");

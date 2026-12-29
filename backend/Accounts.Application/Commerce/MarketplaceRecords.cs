@@ -28,6 +28,9 @@ public sealed record MarketplaceRevisionRecord(Guid Listing, string Product, str
     string ArtifactType, string Kind, string Version, string Label, long AmountUsdCents,
     int Revision, string Action, DateTime CreatedAt, string? CurrentState, string? Reason);
 
+public sealed record MarketplaceSupportRecord(Guid OrderId, int Revision, string Reason, string Message,
+    string Status, string? Response, DateTime UpdatedAt, DateTime? DueAt);
+
 public sealed record MarketplaceQuoteRecord(Guid Listing, string Product, string Resource, int Revision,
     int PolicyRevision, DateTime ExpiresAt);
 
@@ -51,5 +54,6 @@ public interface IMarketplaceRecords
     Task<MarketplaceApplicationRecord?> ApplicationAsync(string accountId, CancellationToken cancellationToken);
     IAsyncEnumerable<MarketplaceConsentRecord> ConsentsAsync(string accountId);
     IAsyncEnumerable<MarketplaceRevisionRecord> RevisionsAsync(string accountId);
+    IAsyncEnumerable<MarketplaceSupportRecord> SupportAsync(string accountId);
     IAsyncEnumerable<MarketplaceQuoteRecord> QuotesAsync(string accountId);
 }

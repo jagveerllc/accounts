@@ -237,7 +237,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
     }
 
     public async Task<JsonElement> History(string account, bool admin, CancellationToken ct,
-        bool membershipsOnly = false, Guid? after = null, bool libraryOnly = false)
+        bool membershipsOnly = false, Guid? after = null, bool libraryOnly = false, bool includeTips = false)
     {
         // One row per open buyer subscription so renewals and unrelated sales can
         // never push the cancellation control out of reach. Page by immutable order ID.
@@ -254,6 +254,12 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 o.terms->'creator'->>'license' AS license,o.terms->'creator'->>'termsVersion' AS terms_version,
                 o.terms->'offer'->'revision' AS revision,o.terms->'refundDays' AS refund_days,
                 p.remedy_total,
+                CASE WHEN o.buyer=$1 AND sc.order_id IS NOT NULL THEN jsonb_build_object(
+                    'reason',sc.reason,'status',sc.status,'revision',sc.revision,'due_at',sc.due_at,
+                    'can_add_details',NOT sc.buyer_details AND sc.due_at IS NOT NULL AND sc.appealed_at IS NULL,
+                    'response',sc.response) END AS support,
+                CASE WHEN o.seller=$1 AND sc.order_id IS NOT NULL THEN
+                    CASE WHEN sc.due_at IS NULL THEN 'closed' ELSE 'open' END END AS support_notice,
                 CASE WHEN o.buyer=$1 OR $2 THEN coalesce(p.refund_requested_at,request.created_at) END AS refund_requested_at,
                 CASE WHEN o.buyer=$1 OR $2 THEN p.guaranteed_refund END AS refund_guaranteed,
                 CASE WHEN (o.buyer=$1 OR $2) AND p.charge IS NOT NULL THEN CASE
@@ -280,12 +286,13 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_amount END AS balance_amount,
                 CASE WHEN $2 OR o.seller=$1 THEN p.exchange_rate END AS exchange_rate
               FROM market_orders o LEFT JOIN market_payments p ON p.order_id=o.id
+              LEFT JOIN market_support_cases sc ON sc.order_id=o.id
               LEFT JOIN market_audit request ON request.reference=p.charge AND request.action='refund-request'
               WHERE (o.seller=$1 OR o.buyer=$1 OR $2)
-                AND (NOT $5 OR (o.buyer=$1 AND o.kind='sale' AND p.paid_at IS NOT NULL AND
+                AND (NOT $5 OR (o.buyer=$1 AND (o.kind='sale' OR ($6 AND o.kind='tip' AND o.terms ? 'creator')) AND p.paid_at IS NOT NULL AND
                     ($4::uuid IS NULL OR (p.paid_at,o.id)<(
                        SELECT past.paid_at,prev.id FROM market_orders prev JOIN market_payments past ON past.order_id=prev.id
-                       WHERE prev.id=$4 AND prev.buyer=$1 AND prev.kind='sale' ORDER BY past.paid_at DESC LIMIT 1))))
+                       WHERE prev.id=$4 AND prev.buyer=$1 AND (prev.kind='sale' OR ($6 AND prev.kind='tip' AND prev.terms ? 'creator')) ORDER BY past.paid_at DESC LIMIT 1))))
                 AND (NOT $3 OR (o.buyer=$1 AND NOT o.closed AND o.subscription IS NOT NULL
                   AND ($4::uuid IS NULL OR o.id>$4) AND p.charge IS NOT DISTINCT FROM (
                     SELECT latest.charge FROM market_payments latest WHERE latest.order_id=o.id
@@ -294,7 +301,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN $5 THEN o.id END DESC,o.created_at DESC,p.paid_at DESC
               LIMIT CASE WHEN $5 THEN 50 ELSE 100 END
             ) page
-            """, ct, account, admin, membershipsOnly, after, libraryOnly);
+            """, ct, account, admin, membershipsOnly, after, libraryOnly, includeTips);
         return JsonSerializer.Deserialize<JsonElement>((string)data!);
     }
 

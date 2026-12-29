@@ -786,7 +786,7 @@ it('opens active licenses from paged library receipts and tracks requests by rec
   };
   const first = page.loadLibrary();
   http
-    .expectOne(base + '/library')
+    .expectOne(base + '/library?includeTips=true')
     .flush(Array.from({ length: 50 }, (_, i) => ({ ...book, id: 'order' + i, entitled: i === 0 })));
   await first;
   await settle();
@@ -799,15 +799,251 @@ it('opens active licenses from paged library receipts and tracks requests by rec
   expect(page.titleUrl({ ...order, resource: 'title-../../admin' })).toBeNull();
   expect(page.titleUrl({ ...order, product: 'other' })).toBeNull();
   const button = [...el.querySelectorAll('button')].find(
-    (b) => b.textContent.trim() === 'Older purchases'
+    (b) => b.textContent.trim() === 'Older purchases and tips'
   )!;
   button.click();
   http
-    .expectOne(base + '/library?after=order49')
+    .expectOne(base + '/library?after=order49&includeTips=true')
     .flush([{ ...book, refund_requested_at: '2026-12-19T13:22:14Z' }]);
   await settle();
   expect(el.textContent).toContain('Refund requested');
   expect(page.canAct(page.library()![0], 'refund-request')).toBe(false);
+});
+
+describe('buyer order support', () => {
+  const paid = {
+    ...purchase,
+    kind: 'sale',
+    recurring: false,
+    artifact_type: 'game',
+    receipt: 'receipt',
+    paid_at: '2026-12-18T13:22:14Z',
+    entitled: false,
+  };
+  const support = {
+    status: 'open',
+    reason: 'delivery',
+    revision: 1,
+    response: null,
+    due_at: '2027-01-03T10:00:00Z',
+  };
+  const route = { url: base + '/orders/' + paid.id + '/support', method: 'POST' };
+  function enterMessage(el: HTMLElement, value: string) {
+    const note = el.querySelector<HTMLInputElement>('app-order-support input')!;
+    note.value = value;
+    note.dispatchEvent(new Event('input'));
+  }
+
+  it('opens a delivery case from a historical receipt and refreshes the same library page', async () => {
+    const { el, page, http, ready, settle } = setup();
+    await ready({ acceptOrders: false });
+    void page.loadLibrary('old');
+    http.expectOne(base + '/library?after=old&includeTips=true').flush([paid]);
+    await settle();
+    el.querySelector<HTMLButtonElement>('app-order-support button')!.click();
+    await settle();
+    const topic = el.querySelector<HTMLSelectElement>('app-order-support select')!;
+    topic.value = 'delivery';
+    topic.dispatchEvent(new Event('change'));
+    const submit = el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!;
+    for (const invalid of ['         short', 'x'.repeat(501), 'access\tdenied']) {
+      enterMessage(el, invalid);
+      await settle();
+      expect(submit.disabled).toBe(true);
+    }
+    enterMessage(el, '  My game is locked.  ');
+    await settle();
+    submit.click();
+    submit.click();
+    const request = http.expectOne(route);
+    expect(request.request.body).toEqual({
+      reason: 'delivery',
+      message: 'My game is locked.',
+      revision: 0,
+    });
+    request.flush(null, { status: 202, statusText: 'Accepted' });
+    await settle();
+    await ready({ acceptOrders: false });
+    http.expectOne(base + '/library?after=old&includeTips=true').flush([{ ...paid, support }]);
+    await settle();
+    expect(el.textContent).toContain('Your request is under review');
+    expect(el.textContent).toContain('Response due');
+    expect(el.textContent).toContain('Request a refund');
+    expect(el.querySelector('app-order-support button')).toBeNull();
+  });
+
+  it('only offers payment help for tips and handles stale requests without resending', async () => {
+    const { el, page, http, ready, settle } = setup();
+    await ready();
+    void page.loadLibrary('older');
+    http
+      .expectOne(base + '/library?after=older&includeTips=true')
+      .flush([{ ...paid, kind: 'tip' }]);
+    await settle();
+    expect(el.textContent).toContain('Your purchases and tips');
+    expect(el.textContent).toContain('Tip sent');
+    el.querySelector<HTMLButtonElement>('app-order-support button')!.click();
+    await settle();
+    expect(el.querySelector('app-order-support select')).toBeNull();
+    enterMessage(el, 'I was charged twice.');
+    await settle();
+    el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!.click();
+    const request = http.expectOne(route);
+    expect(request.request.body).toEqual({
+      reason: 'purchase',
+      message: 'I was charged twice.',
+      revision: 0,
+    });
+    request.flush({ code: 'support-changed' }, { status: 409, statusText: 'Conflict' });
+    await settle();
+    expect(el.textContent).toContain('Your support request changed');
+    expect(el.textContent).not.toContain('Support request submitted');
+  });
+
+  it('confirms acceptance even when the order refresh fails', async () => {
+    const { page, el, http, ready, settle } = setup();
+    await ready({ orders: [paid] });
+    const done = page.requestSupport(page.store()!.orders[0], {
+      reason: 'purchase',
+      message: 'I was charged twice.',
+      revision: 0,
+    });
+    http.expectOne(route).flush(null, { status: 202, statusText: 'Accepted' });
+    await settle();
+    http.expectOne(base).flush({}, { status: 403, statusText: 'Forbidden' });
+    await done;
+    await settle();
+    expect(el.textContent).toContain('Support request submitted.');
+    expect(el.textContent).toContain('Refresh to see the latest status.');
+    expect(el.querySelector('app-order-support button')).toBeNull();
+  });
+
+  it.each(['open', 'escalated'])(
+    'lets a buyer add details once to an automatic %s case',
+    async (status) => {
+      const { el, http, ready, settle } = setup();
+      const issue = { ...support, status, revision: 3, can_add_details: true };
+      await ready({ orders: [{ ...paid, support: issue }] });
+      const add = el.querySelector<HTMLButtonElement>('app-order-support button')!;
+      expect(add.textContent).toContain('Add details');
+      add.click();
+      await settle();
+      expect(el.textContent).toContain('original response deadline stays the same');
+      expect(el.querySelector('app-order-support select')).toBeNull();
+      enterMessage(el, 'The game stopped loading after checkout.');
+      await settle();
+      el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!.click();
+      const request = http.expectOne(route);
+      expect(request.request.body).toEqual({
+        reason: 'details',
+        message: 'The game stopped loading after checkout.',
+        revision: 3,
+      });
+      request.flush(null, { status: 202, statusText: 'Accepted' });
+      await settle();
+      await ready({
+        orders: [{ ...paid, support: { ...issue, revision: 4, can_add_details: false } }],
+      });
+      expect(el.textContent).toContain('Details submitted.');
+      expect(el.textContent).toContain('Response due');
+      expect(el.querySelector('app-order-support button')).toBeNull();
+    }
+  );
+
+  it('shows the buyer response as text and sends one appeal at the resolved revision', async () => {
+    const { el, http, ready, settle } = setup();
+    const decision = {
+      ...support,
+      due_at: null,
+      response: '<b>Access restored</b>',
+      revision: 4,
+      status: 'resolved',
+    };
+    await ready({ orders: [{ ...paid, support: decision }] });
+    expect(el.textContent).toContain(decision.response);
+    expect(el.querySelector('app-order-support b')).toBeNull();
+    expect(el.textContent).not.toContain('Response due');
+    const appeal = el.querySelector<HTMLButtonElement>('app-order-support button')!;
+    expect(appeal.textContent).toContain('Appeal decision');
+    appeal.click();
+    await settle();
+    enterMessage(el, 'Access is still missing.');
+    await settle();
+    el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!.click();
+    const request = http.expectOne(route);
+    expect(request.request.body).toEqual({
+      reason: 'appeal',
+      message: 'Access is still missing.',
+      revision: 4,
+    });
+    request.flush(null, { status: 202, statusText: 'Accepted' });
+    await settle();
+    await ready({
+      orders: [{ ...paid, support: { ...decision, revision: 5, status: 'appealed' } }],
+    });
+    expect(el.textContent).toContain('Your appeal is under review');
+    expect(el.querySelector('app-order-support button')).toBeNull();
+  });
+
+  it('shows only a generic open or closed notice to the seller of that order', async () => {
+    const { el, ready } = setup();
+    const sale = {
+      ...paid,
+      buyer: false,
+      creator: true,
+      payable: 0,
+      transferred: 0,
+      support: { ...support, status: 'escalated', response: 'Private buyer response' },
+    };
+    await ready({
+      orders: [
+        { ...sale, support_notice: 'open' },
+        { ...sale, id: 'tip', kind: 'tip', support_notice: 'closed' },
+        { ...sale, id: 'other', creator: false, support_notice: 'open' },
+        { ...sale, id: 'none', support_notice: null },
+        { ...paid, id: 'bought', creator: true, support_notice: 'closed' },
+      ],
+    });
+    const orders = el.querySelectorAll('#orders + div ~ article');
+    expect(orders[0].textContent).toContain('A support case is open for this order.');
+    expect(orders[1].textContent).toContain('The support case for this order is closed.');
+    for (const row of [...orders].slice(2)) expect(row.textContent).not.toContain('support case');
+    expect(el.textContent).not.toContain('Private buyer response');
+    expect(el.textContent).not.toContain('escalated');
+    expect(el.textContent).not.toContain('Response due');
+    expect(el.querySelectorAll('app-order-support')).toHaveLength(1);
+  });
+
+  it('keeps cases private to paid creator buyers and prevents repeat appeals', async () => {
+    const { el, ready } = setup();
+    await ready({
+      orders: [
+        {
+          ...paid,
+          buyer: false,
+          payable: 0,
+          transferred: 0,
+          support: { ...support, response: 'Buyer only' },
+        },
+        { ...paid, id: 'legacy', artifact_type: null },
+        { ...paid, id: 'no-receipt', receipt: null },
+        { ...paid, id: 'pending', paid_at: null },
+        { ...paid, id: 'escalated', support: { ...support, status: 'escalated' } },
+        {
+          ...paid,
+          id: 'final',
+          support: { ...support, status: 'final', due_at: null, can_add_details: true },
+        },
+      ],
+    });
+    expect(el.querySelectorAll('app-order-support')).toHaveLength(2);
+    expect(el.textContent).not.toContain('Buyer only');
+    expect(el.textContent).toContain('escalated for further review');
+    expect(el.textContent).toContain('support decision is final');
+    expect(el.textContent).toContain('For a new problem, contact');
+    expect(el.textContent).toContain('operator support');
+    expect(el.querySelector('app-order-support button')).toBeNull();
+  });
 });
 
 it('hides the refund action and deadline after a final chargeback or combined remedy', async () => {

@@ -4,6 +4,8 @@ This optional extension lets creators apply, list work and set prices on an inst
 
 ## Set up a test
 
+Use the [pilot acceptance runbook](creator-marketplace-pilot.md) to qualify each release, check open orders and rehearse recovery.
+
 1. Configure the [marketplace](marketplace.md) on an isolated test database and apply Accounts migrations. Use a test platform account and test Connect credentials. Keep order acceptance and transfers off initially. Check the webhook endpoint, worker, installation binding and restricted key permissions.
 2. In the [example configuration](../deploy/marketplace.example.json) set `Enabled` and `CreatorMarketplace` to true. Leave `Live` false. Use a US operator and an approved, documented US creator and bank route with USD pricing and settlement. Its maximum delay must permit at least 14 days. Replace the example keys, use your installation ID and set `Offers` to an empty object if you only use creator listings. Static offers and their fees retain their own configuration.
 3. Set `CreatorProducts` to the exact product instance IDs that implement the listing and delivery checks. For example, use `["ayrport"]` for a single instance registered under that ID. Configure the product's service identity and enable its own marketplace integration. Avoid using a resource assigned to a static offer.
@@ -40,6 +42,21 @@ For overlapping remedies use **Marketplace review** to record the verified total
 A confirmed full chargeback satisfies a buyer's refund request and must not prompt another refund. A pending dispute keeps the payment on hold. Reconcile partial chargebacks and overlapping refunds with Stripe and document the buyer's remaining remedy. The service blocks additional automatic refunds on disputed creator payments.
 
 To pause new purchases, disable `AcceptOrders` while keeping the service, signed events, recovery and support operational. Keep approvals available for existing orders. Removing the feature or stopping workers is not a settlement procedure.
+
+## Help with an order
+
+Buyers can open **Purchases and tips** in Accounts to request help or read a reply on a paid creator
+order. The buyer must use the separate refund control to preserve the time of a refund request.
+A refund request, dispute or recovery hold can open or escalate a case automatically. Buyers can add
+details to an automatic case once without changing its deadline. Seller receipts show only whether
+the case is open or closed. These are in-app notices. The buyer’s data export includes the history
+of messages and decisions, excluding private staff notes.
+
+The [operator queue](administration.md#creator-order-support) uses a 48-hour response target for the
+pilot. Buyers can appeal a resolved decision once. Two other reviewers handle that appeal. Contact
+the installation operator for a new issue after a final decision. Keep the creator extension enabled
+while buyers can still appeal, even after open cases have been resolved. The startup guard blocks
+retirement or shutdown with an active case. Pausing orders preserves support and payment review.
 
 ## Interrupted checkout
 

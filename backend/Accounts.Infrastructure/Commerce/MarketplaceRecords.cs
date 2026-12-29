@@ -106,6 +106,15 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
             WHERE l.owner_id={accountId} ORDER BY r.created_at,l.id,r.revision
             """).AsAsyncEnumerable();
 
+    public IAsyncEnumerable<MarketplaceSupportRecord> SupportAsync(string accountId) =>
+        !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceSupportRecord>() :
+        db.Database.SqlQuery<MarketplaceSupportRecord>($"""
+            SELECT h.order_id AS "OrderId",h.revision AS "Revision",h.reason AS "Reason",h.message AS "Message",
+                h.status AS "Status",h.response AS "Response",h.updated_at AS "UpdatedAt",h.due_at AS "DueAt"
+            FROM market_support_history h JOIN market_orders o ON o.id=h.order_id
+            WHERE o.buyer={accountId} ORDER BY h.order_id,h.revision
+            """).AsAsyncEnumerable();
+
     public IAsyncEnumerable<MarketplaceQuoteRecord> QuotesAsync(string accountId) =>
         !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceQuoteRecord>() :
         db.Database.SqlQuery<MarketplaceQuoteRecord>($"""

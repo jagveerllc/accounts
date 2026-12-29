@@ -24,6 +24,7 @@ namespace Accounts.Api.Endpoints;
 public sealed record CreatorEnrollment(string Country);
 public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null,
     bool Adult = false, string? Country = null);
+public sealed record OrderSupportRequest(string? Reason, string? Message, int Revision);
 public sealed record ResolveRefundRequest(string? Reason);
 public sealed record ConfirmMovement(string? ProviderId);
 /// <param name="Revision">The payment's revision the operator saw; a newer one is refused.</param>
@@ -79,8 +80,8 @@ public static class MarketplaceEndpoints
             });
         });
 
-        signed.MapGet("/library", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
-            Results.Ok(await store.History(http.AccountId(), false, ct, libraryOnly: true, after: after)));
+        signed.MapGet("/library", async (Guid? after, bool? includeTips, HttpContext http, MarketStore store, CancellationToken ct) =>
+            Results.Ok(await store.History(http.AccountId(), false, ct, libraryOnly: true, after: after, includeTips: includeTips == true)));
 
         signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
@@ -121,6 +122,12 @@ public static class MarketplaceEndpoints
             }).ToArray());
         });
         signed.MapPost("/checkout", Checkout);
+        signed.MapPost("/orders/{id:guid}/support", async (Guid id,OrderSupportRequest request,HttpContext http,
+            MarketStore store,CancellationToken ct) =>
+        {
+            await store.RequestSupport(http.AccountId(),id,request.Reason,request.Message,request.Revision,ct);
+            return Results.Accepted();
+        }).WithMetadata(new RequestSizeLimitAttribute(4096));
         signed.MapPost("/orders/{id:guid}/refund-request", async (Guid id,string? receipt,HttpContext http,MarketStore store,CancellationToken ct) =>
             await store.RefundRequest(http.AccountId(),id,receipt,ct) ? Results.Accepted() : Results.NotFound());
         signed.MapPost("/orders/{id:guid}/cancel", async (Guid id,HttpContext http,MarketStore store,
