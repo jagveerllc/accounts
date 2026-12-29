@@ -37,9 +37,10 @@ COPY --chown=1000:0 themes/ /opt/keycloak/themes/
 # Browsers keep a theme's files for 30 days, at an address that changes only with Keycloak's version. With a hash of
 # our files in it, a new logo or colour shows at once.
 RUN cd /opt/keycloak/themes && v="$(cat */login/resources/*/* | sha256sum | cut -c1-12)" \
- && sed -i "s#css/jagveer.css css/accent.css#css/jagveer.css?v=$v css/accent.css?v=$v#" jagveer/login/theme.properties ayrport/login/theme.properties \
+ && sed -i "s#css/jagveer.css css/accent.css#css/jagveer.css?v=$v css/accent.css?v=$v#" jagveer/login/theme.properties ayrport/login/theme.properties administration/login/theme.properties \
  && sed -i "s#css/ayrport.css#css/ayrport.css?v=$v#" ayrport/login/theme.properties \
  && sed -i "s#css/instance.css#css/instance.css?v=$v#" instance/login/theme.properties \
+ && sed -i "s#css/administration.css#css/administration.css?v=$v#" administration/login/theme.properties \
  && sed -i "s#logo.svg#logo.svg?v=$v#" jagveer/login/resources/css/jagveer.css
 
 RUN mkdir -p /opt/keycloak/vault && /opt/keycloak/bin/kc.sh build

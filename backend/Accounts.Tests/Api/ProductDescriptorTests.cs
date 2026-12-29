@@ -214,6 +214,8 @@ public sealed class ProductDescriptorTests
     [InlineData("administration")]
     [InlineData("administrator")]
     [InlineData("administration-api")]
+    [InlineData("support")]
+    [InlineData("support-api")]
     public void Administration_identifiers_are_reserved_for_both_products_and_instances(string id)
     {
         var options = Read(Example.Replace("atelier", id, StringComparison.Ordinal));

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { idsOf, originsOf, typeOf, envKey, resolveInstance, validateRegistry, reservedName } from './instances.mjs';
 import { productFiles } from './product-deployment.mjs';
-import { administrationFiles } from './administration-installation.mjs';
+import { administrationClients, administrationFiles } from './administration-installation.mjs';
 import { compose } from './installation-compose.mjs';
 
 import { bundled, register, validateDeployment } from './deployment-profiles.mjs';
@@ -136,6 +136,7 @@ export function build(source, additions = {}) {
   const image = name => ({ tag: input.images.version, digest: input.images.digests[name] });
   const extra = [...new Set(ids.map(id => typeOf(input, id)).filter(id => !Object.hasOwn(bundled, id)))].sort();
   const issuer = input.identityOrigin + '/realms/jagveer';
+  const { ADMINISTRATOR: administrators, SUPPORT: support } = administrationClients(input);
   const identity = {
     global: globals, image: image('keycloak'), fullnameOverride: 'identity',
     keycloak: { hostname: input.identityOrigin, bootstrapAdmin: { existingSecret: 'identity-bootstrap' } },
@@ -147,6 +148,7 @@ export function build(source, additions = {}) {
       smtp: { host: input.smtp.host, auth: true, user: input.smtp.username,
         from: input.smtp.from, fromDisplayName: input.name, port: 587, starttls: true },
       clients: { accountCenter: { appUrls: [input.accountOrigin] } },
+      ...(input.administration && { administration: { consoleUrl: administrators, supportUrl: support ?? '' } }),
       instances: map((id, origin) => ({
         productId: typeOf(input, id), origin, name: resolveInstance(input, id, profiles).config.instance.name,
       })),

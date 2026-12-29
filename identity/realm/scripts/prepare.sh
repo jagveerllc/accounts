@@ -40,7 +40,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     *)
       if [[ -n $block ]]; then
         section+="$line"$'\n'
-      elif [[ $line == '      login_theme: jagveer' ]]; then
+      elif [[ $line == '      login_theme: jagveer' || $line == '      login_theme: administration' ]]; then
         printf '%s\n' '      login_theme: instance'
       elif [[ $line == 'loginTheme: jagveer' ]]; then
         printf '%s\n' 'loginTheme: instance'

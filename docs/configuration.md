@@ -335,7 +335,7 @@ Here is an example catalog for a single fictional app that serves exhibitions.
 - The descriptor keys are case-sensitive. `schemaVersion` defaults to 1. Unknown fields and other versions
   stop startup. Supply `id`, `features`, `limits` (including `members`) and `meters` even for an unmetered app.
   Use lowercase product and instance IDs. An instance ID cannot shadow another product.
-  `administrator`, `administration` and `administration-api` are reserved for the operator console.
+  `administrator`, `administration`, `administration-api`, `support` and `support-api` are reserved for Administration.
 - Every tier must include all descriptor limits and any additional `RequiredLimits` of the instance.
   The default range is 0 to 2,147,483,647 or `null` for unlimited. A rule can narrow the range, label the
   `unit` and forbid unlimited values. `usage` is reserved for the platform.

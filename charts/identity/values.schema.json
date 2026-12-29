@@ -440,6 +440,21 @@
             }
           }
         },
+        "administration": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Origins of Administration's console and of Support, without a slash at the end. Empty keeps the client off.",
+          "properties": {
+            "consoleUrl": {
+              "type": "string",
+              "pattern": "^(https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[1-9][0-9]{0,4})?)?$"
+            },
+            "supportUrl": {
+              "type": "string",
+              "pattern": "^(https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[1-9][0-9]{0,4})?)?$"
+            }
+          }
+        },
         "google": {
           "type": "object",
           "additionalProperties": false,

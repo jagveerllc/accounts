@@ -6,7 +6,7 @@ declare -A additional_products=()
 valid_id() {
   [[ $1 =~ ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$ && $1 != *--* ]] || return 1
   case $1 in
-    account|account-center|account-console|accounts|accounts-api|accounts-admin|administrator|administration|administration-api|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout) return 1 ;;
+    account|account-center|account-console|accounts|accounts-api|accounts-admin|administrator|administration|administration-api|support|support-api|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout) return 1 ;;
   esac
 }
 read_instances() {

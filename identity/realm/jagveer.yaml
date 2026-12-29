@@ -638,6 +638,78 @@ clients:
           introspection.token.claim: "true"
           userinfo.token.claim: "false"
 
+  # Administration (a separate, optional service): the operators' console, and Support, its site for everyone. Both are off until
+  # the installation says where they are. Administration's own list says who is an operator. The console asks for authentication
+  # level 2, which only the flow `administrator` below gives: a session of another app, or Google alone, doesn't get in.
+  - clientId: administrator
+    name: Administration
+    enabled: $(env:ADMINISTRATOR_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: "$(env:ADMINISTRATOR_ROOT_URL:-)"
+    baseUrl: /
+    redirectUris: $(env:ADMINISTRATOR_REDIRECT_URIS:-[])
+    webOrigins: ["+"]
+    authenticationFlowBindingOverrides:
+      browser: administrator
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:ADMINISTRATOR_POST_LOGOUT_REDIRECT_URIS:-)"
+      login_theme: administration
+      acr.loa.map: '{"1":1,"2":2}'
+      default.acr.values: "2"
+      minimum.acr.value: "2"
+    defaultClientScopes: [basic, acr, web-origins, profile]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: administration-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: administration-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "false"
+          userinfo.token.claim: "false"
+  - clientId: support
+    name: Support
+    enabled: $(env:SUPPORT_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: "$(env:SUPPORT_ROOT_URL:-)"
+    baseUrl: /
+    redirectUris: $(env:SUPPORT_REDIRECT_URIS:-[])
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:SUPPORT_POST_LOGOUT_REDIRECT_URIS:-)"
+      login_theme: jagveer
+    # No name and no address: Support knows people by their subject alone.
+    defaultClientScopes: [basic, web-origins]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: support-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: support-api
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "false"
+          userinfo.token.claim: "false"
+
   # The control plane API as a resource server. It never gets tokens itself.
   - clientId: accounts-api
     name: Accounts API
@@ -848,6 +920,61 @@ clients:
   # file would delete the client.
   - clientId: admin-cli
     directAccessGrantsEnabled: false
+
+# --- Sign-in of the operators ------------------------------------------------
+# The client `administrator` alone uses this flow. Each sign-in asks for the password (level 1) and then for a code of the
+# authenticator app (level 2), whoever is signed in already: both last 0 seconds. Someone without an authenticator app sets
+# one up at the first sign-in.
+authenticationFlows:
+  - alias: administrator
+    description: Operators of Administration, password and authenticator app each time
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - flowAlias: administrator password
+        requirement: CONDITIONAL
+        priority: 10
+        authenticatorFlow: true
+      - flowAlias: administrator authenticator app
+        requirement: CONDITIONAL
+        priority: 20
+        authenticatorFlow: true
+  - alias: administrator password
+    description: Level 1
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: administrator level 1
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: auth-username-password-form
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+  - alias: administrator authenticator app
+    description: Level 2
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: administrator level 2
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+authenticatorConfig:
+  - alias: administrator level 1
+    config: { loa-condition-level: "1", loa-max-age: "0" }
+  - alias: administrator level 2
+    config: { loa-condition-level: "2", loa-max-age: "0" }
 
 # --- Roles -------------------------------------------------------------------
 # No client has roles of its own: what a person may do is in Accounts and the

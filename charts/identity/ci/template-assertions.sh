@@ -217,6 +217,17 @@ expect_has "talks to the in-cluster Service" "$(env_of "$job" KEYCLOAK_URL)" \
   '"http://t-identity.ns.svc.cluster.local:8080"'
 expect_has "never deletes Keycloak's own client scopes or mappings" "$job" \
   "name: IMPORT_MANAGED_CLIENTSCOPE" "name: IMPORT_MANAGED_CLIENTSCOPEMAPPING" "value: no-delete"
+expect_has "nor a sign-in flow made by hand" "$(env_of "$job" IMPORT_MANAGED_AUTHENTICATIONFLOW)" "value: no-delete"
+expect_lacks "Administration's clients stay off without their addresses" "$job" "ADMINISTRATOR_" "SUPPORT_"
+console=$(rendered "${defaults[@]}" --show-only templates/config-cli-job.yaml \
+  --set realm.administration.consoleUrl=https://admin.example.com)
+expect_has "the console's address turns its client on" "$(env_of "$console" ADMINISTRATOR_ENABLED)" 'value: "true"'
+expect_has "with its one redirect address" "$(env_of "$console" ADMINISTRATOR_REDIRECT_URIS)" \
+  'value: "[\"https://admin.example.com/\"]"'
+expect_lacks "and leaves Support's off" "$console" "SUPPORT_"
+expect_has "Support's address turns its client on" "$(env_of "$(rendered "${defaults[@]}" --show-only templates/config-cli-job.yaml \
+  --set realm.administration.supportUrl=https://support.example.com)" SUPPORT_POST_LOGOUT_REDIRECT_URIS)" \
+  'value: "https://support.example.com/"'
 expect_has "redirect URIs derived from app URLs" "$(env_of "$job" CHAOX_REDIRECT_URIS)" \
   'value: "[\"https://app.chaox.example.com/auth/callback\"]"'
 expect_has "post-logout redirects derived from app URLs" "$(env_of "$job" CHAOX_POST_LOGOUT_REDIRECT_URIS)" \

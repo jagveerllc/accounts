@@ -299,7 +299,7 @@ checksum/config: {{ list .Values.keycloak .Values.database (include "identity.ho
 {{- end }}
 {{- $origins := list (include "identity.hostname" .) (first $clients.accountCenter.appUrls) }}
 {{- $products := list "arxtic" "ayrport" "biostox" "caxadia" "chaox" "xygnal" }}
-{{- $reserved := list "account" "account-center" "account-console" "accounts" "accounts-api" "accounts-admin" "administrator" "administration" "administration-api" "admin-cli" "admin-permissions" "keycloak" "broker" "realm-management" "security-admin-console" "master" "identity" "realm" "smtp-from" "all-apps" "credit" "on-demand" "constructor" "prototype" "web" "api" "configure-identity" "configure-admin" "check-clients" }}
+{{- $reserved := list "account" "account-center" "account-console" "accounts" "accounts-api" "accounts-admin" "administrator" "administration" "administration-api" "support" "support-api" "admin-cli" "admin-permissions" "keycloak" "broker" "realm-management" "security-admin-console" "master" "identity" "realm" "smtp-from" "all-apps" "credit" "on-demand" "constructor" "prototype" "web" "api" "configure-identity" "configure-admin" "check-clients" }}
 {{- range $product := $v.realm.additionalProducts }}
 {{- if or (not (regexMatch "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" $product)) (has $product $products) (has $product $reserved) (contains "--" $product) (hasSuffix "-service" $product) (hasSuffix "-post-logout" $product) }}
 {{- fail "Invalid additional instance product" }}

@@ -1,3 +1,4 @@
+import { administrationClients } from './administration-installation.mjs';
 import { envKey, physicalName, resolveInstance, typeOf } from './instances.mjs';
 import { proxies, settings } from './product-compose.mjs';
 
@@ -17,7 +18,8 @@ export function compose(input, config, ids, profiles) {
     KEYCLOAK_AVAILABILITYCHECK_ENABLED: 'true', KEYCLOAK_AVAILABILITYCHECK_TIMEOUT: '300s',
     IMPORT_FILES_LOCATIONS: '/config/jagveer.yaml', IMPORT_VARSUBSTITUTION_ENABLED: 'true',
     IMPORT_MANAGED_CLIENT: 'no-delete', IMPORT_MANAGED_CLIENTSCOPE: 'no-delete',
-    IMPORT_MANAGED_CLIENTSCOPEMAPPING: 'no-delete', IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY: 'false',
+    IMPORT_MANAGED_CLIENTSCOPEMAPPING: 'no-delete', IMPORT_MANAGED_AUTHENTICATIONFLOW: 'no-delete',
+    IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY: 'false',
     REALM_DISPLAY_NAME: input.name, GOOGLE_ENABLED: 'false', GOOGLE_CLIENT_ID: 'disabled',
     SMTP_HOST: input.smtp.host, SMTP_PORT: '587', SMTP_FROM: input.smtp.from,
     SMTP_FROM_DISPLAY_NAME: input.name, SMTP_USER: input.smtp.username,
@@ -33,6 +35,12 @@ export function compose(input, config, ids, profiles) {
     }
     variables[key + '_ROOT_URL'] = url;
     variables[key + '_REDIRECT_URIS'] = JSON.stringify([url + '/auth/callback']);
+    variables[key + '_POST_LOGOUT_REDIRECT_URIS'] = url + '/';
+  }
+  for (const [key, url] of Object.entries(administrationClients(input))) {
+    variables[key + '_ENABLED'] = 'true';
+    variables[key + '_ROOT_URL'] = url;
+    variables[key + '_REDIRECT_URIS'] = JSON.stringify([url + '/']);
     variables[key + '_POST_LOGOUT_REDIRECT_URIS'] = url + '/';
   }
   const api = {

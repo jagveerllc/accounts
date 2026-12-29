@@ -184,14 +184,17 @@ public class StripeGatewayTests
         (await gateway.CreateSubscriptionCheckoutAsync(new SubscriptionCheckout(customer, "ws_01jbx3w2k0acme000000000000",
             [new CheckoutLine("price_123", 3)], "https://account.example.com/ok", "https://account.example.com/cancel", true, "test-checkout",
             DateTime.UtcNow.AddMinutes(31)), default)).Url.Should().StartWith("https://");
-        (await gateway.ExpireCheckoutSessionAsync("cs_test_123", default)).Should().BeTrue();
+        // The sample session is not expired, so the call alone proves nothing.
+        (await gateway.ExpireCheckoutSessionAsync("cs_test_123", default)).Should().BeFalse();
         // The standalone sample invoice cannot prove a payment belongs to the requested subscription.
         await gateway.Invoking(g => g.GetLatestInvoicePaymentsAsync("sub_123", DateTime.UtcNow, default))
             .Should().ThrowAsync<BillingProviderException>().WithMessage("*invoice*");
         (await gateway.ListRefundsAsync("pi_123", default)).Should().OnlyContain(r => r.Id.StartsWith("re_"));
         await gateway.Invoking(g => g.RefundSubscriptionPaymentAsync("sub_123", "pi_123", 500, "duplicate", default)).Should().NotThrowAsync();
         await gateway.Invoking(g => g.RefundCheckoutPaymentAsync("cs_test_123", "pi_123", 500, default)).Should().NotThrowAsync();
-        (await gateway.ListOpenCheckoutSessionsAsync(customer, default)).Should().OnlyContain(id => id.StartsWith("cs_"));
+        // The sample session belongs to another customer.
+        await gateway.Invoking(g => g.ListOpenCheckoutSessionsAsync(customer, default))
+            .Should().ThrowAsync<BillingProviderException>().WithMessage("*open Checkout*");
         await gateway.Invoking(g => g.CancelSubscriptionNowAsync("sub_123", default)).Should().NotThrowAsync();
         var invoice = await gateway.GetInvoiceAsync("in_123", default);
         invoice!.Id.Should().Be("in_123");
