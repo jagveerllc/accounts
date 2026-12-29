@@ -11,7 +11,7 @@ public sealed partial class MarketStore
     private sealed record Move(Guid Id, string Charge, long Amount, string? Reverse, string Currency, long Settlement,
         bool FromBalance, bool Fresh = false);
 
-    private async Task<Move?> ClaimMove(string charge, ChargeState state, bool eligible, CancellationToken ct)
+    private async Task<Move?> ClaimMove(string charge, ChargeState state, bool eligible, string? verifiedTransfer, CancellationToken ct)
     {
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
@@ -21,7 +21,7 @@ public sealed partial class MarketStore
         await using (var cmd = Sql(db,"""
             SELECT payable-transferred-written_off,released,written_off FROM market_payments
             WHERE charge=$1 AND refunded=$2 AND disputed=$3 AND NOT review AND NOT pending
-              AND (payable<transferred+written_off OR (release_at<=now() AND (disputed=0 OR released) AND $4))
+              AND (payable<transferred+written_off OR written_off<0 OR (release_at<=now() AND (disputed=0 OR released) AND $4))
             FOR UPDATE
             """,charge,state.Refund,state.Disputed,eligible))
         await using (var due = await cmd.ExecuteReaderAsync(ct))
@@ -33,31 +33,41 @@ public sealed partial class MarketStore
         }
 
         if (state.BalanceCurrency is null || state.BalanceAmount <= 0) return null;
-        // A previous rounding decision is reversible. Undo it before trying to move
+        // Rounding and reviewed loss decisions are reversible. Undo it before trying to move
         // money Stripe never sent, or paying twice after a dispute is won.
         if (writtenOff != 0 && Math.Sign(writtenOff) != Math.Sign(outstanding))
         {
             var unwind = Math.Sign(outstanding) * Math.Min(Math.Abs(outstanding), Math.Abs(writtenOff));
             await WriteOff(db,charge,unwind,ct,unwind: true);
             outstanding -= unwind;
-            if (outstanding == 0)
+            // Undoing a loss is bookkeeping, never authority for a new payout.
+            if (outstanding == 0 || outstanding > 0 && !eligible)
             {
                 await tx.CommitAsync(ct);
                 return null;
             }
         }
+        if (outstanding > 0 && !eligible) return null;
         var settlement = BalanceConversion.Prorate(Math.Abs(outstanding),state.Amount,state.BalanceAmount);
         string? reverse = null, hold = null;
         var fromBalance = false;
         if (outstanding < 0)
         {
+            if (verifiedTransfer == null)
+            {
+                await Hold(db,charge,"recovery","No verified transfer to reverse",ct);
+                await tx.CommitAsync(ct);
+                return null;
+            }
             await using var target = Sql(db,"""
                 SELECT provider_id,amount-reversed,settlement-settlement_reversed FROM market_moves WHERE charge=$1 AND provider_id IS NOT NULL
-                AND amount>reversed ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+                AND amount>reversed ORDER BY created_at DESC,id LIMIT 1 FOR UPDATE
                 """,charge);
             await using var r = await target.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) return null;
             reverse = r.GetString(0);
+            // A concurrent worker may have settled this transfer since provider verification.
+            if (reverse != verifiedTransfer) return null;
             outstanding = -Math.Min(-outstanding,r.GetInt64(1));
             settlement = r.IsDBNull(2) || r.GetInt64(2) <= 0 ? 0 :
                 -BalanceConversion.Prorate(-outstanding, r.GetInt64(1), r.GetInt64(2));
@@ -139,8 +149,46 @@ public sealed partial class MarketStore
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         await using var forget = Sql(db,"DELETE FROM market_moves WHERE id=$1 AND provider_id IS NULL",move.Id);
-        if (await forget.ExecuteNonQueryAsync(ct) == 1) await Hold(db,move.Charge,"refused",reason,ct);
+        if (await forget.ExecuteNonQueryAsync(ct) == 1)
+        {
+            await Hold(db,move.Charge,"refused",reason,ct);
+            if (move.Fresh && move.Reverse != null && reason == "balance_insufficient")
+            {
+                // Only a first-attempt balance shortfall qualifies. Lookup misses, already-reversed
+                // transfers and generic rejections need provider reconciliation, not a write-off.
+                await using var record = Sql(db,"""
+                    INSERT INTO market_audit(actor,action,reference,note)
+                    SELECT 'system','reversal-refused',charge,$2::text FROM market_payments
+                    WHERE charge=$1 AND review AND hold='refused'
+                    """,move.Charge,move.Amount);
+                await record.ExecuteNonQueryAsync(ct);
+            }
+        }
         await tx.CommitAsync(ct);
+    }
+
+    // Reversals use the original order and original Stripe movement even if the seller
+    // has closed their account. Do not trust a re-enrollment or hold a lock during I/O.
+    private async Task<string?> VerifySource(MarketplaceStripe stripe,string charge,string seller,CancellationToken ct)
+    {
+        Move source;
+        string reference;
+        await using (var db = await Open(ct))
+        await using (var cmd = Sql(db,"""
+            SELECT id,provider_id,amount,currency,settlement,from_balance FROM market_moves
+            WHERE charge=$1 AND provider_id IS NOT NULL AND amount>reversed
+            ORDER BY created_at DESC,id LIMIT 1
+            """,charge))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            // A rounding write-off can be undone without a provider operation.
+            if (!await r.ReadAsync(ct)) return null;
+            reference = r.GetString(1);
+            source = new(r.GetGuid(0),charge,r.GetInt64(2),null,r.GetString(3),r.GetInt64(4),r.GetBoolean(5));
+        }
+        await stripe.VerifyMovement(source.Id,reference,null,seller,charge,source.FromBalance,
+            source.Settlement,source.Currency,ct);
+        return reference;
     }
 
     public async Task<bool> SettleAsync(MarketplaceStripe stripe, CancellationToken ct)
@@ -164,30 +212,32 @@ public sealed partial class MarketStore
             """,ct);
         Guid orderId;
         string charge;
+        bool recovery;
         await using (var db = await Open(ct))
         await using (var cmd = Sql(db,"""
             UPDATE market_payments SET retry_at=now()+interval '1 hour' WHERE charge=(
                 SELECT charge FROM market_payments p WHERE NOT review AND NOT pending AND retry_at <=now()
                   AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge
                     AND m.provider_id IS NULL AND (m.review OR m.retry_at>now() OR m.created_at<=now()-interval '20 hours')) AND
-                  (payable<transferred+written_off OR
+                  (payable<transferred+written_off OR (written_off<0 AND payable>transferred+written_off) OR
                     (payable>transferred+written_off AND release_at<=now() AND (disputed=0 OR released)
                       AND (p.payout_qualified_at IS NOT NULL OR NOT EXISTS (
                         SELECT FROM market_orders o WHERE o.id=p.order_id AND o.terms ? 'creator'))))
                 ORDER BY retry_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-            RETURNING charge,order_id
+            RETURNING charge,order_id,payable<transferred+written_off OR written_off<0
             """))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct)) return false;
             charge = r.GetString(0);
             orderId = r.GetGuid(1);
+            recovery = r.GetBoolean(2);
         }
         var order = await OrderAsync(orderId,ct) ?? throw new InvalidDataException();
         var t = order.Terms;
         if (t.Installation != _policy.InstallationId || t.Live != _policy.Live) throw new InvalidDataException();
-        var local = await SellerAsync(t.Offer.CreatorSub,ct);
-        if (local == null || local.OwnerId != order.Seller || local.StripeId != t.CreatorAccount)
+        var local = recovery ? null : await SellerAsync(t.Offer.CreatorSub,ct);
+        if (!recovery && (local == null || local.OwnerId != order.Seller || local.StripeId != t.CreatorAccount))
         {
             await using var db = await Open(ct);
             await Hold(db,charge,"recovery","Creator account unavailable",ct);
@@ -206,7 +256,18 @@ public sealed partial class MarketStore
             eligible = seller.Eligible(_policy,t.Country,t.Offer.Currency,delay);
         }
         var snapshot = await Refresh(stripe,order,charge,ct);
-        var move = await ClaimMove(charge,snapshot,eligible && !snapshot.Pending,ct);
+        string? source = null;
+        if (recovery && !snapshot.Pending)
+        {
+            try { source = await VerifySource(stripe,charge,t.CreatorAccount,ct); }
+            catch (InvalidDataException)
+            {
+                await using var db = await Open(ct);
+                await Hold(db,charge,"recovery","Original transfer did not match the order",ct);
+                return true;
+            }
+        }
+        var move = await ClaimMove(charge,snapshot,eligible && !snapshot.Pending,source,ct);
         if (move == null) return true;
         string reference;
         try
@@ -240,8 +301,8 @@ public sealed partial class MarketStore
         {
             await using var reversal = Sql(db,"""
                 UPDATE market_moves SET reversed=reversed-$2,settlement_reversed=settlement_reversed-$3
-                WHERE provider_id=$1 AND amount-reversed>=-$2 AND settlement-settlement_reversed>=-$3
-                """,m.Reverse,m.Amount,m.Settlement);
+                WHERE provider_id=$1 AND amount-reversed>=-$2 AND settlement-settlement_reversed>=-$3 AND charge=$4
+                """,m.Reverse,m.Amount,m.Settlement,m.Charge);
             if (await reversal.ExecuteNonQueryAsync(ct)!=1) throw new InvalidDataException();
         }
         await using var entry = Sql(db,"""

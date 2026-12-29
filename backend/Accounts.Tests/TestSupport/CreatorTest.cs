@@ -15,7 +15,7 @@ internal static class CreatorTest
             Permissions = ["creators.read","creators.admit","creators.decline","creators.suspend","creators.reinstate",
                 "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
                 "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
-                "balances.read","balances.qualify","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve"]
+                "balances.read","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile"]
         };
         var settings = ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"));
         settings["Administration:ManageMarketplace"] = "true";

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Accounts.Infrastructure.Persistence;
 using Accounts.Domain.Common;
@@ -20,6 +21,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         "Test mode only. Propose repairs or payment decisions for independent approval. Search the queue, orders and audit by reference.",
         new("release", "Request release", "Settle a held payment at the reviewed totals."),
         new("refund", "Request refund", "Refund the remaining balance of a held charge."),
+        new("reconcile", "Reconcile buyer remedy",
+            "Count overlapping refunds and chargebacks once. Enter the verified total and the case ID. No refund is sent.",
+            Fields: [new("remedy", "Distinct cents and evidence ID (e.g. 2000 case_42)", "text", true, 96)]),
         new("resolve", "Resolve refund request", "Close a buyer request after review. No money is moved."),
         new("retry", "Retry event", "Requeue a failed marketplace event."),
         new("recover", "Recover checkout", "Verify a missing checkout against the existing order.",
@@ -62,7 +66,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         string[] operations = !item.GetProperty("ready").GetBoolean() ? [] : kind switch
         {
             "payment" when payment.GetProperty("creatorDispute").GetBoolean() =>
-                payment.GetProperty("refundRequested").GetBoolean() ? [] : ["release"],
+                DisputeActions(payment),
             "payment" when payment.GetProperty("refundRequested").GetBoolean() => ["refund"],
             "payment" when payment.GetProperty("reason").GetString() != "pending" =>
                 payment.GetProperty("gross").GetInt64() > payment.GetProperty("refunded").GetInt64()
@@ -85,6 +89,34 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!,
             operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations)
             with { ScopeId = item.GetProperty("order_id").GetString() ?? "event-" + Id(item) };
+    }
+
+    private static string[] DisputeActions(JsonElement payment)
+    {
+        var requested = payment.GetProperty("refundRequested").GetBoolean();
+        var gross = payment.GetProperty("gross").GetInt64();
+        var refunded = payment.GetProperty("refunded").GetInt64();
+        if (Math.Max(refunded, payment.GetProperty("disputed").GetInt64()) == gross ||
+            payment.GetProperty("confirmedRemedy") is { ValueKind: JsonValueKind.Number } remedy && remedy.GetInt64() == gross)
+            return requested ? [] : ["release"];
+        if (requested || refunded > 0 && payment.GetProperty("confirmedRemedy").ValueKind == JsonValueKind.Null)
+            return ["reconcile"];
+        return refunded == 0 ? ["release"] : ["reconcile", "release"];
+    }
+
+    // The evidence reference is opaque. No customer details or documents enter the operator queue.
+    private static (long Total, string Evidence) Remedy(string? value, JsonElement payment)
+    {
+        if (payment.ValueKind != JsonValueKind.Object || value?.Split(' ') is not [var cents, var evidence] ||
+            !long.TryParse(cents, NumberStyles.None, CultureInfo.InvariantCulture, out var total) ||
+            evidence.Length is < 3 or > 80 || !evidence.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            throw Invalid();
+        var refunded = payment.GetProperty("refunded").GetInt64();
+        var disputed = payment.GetProperty("disputed").GetInt64();
+        if (total < Math.Max(refunded, disputed) || total > payment.GetProperty("gross").GetInt64() ||
+            total - disputed > refunded)
+            throw Invalid();
+        return (total, evidence);
     }
 
     private static string Detail(JsonElement item)
@@ -130,7 +162,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         if (!Guid.TryParse(scopeId, out var id)) return false;
         var order = await store.OrderAsync(id, ct);
         return order != null && order.Terms.Live == policy.Value.Live && order.Terms.Installation == policy.Value.InstallationId &&
-               order.Buyer != actor && order.Seller != actor;
+               order.Buyer != actor && order.Seller != actor &&
+               (order.Terms.Creator is not { } creator ||
+                !await Database.Members.AnyAsync(m => m.AccountId == actor && m.WorkspaceId == creator.WorkspaceId, ct));
     }
 
     private async Task<AdminItem> Current(JsonElement row, CancellationToken ct)
@@ -150,7 +184,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         {
             var order = await store.OrderAsync(id.GetGuid(), ct) ?? throw Stale();
             if (order.Terms.Live != policy.Value.Live || order.Terms.Installation != policy.Value.InstallationId ||
-                staff.Contains(order.Buyer) || staff.Contains(order.Seller)) throw Denied();
+                staff.Contains(order.Buyer) || staff.Contains(order.Seller) ||
+                order.Terms.Creator is { } creator && await Database.Members.AnyAsync(m =>
+                    staff.Contains(m.AccountId) && m.WorkspaceId == creator.WorkspaceId, ct)) throw Denied();
         }
         return row;
     }
@@ -158,10 +194,11 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     protected override async Task<AdminItem> VerifyAsync(string target, string action, string? value,
         string[] staffIds, CancellationToken ct)
     {
-        if (value != null && !value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw Invalid();
+        if (action != "reconcile" && value != null && !value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw Invalid();
         // These locks are held only through the short EF transaction that records the decision.
         // Re-read readiness after waiting for a payment worker or an earlier reviewer to finish.
         var row = await Target(target, staffIds, ct);
+        if (action == "reconcile") Remedy(value, row.GetProperty("payment"));
         var reference = row.GetProperty("reference").GetString()!;
         FormattableString sql = row.GetProperty("kind").GetString() switch
         {
@@ -205,6 +242,11 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
                     return;
                 case "refund":
                     await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
+                    return;
+                case "reconcile":
+                    var (total, evidence) = Remedy(request.Value, payment);
+                    await store.ReconcileDispute(approver, reference, payment.GetProperty("revision").GetInt32(),
+                        total, evidence, request.Id, stripe, ct);
                     return;
                 case "resolve":
                     if (await store.ResolveRefund(approver, reference, request.Reason, ct)) return;

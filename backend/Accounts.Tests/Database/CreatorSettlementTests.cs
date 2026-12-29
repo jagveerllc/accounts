@@ -19,6 +19,8 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(1712,await db.ScalarAsync("SELECT payable FROM market_payments"));
         Assert.Equal(200,await db.ScalarAsync("SELECT -operator_fee FROM market_journal"));
         Assert.Equal(88,await db.ScalarAsync("SELECT -processor_recovery FROM market_journal"));
+        // The stub creates the charge an hour before confirmation.
+        Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE paid_at>now()-interval '5 minutes'"));
         Assert.Equal(14,await db.ScalarAsync("SELECT extract(day FROM release_at-paid_at)::int FROM market_payments"));
         await db.ScalarAsync("UPDATE market_payments SET release_at=now()-interval '1 day',retry_at=now()");
         Assert.False(await Settle(setup));
@@ -46,6 +48,27 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=gross AND NOT entitled AND NOT review AND payable=0"));
         Assert.Equal(0,await db.ScalarAsync("SELECT sum(operator_fee+processor_recovery)::bigint FROM market_journal"));
         Assert.False((await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
+
+        // The provider initially confirmed the refund, then reported failure after the window.
+        await db.ScalarAsync("""
+            UPDATE market_payments SET paid_at=paid_at-interval '20 days';
+            UPDATE market_audit SET created_at=created_at-interval '20 days' WHERE action='refund-request'
+            """);
+        stub.Refunded=0;
+        await Changed(setup);
+        await Changed(setup);
+        Assert.Equal(1,await db.ScalarAsync("""
+            SELECT count(*) FROM market_payments WHERE guaranteed_refund AND review AND payable=1712
+              AND paid_at<now()-interval '19 days' AND refund_requested_at IS NOT NULL
+            """));
+        Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='refund-reopened'"));
+        var queue = await service.ListAsync("sub-operator","marketplace");
+        Assert.Empty(queue.Items.Single(i=>i.Values["kind"]=="refund-request").Actions);
+        Assert.Equal("refund",Assert.Single(queue.Items.Single(i=>i.Values["kind"]=="payment").Actions));
+        var receipt = (await buyer.Client.GetJsonAsync(Market+"/library")).EnumerateArray().Single();
+        Assert.Equal("reopened",receipt.Str("refund_status"));
+        Assert.True(receipt.GetProperty("refund_guaranteed").GetBoolean());
+        Assert.Single(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
     }
 
     private static async Task<(TestUser Seller, TestUser Buyer, QuoteRequest Request)> PayCreator(

@@ -58,6 +58,17 @@ export interface MarketplaceOrder {
   platform_fee?: number | null;
   balance_currency?: string | null;
   refund_requested_at?: string | null;
+  refund_status?:
+    | 'available'
+    | 'requested'
+    | 'reopened'
+    | 'resolved'
+    | 'refunded'
+    | 'chargeback'
+    | 'reconciled'
+    | null;
+  refund_guaranteed?: boolean | null;
+  remedy_total?: number | null;
   refund_days?: number;
   license?: string | null;
   terms_version?: string | null;

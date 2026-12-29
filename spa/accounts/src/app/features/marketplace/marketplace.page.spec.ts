@@ -775,6 +775,50 @@ it('opens active licenses from paged library receipts and tracks requests by rec
   expect(page.canAct(page.library()![0], 'refund-request')).toBe(false);
 });
 
+it('hides the refund action and deadline after a final chargeback or combined remedy', async () => {
+  const { el, ready } = setup();
+  const sale = {
+    ...purchase,
+    kind: 'sale',
+    recurring: false,
+    license: listed.license,
+    paid_at: '2026-12-18T13:22:14Z',
+    refund_days: 14,
+    receipt: 'receipt',
+  };
+  await ready({
+    orders: [
+      { ...sale, refund_status: 'chargeback' },
+      { ...sale, id: 'combined', refund_status: 'reconciled', refunded: 700, remedy_total: 1000 },
+    ],
+  });
+  expect(el.textContent).toContain('returned in full through a dispute');
+  expect(el.textContent).toContain('refund and dispute together covered the full payment');
+  expect(
+    Array.from(el.querySelectorAll('button')).map((button) => button.textContent?.trim())
+  ).not.toContain('Request a refund');
+  expect(el.textContent).not.toContain('Full refund request deadline');
+});
+
+it('shows a reopened refund with its original guarantee and no duplicate request', async () => {
+  const { el, ready } = setup();
+  await ready({
+    orders: [
+      {
+        ...purchase,
+        kind: 'sale',
+        recurring: false,
+        refund_requested_at: '2026-12-19T13:22:14Z',
+        refund_status: 'reopened',
+        refund_guaranteed: true,
+      },
+    ],
+  });
+  expect(el.textContent).toContain('under review again');
+  expect(el.textContent).toContain('original full refund guarantee still applies');
+  expect(el.textContent).not.toContain('Request a refund');
+});
+
 it('shows a creator the separate deductions, earnings and transfer timing', async () => {
   const { el, ready } = setup();
   await ready({

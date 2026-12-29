@@ -21,7 +21,9 @@ WITH journal AS (
   FROM market_moves GROUP BY charge
 )
 SELECT o.id AS order_id, o.terms->>'creatorAccount' AS connected_account, o.product,
-       o.resource, o.kind,p.charge,p.paid_at,p.currency,p.gross,p.refunded,p.disputed,
+       o.resource, o.kind,p.charge,p.paid_at,p.currency,p.gross,p.refunded,p.disputed,p.remedy_total,
+       p.gross-greatest(p.refunded,p.disputed,p.remedy_total) AS remaining_upper_bound,
+       p.refunded>0 AND p.disputed>0 AND p.remedy_total IS NULL AS verify_overlap,
        j.cash,j.owed,j.operator_share,j.processing_recovered,j.tax,p.payable,p.transferred,p.written_off,p.release_at,
        p.pending,p.review,p.refund_requested_at,p.guaranteed_refund,p.payout_qualified_at,p.hold,p.released,coalesce(m.unconfirmed,0) AS unconfirmed,
        CASE WHEN j.charge IS NULL OR j.owed<>p.payable-p.transferred-p.written_off

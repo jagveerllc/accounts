@@ -61,19 +61,33 @@ The buyer can see receipts, request a refund for each payment and schedule membe
 
 ## Decide held payments
 
-Accounts stops settling a payment when it can't tell what is right, and shows it in the operator queue with the reason. The buyer keeps the access they have, and no transfer or reversal runs until you decide.
+Accounts stops settling a payment when it can't tell what is right, and shows it in the operator queue with the reason. A pending payment or dispute can suspend access. No transfer or reversal runs on the held payment until the issue is resolved.
 
 | Reason (API) | What happened |
 | --- | --- |
 | `pending` | A refund or dispute is still open at Stripe. It leaves the queue or gets another reason when it ends. There is nothing to decide yet. |
 | `partial-refund`, `partial-dispute` | Part of a taxed payment went back to the buyer. The creator's share assumes that the operator keeps all of the tax. |
-| `refund-and-dispute` | Both happened. Accounts counts the larger one and doesn't add them up. |
+| `refund-and-dispute` | Both happened. Accounts uses the larger amount until finance verifies how much the credits overlap. |
 | `overlap` | The same buyer holds two paid orders for one resource, for example after a refund failed. |
 | `recovery` | The creator's share was taken back and is due again, for example after a won dispute. Stripe doesn't allow a second transfer from the original charge, so this one comes from your own balance. |
 | `rounding` | What is left is less than the smallest unit of the settlement currency. |
 | `refused` | Stripe refused the transfer, or an unconfirmed one turned out not to exist. The audit log has Stripe's reason. |
 
-Compare the amounts with Stripe, then choose:
+For a creator charge with a partial dispute, compare the final credits in Stripe with the support case.
+Keep the case on hold if evidence is incomplete. Never assume that two credits cover distinct amounts.
+
+1. In Administration, choose **Reconcile buyer remedy**. Enter the total distinct credit in cents and a
+   protected case reference separated by a space. For a $20 sale with a $15 refund and $5 chargeback,
+   use `2000 case_42` only if the two credits are separate, or `1500 case_42` if the $5 is included in
+   the $15. Keep buyer information and evidence documents in the protected case.
+2. A second independent reviewer checks the evidence and approves. Accounts checks the provider records
+   again before updating the journal. This action sends no money. A guaranteed request stays on hold
+   until all of the gross amount is covered. If any amount is still due, arrange the remaining remedy
+   through the provider, inform the buyer and reconcile the updated amounts.
+3. Review changes to a previously reconciled payment. A new or changed refund or dispute invalidates
+   the prior decision. Check the request and settlement queue before closing the support case.
+
+For other eligible held payments compare the totals with Stripe and use the appropriate action.
 
 - **Release** settles the payment at its current amounts. The next round sends the creator what is still due once the refund window has passed, or takes back what was sent too much. A remainder too small for Stripe is written off to the operator. If the amounts change later, the payment can be held again.
 - **Refund buyer** refunds everything that is left and ends the access. The next round takes back what the creator received. Asking again after a lost answer doesn't refund twice. A refund doesn't cancel a membership: cancel its subscription in Stripe too, or it renews.

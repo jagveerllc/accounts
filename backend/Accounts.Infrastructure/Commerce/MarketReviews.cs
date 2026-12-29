@@ -18,7 +18,7 @@ public sealed partial class MarketStore
           FROM market_audit a
           LEFT JOIN market_payments p ON p.charge=a.reference
           LEFT JOIN market_orders o ON p.charge IS NULL AND o.id::text=a.reference
-          WHERE a.action='refund-request' AND ((p.gross>p.refunded AND (p.pending OR p.disputed<p.gross)) OR o.id IS NOT NULL)
+          WHERE a.action='refund-request' AND ((p.gross>p.refunded AND (p.pending OR greatest(p.disputed,p.remedy_total)<p.gross)) OR o.id IS NOT NULL)
             AND NOT EXISTS (SELECT FROM market_audit reply WHERE reply.reference=a.reference
               AND reply.created_at>=a.created_at AND (reply.action='resolve-refund' OR (reply.action='refund-payment' AND p.refund_requested_at IS NULL))))
         """;
@@ -78,7 +78,7 @@ public sealed partial class MarketStore
                     WHEN p.refunded>0 AND p.disputed>0 THEN 'refund-and-dispute'
                     WHEN p.disputed>0 THEN 'partial-dispute' ELSE 'partial-refund' END,
                   'currency',p.currency,'gross',p.gross,'refunded',p.refunded,'disputed',p.disputed,
-                  'creatorShare',p.payable,'transferred',p.transferred,'writtenOff',p.written_off,'revision',p.revision),
+                  'confirmedRemedy',p.remedy_total,'creatorShare',p.payable,'transferred',p.transferred,'writtenOff',p.written_off,'revision',p.revision),
                   p.review AND NOT p.pending AND NOT EXISTS
                     (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL), NULL
                 FROM market_payments p JOIN market_orders o ON o.id=p.order_id WHERE p.review OR p.pending
@@ -130,6 +130,8 @@ public sealed partial class MarketStore
             WITH decided AS (
               UPDATE market_payments p SET review=false,hold=NULL,released=true,review_since=NULL,retry_at=now()
               WHERE charge=$1 AND revision=$2 AND review AND NOT pending AND refund_requested_at IS NULL
+                AND (refunded=0 OR disputed=0 OR greatest(refunded,disputed)=gross OR remedy_total IS NOT NULL
+                  OR NOT EXISTS(SELECT FROM market_orders o WHERE o.id=p.order_id AND o.terms ? 'creator'))
                 AND NOT EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)
               RETURNING charge)
             INSERT INTO market_audit(actor,action,reference,note) SELECT $3,'release-payment',charge,$4 FROM decided RETURNING seq

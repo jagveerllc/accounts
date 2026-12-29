@@ -218,12 +218,16 @@ public sealed partial class MarketStore : IMarketEventRouter
         return current;
     }
 
-    private async Task Apply(Order order,ChargeState c,CancellationToken ct)
+    private async Task Apply(Order order,ChargeState c,CancellationToken ct, DisputeDecision? decision = null)
     {
         var terms = order.Terms;
         if (c.Amount-c.Tax != terms.Offer.Amount || c.Currency != terms.Offer.Currency ||
             terms.Offer.Recurring != c.End.HasValue) throw new InvalidDataException("Charge differs from saved terms.");
-        var a = Allocation.Calculate(c.Amount,c.Tax,c.Refund,c.Disputed,new FeeSchedule(terms.Fee.BasisPoints,terms.Fee.Minimum));
+        await using var db = await Open(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        var remedy = terms.Creator == null ? null : await ReviewedRemedy(db, c, decision, ct);
+        var a = Allocation.Calculate(c.Amount,c.Tax,remedy ?? c.Refund,remedy.HasValue ? 0 : c.Disputed,
+            new FeeSchedule(terms.Fee.BasisPoints,terms.Fee.Minimum));
         // The creator program settles USD in USD. Use the actual fee on the original balance
         // transaction. Charge it once, capped at positive proceeds. A fully refunded order
         // leaves any non-returned provider cost with the operator.
@@ -241,25 +245,28 @@ public sealed partial class MarketStore : IMarketEventRouter
         var review = a.Review || (c.Disputed > 0 && !c.Pending && a.BuyerNet > 0);
         if (c.BalanceId == null || c.BalanceCurrency == null || c.BalanceAmount <= 0)
             throw new InvalidDataException("Charge needs a balance transaction.");
-        await using var db = await Open(ct);
-        await using var tx = await db.BeginTransactionAsync(ct);
+        // Creation can precede capture by days. Start both creator windows on first verified
+        // success and never reset them on a webhook replay or a later balance adjustment.
+        var paidAt = terms.Creator == null ? c.PaidAt : DateTimeOffset.UtcNow;
         await using var cmd = Sql(db,"""
             INSERT INTO market_payments AS p
             (charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,valid_until,release_at,review,entitled,
-                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since)
+                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since,remedy_evidence)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12,$13,$14,$15,$16,$17,$18,$19::numeric,$20,$21::text,
-                CASE WHEN $12 THEN now() END)
+                CASE WHEN $12 THEN now() END,$24::text)
             ON CONFLICT(charge) DO UPDATE SET refunded=excluded.refunded,disputed=excluded.disputed,payable=excluded.payable,
               -- An operator's release stands while the refunded and disputed amounts it was made for do.
-              released=p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed,
-              refund_requested_at=CASE WHEN greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending THEN p.refund_requested_at END,
-              guaranteed_refund=p.guaranteed_refund AND (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending),
+              remedy_total=$23::bigint,remedy_evidence=excluded.remedy_evidence,
+              released=p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed
+                AND p.remedy_total IS NOT DISTINCT FROM $23::bigint AND p.remedy_evidence IS NOT DISTINCT FROM excluded.remedy_evidence,
+              refund_requested_at=CASE WHEN greatest(excluded.refunded,excluded.disputed,$23::bigint)<excluded.gross OR excluded.pending THEN p.refund_requested_at END,
+              guaranteed_refund=p.guaranteed_refund AND (greatest(excluded.refunded,excluded.disputed,$23::bigint)<excluded.gross OR excluded.pending),
               review=p.hold IS NOT NULL OR (p.refund_requested_at IS NOT NULL AND
-                  (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
-                (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed)),
+                  (greatest(excluded.refunded,excluded.disputed,$23::bigint)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
+                (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed AND p.remedy_total IS NOT DISTINCT FROM $23::bigint AND p.remedy_evidence IS NOT DISTINCT FROM excluded.remedy_evidence)),
               review_since=CASE WHEN p.hold IS NOT NULL OR (p.refund_requested_at IS NOT NULL AND
-                  (greatest(excluded.refunded,excluded.disputed)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
-                (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed))
+                  (greatest(excluded.refunded,excluded.disputed,$23::bigint)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
+                (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed AND p.remedy_total IS NOT DISTINCT FROM $23::bigint AND p.remedy_evidence IS NOT DISTINCT FROM excluded.remedy_evidence))
                 THEN coalesce(p.review_since,now()) END,
               entitled=excluded.entitled,revision=p.revision+1,
               pending=excluded.pending,checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice)
@@ -268,15 +275,35 @@ public sealed partial class MarketStore : IMarketEventRouter
               AND p.balance_currency=excluded.balance_currency AND p.gross=excluded.gross
               AND ($22=false OR p.processing_fee=excluded.processing_fee)
             RETURNING revision,review
-            """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,c.PaidAt,c.End,
-            c.PaidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
-            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null);
+            """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,paidAt,c.End,
+            paidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
+            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null,remedy,terms.Creator == null ? null : c.RemedyEvidence);
         int rev;
         await using (var saved = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await saved.ReadAsync(ct)) throw new InvalidDataException("Inconsistent charge snapshot.");
             rev = saved.GetInt32(0);
             review = saved.GetBoolean(1);
+        }
+        if (terms.Creator != null && (c.Pending || a.BuyerNet > 0))
+        {
+            // The original request is immutable. A later failed provider remedy must restore
+            // the hold in this same transaction, even after the original window expired.
+            await using var reopen = Sql(db, """
+                WITH restored AS (
+                  UPDATE market_payments p SET refund_requested_at=a.created_at,review=true,released=false,
+                    review_since=coalesce(p.review_since,now()),
+                    guaranteed_refund=a.created_at<=p.paid_at+make_interval(days=>$2)
+                  FROM market_audit a
+                  WHERE p.charge=$1 AND a.action='refund-request' AND a.reference=p.charge
+                    AND p.refund_requested_at IS NULL
+                    AND NOT EXISTS(SELECT FROM market_audit r WHERE r.action='resolve-refund'
+                        AND r.reference=p.charge AND r.created_at>=a.created_at)
+                  RETURNING p.charge)
+                INSERT INTO market_audit(actor,action,reference,note)
+                  SELECT 'system','refund-reopened',charge,'Recheck provider outcome' FROM restored
+                """,c.Id,terms.RefundDays);
+            if (await reopen.ExecuteNonQueryAsync(ct) != 0) review = true;
         }
         await using var post = Sql(db,"""
             INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes,processor_recovery)

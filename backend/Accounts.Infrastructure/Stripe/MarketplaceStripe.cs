@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Accounts.Application.Billing;
+using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
 using Accounts.Application.Common;
 using Accounts.Domain.Common;
@@ -32,7 +33,7 @@ public sealed record Seller(string Account, string Country, bool Ready, string[]
 public sealed record ChargeState(string Id, string Currency, long Amount, long Refund, long Disputed, bool Pending,
     DateTimeOffset PaidAt, long Tax, DateTimeOffset? End, string? Invoice, string? BalanceId = null,
     string? BalanceCurrency = null, long BalanceAmount = 0, long ProcessingFee = 0, decimal? ExchangeRate = null,
-    IReadOnlyList<BalanceAdjustment>? Adjustments = null, DateTimeOffset ObservedAt = default);
+    IReadOnlyList<BalanceAdjustment>? Adjustments = null, DateTimeOffset ObservedAt = default, string? RemedyEvidence = null);
 
 /// <summary>
 /// The marketplace's Stripe client: creators' connected accounts (Connect v2), their checkouts, transfers and refunds,
@@ -236,6 +237,8 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         var gross = current.GetProperty("amount_captured").GetInt64();
         if (gross <= 0) throw new InvalidDataException("Invalid captured amount.");
         var settled = balance.GetProperty("amount").GetInt64();
+        // Bind a reviewed dispute to the actual provider objects, including a replacement for the same amount.
+        var evidence = new SortedDictionary<string, long>(StringComparer.Ordinal);
         var adjustments = await Adjustments(charge, ct, item =>
         {
             var status = Text(item, "status");
@@ -254,6 +257,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
                     throw new InvalidDataException("Dispute currency mismatch.");
                 amount = BalanceConversion.Prorate(Math.Min(amount, settled), settled, gross);
             }
+            evidence.Add("dispute:" + Text(item, "id"), amount);
             disputed += Math.Min(gross - disputed, amount);
         }, refund =>
         {
@@ -266,6 +270,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
                 case "succeeded":
                     var amount = refund.GetProperty("amount").GetInt64();
                     if (amount <= 0) throw new InvalidDataException("Invalid refund amount.");
+                    evidence.Add("refund:" + Text(refund, "id"), amount);
                     refunded = checked(refunded + amount);
                     return;
                 default:
@@ -282,7 +287,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             Text(balance,"id"), Text(balance,"currency"), balance.GetProperty("amount").GetInt64(),
             balance.GetProperty("fee").GetInt64(), balance.TryGetProperty("exchange_rate", out var rate) &&
                 rate.ValueKind == JsonValueKind.Number ? rate.GetDecimal() : null,
-            adjustments, observedAt);
+            adjustments, observedAt, disputed == 0 ? null : CatalogProposal.Digest(evidence));
     }
 
     /// <summary>

@@ -32,6 +32,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public bool FullAgreement { get; set; } = true;
     /// <summary>The next transfer happens, but its answer is lost.</summary>
     public bool DropTransferResponse { get; set; }
+    public bool DropReversalResponse { get; set; }
     /// <summary>The next transfer never reaches Stripe.</summary>
     public bool LoseTransfer { get; set; }
     /// <summary>Stripe answers writes of money (transfers, refunds) with this error code.</summary>
@@ -48,6 +49,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public long DisputeAmount { get; init; } = 2000;
     public string? DisputeStatus { get; set; }
     public long Refunded { get; set; }
+    public string RefundId { get; set; } = "re_story";
     public Func<Uri, object>? AdjustmentPage { get; init; }
     /// <summary>Changes the operator's settings, whose only offer is <c>story</c>.</summary>
     public Action<MarketplaceOptions>? Policy { get; init; }
@@ -102,7 +104,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             throw new InvalidOperationException("Write without an installation-scoped key.");
         if (Unreachable) throw new HttpRequestException("Simulated outage");
         var write = request.Method == HttpMethod.Post;
-        if (write && call.Path is "/v1/transfers" or "/v1/refunds" && RefuseMoney is { } refusal)
+        if (write && call.Path is "/v1/transfers" or "/v1/refunds" or "/v1/transfers/tr_story/reversals" && RefuseMoney is { } refusal)
             return new HttpResponseMessage(HttpStatusCode.BadRequest)
                 { Content = JsonContent.Create(new { error = new { type = "invalid_request_error", code = refusal } }) };
         if (write && call.Path == "/v1/refunds") Refunded += long.Parse(call.Field("amount"), CultureInfo.InvariantCulture);
@@ -119,6 +121,11 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 DropTransferResponse = false;
                 throw new HttpRequestException("Simulated lost transfer response");
             }
+        }
+        if (write && call.Path == "/v1/transfers/tr_story/reversals" && DropReversalResponse)
+        {
+            DropReversalResponse = false;
+            throw new HttpRequestException("Simulated lost reversal response");
         }
         if (call.Path == "/v1/subscriptions/sub_story" && call.Field("cancel_at_period_end") == "true")
             CancelAtPeriodEnd = true;
@@ -187,7 +194,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 {
                     new
                     {
-                        id = "re_story", charge = "ch_story", currency = "usd", status = "succeeded", amount = Refunded,
+                        id = RefundId, charge = "ch_story", currency = "usd", status = "succeeded", amount = Refunded,
                         balance_transaction = new { id = "txn_refund", currency = "usd", amount = -Refunded, fee = 0 }
                     }
                 },

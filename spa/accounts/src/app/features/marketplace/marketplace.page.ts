@@ -327,7 +327,10 @@ export function stripeDestination(link: string, checkout: boolean): string {
                     @if (order.paid_at) {
                       · {{ date(order.paid_at) }}
                     }
-                    @if (order.refunded) {
+                    @if (order.remedy_total != null) {
+                      · Total returned by refund and dispute
+                      {{ money(order.remedy_total, order.currency) }}
+                    } @else if (order.refunded) {
                       · Refunded {{ money(order.refunded, order.currency) }}
                     }
                     @if (order.review) {
@@ -361,6 +364,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
                       </p>
                     } @else if (order.license && refundDue(order); as day) {
                       <p class="hint mt-2">Full refund request deadline · {{ day }}</p>
+                    }
+                    @if (refundOutcome(order); as outcome) {
+                      <p class="hint mt-2">{{ outcome }}</p>
                     }
                   } @else {
                     <p class="mt-2 text-sm">
@@ -706,6 +712,7 @@ export class MarketplacePage implements OnDestroy {
 
   refundDue(order: MarketplaceOrder): string | null {
     if (
+      (order.refund_status != null && order.refund_status !== 'available') ||
       !order.paid_at ||
       !order.refund_days ||
       order.gross == null ||
@@ -714,6 +721,29 @@ export class MarketplacePage implements OnDestroy {
       return null;
     const deadline = Date.parse(order.paid_at) + order.refund_days * 86400000;
     return Number.isFinite(deadline) ? formatDate(new Date(deadline), 'dateTime') : null;
+  }
+
+  refundOutcome(order: MarketplaceOrder): string | null {
+    switch (order.refund_status) {
+      case 'chargeback':
+        return 'Your payment was returned in full through a dispute. No further refund is due.';
+      case 'reconciled':
+        return 'Your refund and dispute together covered the full payment.';
+      case 'refunded':
+        return 'Your payment was refunded in full.';
+      case 'resolved':
+        return 'Your request was closed. Contact support with your order ID if you need help.';
+      case 'reopened':
+        return order.refund_guaranteed
+          ? 'Your refund is under review again. Your original full refund guarantee still applies.'
+          : 'Your refund is under review again. You do not need to request it again.';
+      case 'requested':
+        return order.refund_guaranteed
+          ? 'Your request qualifies for a full refund and is under review.'
+          : 'Your refund request is under review.';
+      default:
+        return null;
+    }
   }
 
   agreed(offer: MarketplaceOffer): boolean {
@@ -782,7 +812,10 @@ export class MarketplacePage implements OnDestroy {
       !this.submitted().has(this.actionKey(order, name)) &&
       (name === 'cancel'
         ? order.recurring && !order.closed
-        : !order.refund_requested_at && order.gross != null && order.refunded < order.gross)
+        : (order.refund_status == null || order.refund_status === 'available') &&
+          !order.refund_requested_at &&
+          order.gross != null &&
+          order.refunded < order.gross)
     );
   }
 

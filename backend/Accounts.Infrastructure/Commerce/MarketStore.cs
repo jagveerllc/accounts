@@ -252,8 +252,21 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 o.terms->'creator'->>'artifactType' AS artifact_type,o.terms->'creator'->>'version' AS version,
                 o.terms->'creator'->>'license' AS license,o.terms->'creator'->>'termsVersion' AS terms_version,
                 o.terms->'offer'->'revision' AS revision,o.terms->'refundDays' AS refund_days,
-                CASE WHEN o.buyer=$1 OR $2 THEN (SELECT min(created_at) FROM market_audit
-                    WHERE action='refund-request' AND reference=p.charge) END AS refund_requested_at,
+                p.remedy_total,
+                CASE WHEN o.buyer=$1 OR $2 THEN coalesce(p.refund_requested_at,request.created_at) END AS refund_requested_at,
+                CASE WHEN o.buyer=$1 OR $2 THEN p.guaranteed_refund END AS refund_guaranteed,
+                CASE WHEN (o.buyer=$1 OR $2) AND p.charge IS NOT NULL THEN CASE
+                  WHEN p.refunded>=p.gross THEN 'refunded'
+                  WHEN NOT p.pending AND p.disputed>=p.gross THEN 'chargeback'
+                  WHEN p.remedy_total>=p.gross THEN 'reconciled'
+                  WHEN p.refund_requested_at IS NOT NULL AND EXISTS (
+                    SELECT FROM market_audit a WHERE a.reference=p.charge AND a.action='refund-reopened'
+                      AND a.created_at>=p.refund_requested_at) THEN 'reopened'
+                  WHEN p.refund_requested_at IS NOT NULL THEN 'requested'
+                  WHEN request.created_at IS NULL THEN 'available'
+                  WHEN EXISTS (SELECT FROM market_audit a WHERE a.reference=p.charge AND a.action='resolve-refund'
+                    AND a.created_at>=request.created_at) THEN 'resolved'
+                  ELSE 'requested' END END AS refund_status,
                 CASE WHEN o.buyer=$1 THEN encode(sha256(convert_to(p.charge,'UTF8')),'hex') END AS receipt,
                 CASE WHEN $2 THEN p.charge END AS charge,
                 CASE WHEN $2 THEN p.balance_id END AS balance_id,
@@ -266,6 +279,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN $2 OR o.seller=$1 THEN p.balance_amount END AS balance_amount,
                 CASE WHEN $2 OR o.seller=$1 THEN p.exchange_rate END AS exchange_rate
               FROM market_orders o LEFT JOIN market_payments p ON p.order_id=o.id
+              LEFT JOIN market_audit request ON request.reference=p.charge AND request.action='refund-request'
               WHERE (o.seller=$1 OR o.buyer=$1 OR $2)
                 AND (NOT $5 OR (o.buyer=$1 AND o.kind='sale' AND p.paid_at IS NOT NULL AND
                     ($4::uuid IS NULL OR (p.paid_at,o.id)<(
@@ -287,7 +301,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         await Query("""
             WITH target AS (
               SELECT p.charge,o.buyer,o.terms,p.paid_at FROM market_orders o JOIN market_payments p ON p.order_id=o.id
-              WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (p.pending OR p.disputed<p.gross) AND (
+              WHERE o.id=$1 AND o.buyer=$2 AND p.gross>p.refunded AND (p.pending OR greatest(p.disputed,p.remedy_total)<p.gross) AND (
                 ($3::text IS NULL AND o.kind IN ('sale','tip')) OR encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$3)
               FOR UPDATE OF p
             ), request AS (

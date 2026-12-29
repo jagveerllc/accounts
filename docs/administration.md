@@ -431,7 +431,9 @@ For the [test creator extension](creator-marketplace.md), enable both `Administr
 
 Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records. Search by account ID, listing ID or resource for a specific case. Search for `policy` to change defaults. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
-The same module exposes **Creator closing balances** as a separate resource. Use `balances.read`, `balances.qualify` and, for the independent reviewer, `balances.approve` or `balances.reject`. Verify the closure request and pause all listings or suspend the seller first. Search for the seller account ID or order UUID. Each approval waives only the threshold on one mature unpaid share. The worker still verifies the account, provider state, disputes, refund holds and transfer settings. The buyer and seller cannot participate in the decision.
+The same module exposes **Creator closing balances** as a separate resource. Use `balances.read`, `balances.qualify` and, for the independent reviewer, `balances.approve` or `balances.reject`. Verify the closure request and pause all listings or suspend the seller first. Search for the seller account ID or order UUID. Each approval waives only the threshold on one mature unpaid share. The worker still verifies the account, provider state, disputes, refund holds and transfer settings. The buyer, seller and members of the seller workspace cannot participate in the decision.
+
+A later refund or chargeback can reverse a transfer after account deletion. The worker checks the original Stripe transfer against the stored operation, destination, currency and amount. It cannot issue a new payout through this recovery path. For a refused reversal, retry recovery through the payment review queue if appropriate. If recovery is exhausted after closure, two independent staff with `balances.absorb` can book the exact unpaid recovery as an operator loss. The second reviewer also needs `balances.approve`. Include the protected case and provider evidence references in each reason. This action moves no funds. It requires a first-attempt `balance_insufficient` refusal and no unconfirmed movement, open refund request or pending provider decision. Reconcile other refusals or mismatched transfers with the provider first. A later provider correction can unwind the loss in the journal.
 
 ### Existing production marketplace
 
@@ -493,11 +495,14 @@ Grant `marketplace.read` only to finance staff. It includes the same recent orde
 previous finance view, including charge references. Grant only the required operations from
 `marketplace.refund`, `marketplace.release`, `marketplace.resolve`, `marketplace.retry`,
 `marketplace.recover`, `marketplace.check` and `marketplace.confirm`.
-The latter recovery and verification forms accept a provider reference. Amounts and destinations always
-come from the original order and provider. Approval requires a second person with the same operation
+The latter recovery and verification forms accept a provider reference. Transfer amounts and destinations
+come from the original order and provider. For creator sales in test mode, grant `marketplace.reconcile`
+to both reviewers who can [verify a partial chargeback and refund](marketplace.md#decide-held-payments).
+This action records a reviewed total and supporting reference. It never sends a refund. Approval requires a second person with the same operation
 permission plus `marketplace.approve`. Both accounts and grants are checked before dispatch.
 `marketplace.reject` ends a request without authorizing payment. Neither the buyer nor seller of an
-identified order may propose, approve or reject a financial decision on it. A proposer cannot reject
+identified order may propose, approve or reject a financial decision on it. For a creator listing,
+the same restriction covers everyone in the seller workspace. A proposer cannot reject
 their own request. Movements and events wait until their retry time. Unconfirmed movements block both
 release and refund of their charge. Readiness is checked again under a row lock before dispatch.
 
