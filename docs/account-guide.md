@@ -107,7 +107,8 @@ without signing in.
 ## Report a bug
 
 **Report a bug** in your menu, in every app, writes to the people who run it. Say what went wrong. A screenshot of the page and the
-browser's logs come with it unless you leave them out, and you see both before you send them. An answer comes to your email address.
+browser's logs come with it unless you leave them out, and you see both before you send them. An answer comes to your email address
+or, where the installation has a Support site, to your case there.
 If the menu doesn't have it, the people who run the app take reports in another way.
 
 ## Download your data or delete your account
@@ -125,5 +126,3 @@ If the menu doesn't have it, the people who run the app take reports in another 
 
 Did you get an email about a change that you didn't make? Tell the people who run the app, from a device that you trust. Never send
 anyone a password, a sign-in code or an invitation link.
-
-See [private account deletion receipts](privacy-receipts.md) for the optional, read-only Support check.

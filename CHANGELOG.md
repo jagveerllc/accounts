@@ -18,6 +18,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
   doesn't cover is tried again, and what a creator owes after a refund is taken back once they have a new share.
 - Operators can hold a seller's payouts, and an email tells them of transfers and orders that Stripe hasn't answered.
 - The preview of a plan's next invoice shows sales tax only when that subscription has it.
+- Guides: every setting of [Administration and Support](docs/configuration.md#administration-and-support), and how
+  [one person](docs/administration-installation.md#one-person) adds them to an installation.
 
 ## 0.35.0 (2026-12-29)
 

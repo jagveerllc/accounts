@@ -28,7 +28,7 @@ These sections are the same in Accounts and every app. In the chart they are `co
 
 | Key | Default | Notes |
 |---|---|---|
-| `Operator:Subjects` | `[]` | The people (`sub`) who run this installation. They decide on reports and appeals (`/moderation`, saas-design.md 12.18), control access to the apps (`/operator`) and settle held marketplace payments (`/marketplace`). Nobody sees reports while it is empty. |
+| `Operator:Subjects` | `[]` | The people (`sub`) who run this installation. They decide on reports and appeals (`/moderation`, saas-design.md 12.18), control access to the apps (`/operator`) and settle held marketplace payments (`/marketplace`). Nobody sees reports while it is empty. Leave it empty once [Administration](administration.md) has taken all of this over. |
 | `Operator:Unlimited` | `[]` | Only in Accounts: those of them, or of `Administration:Grants`, whose own workspaces no plan limits. Each workspace that they created and still own, new ones included, has the Enterprise tier in every app, included usage without an end and any number of people. Somebody else's Team doesn't get this by making them an Owner. Without a card behind it, what they use is on you. [saas-design.md](saas-design.md#123-catalog-and-pricing) has what still applies. |
 | `Instance:Admission` | `open` | Who may create an account: `open` (anyone who can sign in), `invite`, `approval` or `closed`. Anything but `open` needs an operator. [api.md](api.md#who-may-use-the-installation) has the rules. |
 | `Instance:InvitedSubjects`, `Instance:ApprovedSubjects` | `[]` | People (`sub`) let in with `invite` and `approval` before any operator decides. |
@@ -100,7 +100,7 @@ and `http://localhost:8301` from the host.
 | `Email:Smtp:Port` | `587` | |
 | `Email:Smtp:Username` / `Email:Smtp:Password` | | Password is a secret. Sent only when `Username` is set. |
 | `Email:Smtp:Security` | `auto` | How the connection is secured: `auto` (implicit TLS on port 465, STARTTLS on any other port), `starttls` (STARTTLS, required), `tls` (implicit TLS on any port) or `none` (plain text, for a local test server such as Mailpit). The server's certificate is checked; revocation isn't. |
-| `BugReports:Email` | | Who gets what people write in "Report a bug" in their menu, in every app and in the account center: one address. Empty: no app shows it. Needs `smtp`. |
+| `BugReports:Email` | | Who gets what people write in "Report a bug" in their menu, in every app and in the account center: one address. Empty: no app shows it, except one that [sends its reports to Support](administration.md#retire-local-moderation-and-bug-reports). Needs `smtp`. |
 
 Email goes out through [MailKit](https://github.com/jstedfast/MailKit). Besides invitations the control plane sends
 usage alerts (to each Owner and Admin, at the thresholds they chose on the Email page), emails about a person's own
@@ -226,9 +226,33 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 | `Marketplace:MinimumPurchase:{currency}` | | The lowest price an offer may have, in minor units. |
 | `Marketplace:TaxTasks` | `[]` | Returns and forms that the operator files, for [Tax tasks](administration.md#tax-tasks): `Id`, `Label`, `Region` (`US-WA`, or empty for a form about creators), `From` (the first of a month), `Months` (1, 3 or 12) and `DueDays` after the end of a period. |
 
-## Catalog
+## Administration and Support
 
-[Administration and commercial reviews](administration.md) describes the optional private operator provider, independent approvals and the baseline lock.
+Off by default. Administration is a separate, optional service for the people who run the installation. [administration.md](administration.md)
+says how to connect it and what each delegation changes. In the chart these sections go into `config.extraAppSettings`, and the keys into
+`backend.extraEnv` from a Secret. Every key is 32 to 64 random bytes in Base64, and no two are the same.
+
+| Key | Default | Notes |
+|---|---|---|
+| `Administration:Enabled` | `false` | Lets the console read and change what the settings below hand over. |
+| `Administration:InstanceId` | `accounts` | The name of this service in the console's settings. |
+| `Administration:SigningKey` | | Required when enabled. The console signs every request with it. Secret. |
+| `Administration:Grants` | `[]` | Who may do what: `Subject`, `Permissions`, and `MemberInstances` and `GrantInstances` for access to single apps. At least one when enabled. |
+| `Administration:SoleOperator` | `false` | One person runs the installation and approves their own requests. Needs exactly one entry in `Grants` ([One operator](administration.md#one-operator)). |
+| `Administration:ManageAccess` | `false` | The console decides who gets in, instead of `/operator` ([Move access decisions](administration.md#move-access-decisions)). |
+| `Administration:ManageIdentity` | `false` | It also changes profiles, handles and blocks on invitations ([Exceptional identity decisions](administration.md#exceptional-identity-decisions)). |
+| `Administration:ManageMarketplace`, `:LiveMarketplace` | `false`, empty | It reviews the marketplace, and what it may do with real payments ([Delegated marketplace review](administration.md#delegated-marketplace-review)). |
+| `Administration:Catalog:Environment`, `:StripeAccount`, `:ProposalFiles`, `:Activation` | empty | Reviews of plans and prices. An `Environment` turns them on ([Prepare a release](administration.md#prepare-a-release)). |
+| `ProfileSupport:Enabled` | `false` | Sends reports about people, Teams and agents to Support, and hides or shows them as decided there ([Profile support and visibility](administration.md#profile-support-and-visibility)). |
+| `ProfileSupport:InstanceId` | `accounts` | The ID of Accounts' queue in Support. |
+| `ProfileSupport:Origin`, `:AllowPrivateHttp` | empty, `false` | Support's private address, and whether it may be plain HTTP. |
+| `ProfileSupport:ServiceKey` | | The key of that queue. Required when enabled. Secret. |
+| `ProfileSupport:OwnerKey`, `:ReviewerKey`, `:DeletionReceiptKey` | | Each opens one private route for Support: who owns a workspace, whether a reviewer is outside it, and whether an account is deleted. Without its key a route doesn't exist. Secrets. |
+| `ProfileSupport:DispatchKey`, `:ConsoleOrigin`, `:PublicOrigin` | | Let Administration send its notices as emails, with links to the console and to Support ([Emails about cases](administration.md#emails-about-cases)). The key is a secret. |
+| `ProfileSupport:FreezeLegacy`, `:RetireLegacy`, `:LegacyReceipts` | `false`, `false`, `[]` | Two steps that close Accounts' own inbox for good ([Retire local moderation](administration.md#retire-local-moderation-and-bug-reports)). |
+| `ProfileSupport:SubjectProducts` | `[]` | Older apps that still need a person's `sub` with a decision about them. |
+
+## Catalog
 
 When the catalog changes (a deploy with a new file), the `catalog-claims` worker raises every workspace's claim
 revision and stores the catalog's fingerprint (in `SystemStates`) in one transaction, then queues a claim sync for

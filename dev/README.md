@@ -249,8 +249,8 @@ included, to the terminal only). Real usage is metered like the stub's.
   (role and database `ayrport`) and `xygnal-backend` (`xygnal`).
 - **Changes in the account center don't show in the app**: tokens carry the claim and live 5 minutes. Reload the app
   after the token expires, or sign out and in.
-- **"Usage limit reached"**: the workspace's pool is empty. Free Teams have no included usage; use Acme or a Personal
-  workspace, or top up with `make seed`.
+- **"Usage limit reached"**: the workspace's pool is empty. In a Free Team, what someone uses comes from their own Personal
+  workspace. Use Acme, or top up with `make seed`.
 - **Checkout or webhooks fail in `make seed` after a restart**: stripe-state keeps Checkout Sessions in memory only.
   Plans already bought stay in the control plane's database; run `make seed` again, or `make reset` to start over.
 - **The host API can't connect to PostgreSQL or Keycloak**: run it with the environment from `make host-env` (an

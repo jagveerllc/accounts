@@ -1,10 +1,15 @@
 # Include Administration in a self-hosted installation
 
-An optional top-level `administration` section in the version 2 installation file adds a private
-operator service and a separate public Support site. Existing installations keep their current routes
-unless you opt in. Use a dedicated image digest, three different HTTPS hostnames, two independent
-reviewers and a monitored email address. A named specialist or custodian must also be a reviewer.
-These lists apply to every configured queue. Narrow them per queue in the final private registration.
+Administration is a service of its own, for the people who run an installation: a private **console** for operators, and a public
+**Support** site where people report a problem, follow their case and appeal. Accounts and the apps work without it, and it isn't
+published yet. An existing installation keeps its addresses and its reports in Accounts until you change that.
+
+An optional `administration` section in the version 2 installation file adds it. You need:
+
+- the image's digest, and three different HTTPS hostnames: for the console, for Support, and for what services call privately;
+- a mailbox that somebody reads (`fallbackEmail`);
+- two reviewers who are independent of each other. Somebody who is a specialist or custodian is also a reviewer. If you run the
+  installation alone, see [One person](#one-person).
 
 ```json
 {
@@ -21,10 +26,12 @@ These lists apply to every configured queue. Narrow them per queue in the final 
 }
 ```
 
+The digest is an example. Keep the image at `<registry>/images/administration-backend`. The lists of people apply to every queue:
+narrow them for a single queue in the rendered settings.
+
 Run `node scripts/installation.mjs check FILE` and `node scripts/installation.mjs render FILE NEW_DIRECTORY`.
-The output is private installation material. Keep it out of version control. The installer records the
-issuer, clients, image and database backup prefix in `operations.json`. Store the selected image at
-`<registry>/images/administration-backend`. The digest in this example is illustrative.
+What it writes is private, so keep it out of version control. `operations.json` records the issuer, the clients, the image and the
+prefix of the database backups.
 
 1. Apply the identity configuration as with every change of the installation. The renderer turns on the operators' client, with
    its password and authenticator app, and with `memberSignIn` the one of Support
@@ -43,27 +50,32 @@ issuer, clients, image and database backup prefix in `operations.json`. Store th
    - **Helm** takes `administration.values.json` for the Administration chart. Create the Secret `administration-secrets` with
      `database-password` and the keys that the chart's values name, and add your gateway or ingress and the network policy's
      entries in a second values file.
-4. Check the public fallback with scripts and sign-in disabled. Test independent reviewer access,
-   active Team ownership, routing, preservation and mailbox coverage. Switch the existing support
-   link only when that deployment is verified. Products still require explicit provider grants,
-   a matching SDK and a reconciled migration before changing the source of moderation decisions.
+4. Try it: Support's form without scripts and without signing in, a case that a reviewer opens and answers, an appeal by the Owner
+   of a Team, and an email to the mailbox. Only then point `Links:support` at Support. The apps and Accounts keep their reports in
+   Accounts until you [switch each of them over](administration.md#retire-local-moderation-and-bug-reports).
 
-The public directory includes a general intake option. It lists individual instances only when
-installation admission and instance admission are open and the instance is listed. Never identify
-private installations in the general queue name. With member sign-in enabled,
-the server-only `HistoryOnly` IDs allow authorized participants to access existing cases even
-when the instance is missing from the public intake form. Without member sign-in, provide a
-staffed fallback for case access and appeals before enabling private in-app routing. The renderer
-rejects links and custom navigation targeting either private host.
+Support's form has a general entry and, if the installation is open to everybody, one for each app instance that is listed and open
+too. Don't name a private
+instance in the name of the general queue. With `memberSignIn`, people who take part in a case can open it even if its instance isn't in
+the form (`HistoryOnly`). Without it, somebody has to answer such questions and appeals by email before an app sends its reports to
+Support. The renderer refuses links and menus that point to either private address.
 
-## Discover owner decisions
+## One person
 
-Set `ProfileSupport:OwnerKey` for the public Support server and a distinct
-`ProfileSupport:ReviewerKey` for the private reviewer service. Keep both independent of
-the reporting service credential. Only expose the internal routes over private HTTPS.
-`POST /internal/support/v1/{instance}/owned` uses the owner key and receives the authenticated
-subject plus a nullable `workspaceId` cursor. It returns only up to 100 current owner workspace
-IDs and a `more` flag. No member details, case data or contact information are exchanged.
-The Support service uses the result to locate decisions and rechecks `/owns` on each read,
-download and appeal. A role change must take effect without waiting for an account token refresh.
-Verify owner access and non-owner denial in the intended deployment.
+The installation file always asks for two reviewers. If nobody else can review:
+
+1. Name a second person in the file to render it, and take them out of `Reviewers`, `Specialists` and `Custodians` of every queue in
+   the rendered `administration-operator.template.json`, or in `administration.values.json` for Helm.
+2. Set `Support.SoleReviewer` to `true` there. The one reviewer may then decide appeals of their own decisions and cases about their
+   own content. Administration refuses to start with it while a queue names somebody else.
+3. In Accounts, set `Administration:SoleOperator` for the same reason ([One operator](administration.md#one-operator)).
+
+Rendering again brings the second person back, so repeat this after each change of the file.
+
+## Decisions about a Team
+
+Support asks Accounts who may read and appeal a decision about a Team's content, and whether a reviewer is a member of that Team. Set
+`ProfileSupport:OwnerKey` for the first question and another key, `ProfileSupport:ReviewerKey`, for the second. Neither is the key
+for reports. [Profile support and visibility](administration.md#profile-support-and-visibility) describes the routes, which are for
+the private network only. Accounts answers with IDs and yes or no, never with names or addresses. Support asks again on every read,
+download and appeal, so a changed role counts at once.

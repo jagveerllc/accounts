@@ -389,7 +389,9 @@ address for them (`BugReports:Email`, one for all). A dialog takes what went wro
 log unless the person leaves them out, and shows both before anything is sent. The app hands it to Accounts
 (`POST /v1/bug-reports`), and the same outbox emails it to that address, in the app's name, with an answer going to the person's
 verified address. A person sends at most 20 in 24 hours. Accounts forgets what they wrote, the picture and the log once the email is
-sent, or after two days, and keeps no list of reports: they are in that mailbox.
+sent, or after two days, and keeps no list of reports: they are in that mailbox. An app that
+[sends its reports to Support](administration.md#retire-local-moderation-and-bug-reports) hands them to Support instead, and the
+person reads the answer in their case there.
 
 **Download your data.** The Account page's "Download your data" (`GET /api/account/export`) gives one JSON file of
 what the control plane keeps about the person: the account, the profile with every handle they had, whom they follow and block,

@@ -173,6 +173,12 @@ The installer rejects `config.analytics`. Keep the settings outside `installatio
   in an override file. Pass it with a second `-f` after `compose.json` for both `config --quiet` and `up -d`.
   Keep the GA4 secret out of the shared runtime file, which a separate worker can also read.
 
+## A console for operators, and Support
+
+People's reports arrive in Accounts (`/moderation`), and bug reports in the mailbox that you name. Administration, a separate service
+that isn't published yet, can take both over: it has a console for the people who run the installation, and a public Support site where
+people follow their case and appeal. [Include Administration](administration-installation.md) shows how to add it with Compose or Helm.
+
 ## Limit sign-ups
 
 Creating an account and "Forgot password" send an email to whatever address someone types, and Keycloak doesn't count them.
@@ -199,7 +205,3 @@ passwords is locked out by Keycloak already, and Accounts limits the requests to
 and [marketplace.md](marketplace.md) the sale of single works, which is off by default.
 The optional [self-service creator marketplace](creator-marketplace.md) requires delegated staff review
 and compatible product instances.
-
-## Optional operator console and Support
-
-[Include Administration with Compose or Helm](administration-installation.md).

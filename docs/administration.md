@@ -323,6 +323,11 @@ sign-in subject by default. A legacy service that requires `sub` needs its exact
 `ProfileSupport:SubjectProducts`. This permission is granted in Accounts, outside request parameters.
 Installations using the original report service alone retain their existing feed contract.
 
+### Deleted accounts
+
+Support can check that somebody who asked for the deletion of their account has deleted it, with a key of its own:
+[Verify an account deletion for Support](privacy-receipts.md).
+
 ## Retire local moderation and bug reports
 
 Existing installations keep their Accounts inbox by default. Profile forwarding alone leaves item cases,

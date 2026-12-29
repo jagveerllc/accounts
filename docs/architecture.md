@@ -101,7 +101,9 @@ changes go through `Workspace.Version`, never through the claim's revision, and 
 
 One queue for every app (`Application/Moderation`). `ReportCase` has the rules: three different people hide an item until a
 moderator looks, and there is one appeal. `ReportDecisions` is the feed the apps read. Reported text is shown as text only,
-and an author never learns who reported them.
+and an author never learns who reported them. An installation can move all this to Administration's Support site
+([administration.md](administration.md#retire-local-moderation-and-bug-reports)). Then Accounts only passes on reports about people,
+Teams and agents, and hides or shows those (`ProfileSupport`).
 
 ## Profiles
 

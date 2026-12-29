@@ -172,7 +172,7 @@ plane has no test hooks for billing besides the development credit grant, and no
   source hooks, the assistant and email. Arxtic's own end-to-end suite covers them; the stack leaves its connectors,
   hooks and email off, as a hosted deployment does until it sets them up.
 - **Caxadia.** Personal tokens and [Accounts connections](../docs/connectors.md) have separate permissions.
-  See Caxadia’s `e2e/` suite for its two workspace modes, media and moderation.
+  Caxadia's own suite (`test/e2e/`) covers private and public instances, media and moderation.
 - **Chaox beyond server runs and the AI agent's hand-over**: reservation extensions of long runs, sweeps, browser
   runs in the player, data files, the agent's own checks and runs, MCP, and model calls from runs (`cx.llm`, off as in
   prod). Chaox's own tests cover them.
