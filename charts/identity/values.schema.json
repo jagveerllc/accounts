@@ -513,14 +513,7 @@
             "properties": {
               "productId": {
                 "type": "string",
-                "enum": [
-                  "arxtic",
-                  "biostox",
-                  "caxadia",
-                  "chaox",
-                  "ayrport",
-                  "xygnal"
-                ]
+                "pattern": "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
               },
               "origin": {
                 "type": "string",
@@ -532,6 +525,16 @@
               }
             }
           }
+        },
+        "additionalProducts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 256
         }
       }
     },

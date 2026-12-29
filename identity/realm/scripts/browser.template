@@ -1,0 +1,47 @@
+  - clientId: instance
+    name: Instance
+    enabled: true
+    protocol: openid-connect
+    publicClient: true
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    frontchannelLogout: true
+    fullScopeAllowed: false
+    rootUrl: "$(env:INSTANCE_ROOT_URL)"
+    baseUrl: /
+    redirectUris: $(env:INSTANCE_REDIRECT_URIS)
+    webOrigins: ["+"]
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "$(env:INSTANCE_POST_LOGOUT_REDIRECT_URIS)"
+      login_theme: instance
+    defaultClientScopes: [basic, acr, web-origins, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: workspaces
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        consentRequired: false
+        config:
+          user.attribute: workspaces_instance
+          claim.name: workspaces
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: instance-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.client.audience: instance
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"

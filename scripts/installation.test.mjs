@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { build, validate, parseDocument, collectDescriptors } from './installation.mjs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { build, validate, parseDocument, collectDeployments, collectDescriptors } from './installation.mjs';
 import { idsOf, products } from './instances.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL('../deploy/' + name, import.meta.url)));
@@ -286,7 +290,7 @@ test('Caxadia anonymous social reads require explicit opt-in', () => {
   assert.equal(files['second.values.json'].config.instance.visibility,'public');
   const unsupported = pair('ayrport');
   unsupported.instances.second.config = {instance:{visibility:'public'}};
-  assert.throws(() => build(unsupported), /specific to Caxadia/);
+  assert.throws(() => build(unsupported), /visibility-enabled/);
 });
 
 test('the generated inventory includes only the required storage and model dependencies', () => {
@@ -431,7 +435,7 @@ test('reject broken story delivery, a hidden landing page, unsupported kinds and
   }
   const input = pair('arxtic');
   input.instances.second.config = {catalog:{enabledKinds:['game']}};
-  assert.throws(() => validate(input), /specific to Ayrport/);
+  assert.throws(() => validate(input), /catalog deployment/);
 });
 
 test('read-only stories keep a launch host and storage without a processing worker', () => {
@@ -512,4 +516,99 @@ test('optional independent Administration and Support deployment carries no app 
     { supportOrigin: 'http://example.org' }, { digest: 'latest' }, { serviceKey: 'secret' },
     { supportOrigin: input.instances[idsOf(input)[0]].origin },
   ]) assert.throws(() => build({ ...input, administration: { ...admin, ...change } }));
+});
+
+test('deployment profiles are data, cannot override bundled IDs or inject settings', () => {
+  const profiles = read('profiles.example.json');
+  const app = profiles.atelier;
+  const input = pair('atelier');
+  assert.deepEqual(collectDeployments([app.deployment]), { atelier: app.deployment });
+  assert.throws(() => collectDeployments([app.deployment, app.deployment]), /duplicate/);
+  assert.throws(() => build(input), /Unknown release/);
+  assert.throws(() => build(input, { ...profiles, arxtic: app }), /Invalid deployment/);
+  for (const edit of [
+    a => a.deployment.id = 'another',
+    a => a.descriptor.id = 'another',
+    a => a.deployment.schemaVersion = 2,
+    a => a.deployment.topology = 'image://unsafe',
+    a => a.deployment.environment = { Administration__Enabled: true },
+    a => a.deployment.command = ['/bin/bash'],
+    a => a.deployment.legacyOperatorSubjects = true,
+    a => a.deployment.requiredServices.push('shell'),
+    a => a.deployment.worker = 'true',
+    a => a.deployment.capabilities['__bad'] = { requires: [], services: [] },
+    a => a.deployment.capabilities.publicExhibits.requires = ['undeclared'],
+    a => a.deployment.capabilities.publicExhibits.requires = ['publicExhibits'],
+    a => a.deployment.capabilities.execution = { requires: [], services: ['cloudrunner'] },
+    a => a.deployment.capabilities.eXecution = { requires: [], services: [] },
+    a => a.deployment.defaults = { processing: true },
+    a => a.descriptor.connectorScopes[0].scope = 'another.read',
+    a => a.descriptor.connectorScopes[0].label = '${TOKEN}',
+    a => a.tiers.team.Features.push('undeclared'),
+    a => delete a.tiers.free.Limits.members,
+    a => a.descriptor.limits.push('usage'),
+    a => a.tiers.pro.Limits.members = 'unlimited',
+    a => delete a.freeEnabled,
+  ]) {
+    const invalid = structuredClone(profiles);
+    edit(invalid.atelier);
+    assert.throws(() => build(input, invalid), /Invalid deployment/, String(edit));
+  }
+});
+
+test('a seventh product renders two isolated bindings alongside the originals', t => {
+  const input = pair('atelier');
+  input.billing = 'none';
+  input.instances['gallery-two'] = input.instances.second;
+  delete input.instances.second;
+  input.instances['gallery-two'].config = {
+    instance: { admission: 'invite' }, operator: { subjects: ['gallery-owner'] },
+  };
+  for (const [i, id] of products.entries()) {
+    input.instances[id] = { productId: id, origin: 'https://' + id + '.example.org', port: 19400 + i };
+    input.releases[id] = { ...input.releases.atelier };
+  }
+  const cwd = fileURLToPath(new URL('../', import.meta.url));
+  const temp = mkdtempSync(join(tmpdir(), 'installer-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const file = join(temp, 'input.json'), dest = join(temp, 'out');
+  writeFileSync(file, JSON.stringify(input));
+  execFileSync(process.execPath, ['scripts/installation.mjs','--profiles','deploy/profiles.example.json',
+    'render',file,dest], { cwd });
+  const rendered = file => readFileSync(join(dest, file), 'utf8');
+  const data = file => JSON.parse(rendered(file));
+  const realm = rendered('jagveer.yaml');
+  const inventory = data('deployment.json').instances;
+  const catalog = data('catalog.json');
+  const { services } = data('compose.json');
+  assert.equal(Object.keys(catalog.ProductDescriptors).length, 7);
+  assert.equal(Object.keys(catalog.Products).length, 8);
+  assert.deepEqual(data('identity.values.json').realm.additionalProducts, ['atelier']);
+  assert.equal(services['check-clients'].environment.REALM_ADDITIONAL_PRODUCTS, 'atelier');
+  assert.equal(catalog.Products['gallery-two'].Listed, false);
+  assert.equal(data('gallery-two.values.json').config.features.publicExhibits, false);
+  assert.equal(data('atelier.values.json').config.features.publicExhibits, undefined);
+  assert.deepEqual(data('appsettings.extra.json'), {});
+  assert.equal(catalog.Billing, undefined);
+  assert.equal((realm.match(/claim.name: caxadia_actor/g) ?? []).length, 1);
+  const first = inventory.atelier, second = inventory['gallery-two'];
+  for (const field of ['release','namespace','database','username','secret'])
+    assert.notEqual(first[field], second[field]);
+  for (const id of ['atelier', 'gallery-two']) {
+    const { release } = inventory[id];
+    assert.equal(services[release + '-worker'].environment.App__Role, 'worker');
+    assert.equal(services[release + '-api'].environment.Instance__Id, id);
+    assert.equal(data(id + '.values.json').config.operator, undefined);
+    assert.equal(catalog.Products[id].ProductId, 'atelier');
+    assert.deepEqual(catalog.Products[id].Tiers.free, { Features: ['exhibit'], Limits: { members: 3 } });
+    for (const line of ['clientId: "' + id + '"', 'clientId: ' + id + '-service',
+      'included.client.audience: "' + id + '"', 'user.attribute: workspaces_' + id])
+      assert.equal(realm.split('\n').filter(l => l.trim().endsWith(line)).length, 1, line);
+  }
+  // Optional pinned binary for the two control-plane charts.
+  if (process.env.HELM) for (const chart of ['accounts', 'identity']) {
+    const output = execFileSync(process.env.HELM, ['template', chart, 'charts/' + chart, '-f',
+      join(dest, chart + '.values.json')], { cwd, encoding: 'utf8' });
+    assert.match(output, /gallery-two/);
+  }
 });

@@ -1,7 +1,7 @@
 // Optional deployment. Keep operator grants, case routing and secrets out of product settings.
 import { idsOf, resolveInstance } from './instances.mjs';
 
-export function administrationFiles(input, files) {
+export function administrationFiles(input, files, profiles) {
   const admin = input.administration;
   if (!admin) return files;
   const { operatorOrigin, supportOrigin, internalOrigin, source, fallbackEmail, reviewers, digest } = admin;
@@ -29,7 +29,7 @@ export function administrationFiles(input, files) {
   services['administration-migrate'] = workload('migrate', 'operator');
   services['administration-operator'] = workload('operator', 'operator', 5290);
   services['administration-support'] = workload('support', 'support', 5291);
-  const instances = idsOf(input).map(id => resolveInstance(input, id));
+  const instances = idsOf(input).map(id => resolveInstance(input, id, profiles));
   const queue = app => ({ Id: app.id, Name: app.config.instance.name });
   const general = { Id: 'general', Name: 'General support' };
   const queues = [general, ...instances.map(queue)];

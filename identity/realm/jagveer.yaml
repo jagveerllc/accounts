@@ -210,6 +210,7 @@ userProfile:
       permissions: { view: [admin], edit: [admin] }
       multivalued: false
   # end-product arxtic
+  # additional-products attribute
   # begin-product biostox
     - name: workspaces_biostox
       displayName: Workspaces (Biostox)
@@ -330,6 +331,7 @@ clients:
           userinfo.token.claim: "false"
 
   # end-product arxtic
+  # additional-products browser
   # begin-product biostox
   - clientId: biostox
     name: Biostox
@@ -679,6 +681,7 @@ clients:
           userinfo.token.claim: "false"
 
   # end-product arxtic
+  # additional-products service
   # begin-product biostox
   - clientId: biostox-service
     name: Biostox service

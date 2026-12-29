@@ -80,3 +80,13 @@ for ids in '' 'a:unknown' 'a:ayrport,a:arxtic' 'ayrport:arxtic' 'a:arxtic,' 'a--
   [[ $log != *fixture* ]]
 done
 echo 'All six duplicate-instance pairs and registry denials passed'
+
+for extras in 'ayrport' 'atelier,atelier' 'administration' 'atelier,accounts' 'atelier-service' 'atelier,' 'atelier,*'; do
+  if env -i PATH="$PATH" REALM_ADDITIONAL_PRODUCTS="$extras" REALM_INSTANCES='a:ayrport' \
+    ACCOUNTS_ADMIN_CLIENT_SECRET=fixture A_SERVICE_CLIENT_SECRET=fixtureA \
+    realm/scripts/prepare.sh "$out" >/dev/null 2>&1; then
+    echo 'Accepted invalid additional products' >&2
+    exit 1
+  fi
+done
+echo 'Additional products reject aliases, reserved IDs and unsafe substitutions'

@@ -1,0 +1,6 @@
+    - name: workspaces_instance
+      displayName: Workspaces (Instance)
+      validations:
+        length: { max: 65536 }
+      permissions: { view: [admin], edit: [admin] }
+      multivalued: false

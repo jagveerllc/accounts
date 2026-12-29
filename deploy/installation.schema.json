@@ -607,14 +607,7 @@
       "additionalProperties": false,
       "properties": {
         "productId": {
-          "enum": [
-            "arxtic",
-            "biostox",
-            "caxadia",
-            "chaox",
-            "ayrport",
-            "xygnal"
-          ]
+          "$ref": "#/definitions/id"
         },
         "origin": {
           "$ref": "#/definitions/url"

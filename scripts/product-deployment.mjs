@@ -8,8 +8,8 @@ const tcp = port => [{ protocol: 'TCP', port }];
 
 const workloads = (app, lock) => {
   const parts = ['backend','frontend'];
-  if (app.productId === 'arxtic') parts.push('collab');
-  if (app.productId === 'chaox' && !app.storage?.bucket) parts.push('objstore');
+  if (app.profile.requiredServices.includes('collab')) parts.push('collab');
+  if (app.profile.topology === 'execution' && !app.storage?.bucket) parts.push('objstore');
   if (app.config.features.execution) parts.push('cloudrunner', 'runtime');
   if (app.config.features.processing) parts.push('processor');
   return Object.fromEntries(parts.map(key => [key, lock[key]]));
@@ -35,7 +35,7 @@ function deployment(input, app) {
 
 function productValues(input, app, target) {
   const { productId, origin, storage, gameDomain } = app;
-  const ayrport = productId === 'ayrport';
+  const catalog = app.profile.topology === 'catalog';
   const { source: _, ...links } = input.links;
   // Accounts applies these from its catalog: who gets in, what is for sale and who runs the instance.
   const { operator, commerce, instance: { admission, invitedSubjects, approvedSubjects, ...instance }, ...own } = app.config;
@@ -47,7 +47,7 @@ function productValues(input, app, target) {
     links: { ...links, ...own.links },
     commerce: { resources: commerce.resources },
     // They judge appeals, so they can open what a moderator hid.
-    ...(ayrport && { operator: { subjects: [...new Set([...input.operators, ...operator?.subjects ?? []])] } }),
+    ...(app.profile.legacyOperatorSubjects && { operator: { subjects: [...new Set([...input.operators, ...operator?.subjects ?? []])] } }),
   };
   const lock = input.releases[productId];
   const pinned = name => ({ image: { digest: lock[name] } });
@@ -56,11 +56,11 @@ function productValues(input, app, target) {
     image: { repositoryPrefix: 'images', tag: input.images.version },
     backend: pinned('backend'), frontend: pinned('frontend'), config,
     secrets: { existingSecret: target.secret },
-    ...(!ayrport && { postgresql: { enabled: false } }),
+    ...(!catalog && { postgresql: { enabled: false } }),
     externalDatabase: { host: input.databaseHost, name: target.database, username: target.username, sslMode: 'Require' },
   };
-  if (productId === 'arxtic') values.collab = pinned('collab');
-  if (productId === 'chaox') {
+  if (target.images.collab) values.collab = pinned('collab');
+  if (app.profile.topology === 'execution') {
     values.cloudrunner = { enabled: false };
     if (target.images.cloudrunner) {
       values.cloudrunner = { enabled: true, ...pinned('cloudrunner'),
@@ -73,7 +73,7 @@ function productValues(input, app, target) {
       provider: storage?.bucket ? storage.provider : 's3', bucket: storage?.bucket ?? target.release,
       ...(storage?.provider === 's3' && { s3: { endpoint: storage.endpoint, region: storage.region ?? 'us-east-1' } }),
     };
-  } else if (ayrport) {
+  } else if (catalog) {
     if (storage?.bucket) config.storage = { mode: 'gcs', uploadBucket: storage.bucket, releaseBucket: storage.releaseBucket };
     if (target.images.processor) {
       config.processing = { mode: 'job', runtimeClassName: 'gvisor' };
@@ -94,7 +94,7 @@ function productValues(input, app, target) {
       podSelector: { matchLabels: { 'app.kubernetes.io/component': 'backend', 'app.kubernetes.io/instance': 'accounts' } } }],
     ports: tcp(8080),
   }];
-  if (ayrport && storage?.provider === 'gcs')
+  if (catalog && storage?.provider === 'gcs')
     extraEgress.push({ to: [{ ipBlock: { cidr: '169.254.169.254/32' } }], ports: tcp(80) });
   (values.networkPolicy ??= {}).extraEgress = extraEgress;
   return values;
@@ -132,13 +132,13 @@ function operations(input, inventory, stack, files) {
   return { installationId: input.installationId, branding, backups, composeSecretFiles: serviceFiles, helmOnly };
 }
 
-export function productFiles(input, files) {
+export function productFiles(input, files, profiles) {
   const { version, installationId } = input;
   const inventory = { version, installationId, instances: {} };
   const stack = files['compose.json'];
   const physical = new Set();
   for (const id of idsOf(input)) {
-    const app = resolveInstance(input, id);
+    const app = resolveInstance(input, id, profiles);
     const target = deployment(input, app);
     for (const name of [target.namespace, target.workerNamespace].filter(Boolean)) {
       if (physical.has(name)) throw new Error('Physical name collision');
@@ -147,7 +147,7 @@ export function productFiles(input, files) {
     inventory.instances[id] = target;
     const values = productValues(input, app, target);
     files[target.values] = values;
-    addProduct(stack, target, values);
+    addProduct(stack, target, values, app.profile);
   }
   files['accounts.values.json'].networkPolicy = {
     apiIngressFrom: Object.values(inventory.instances).map(target => ({

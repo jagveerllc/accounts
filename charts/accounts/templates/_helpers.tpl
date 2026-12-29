@@ -55,6 +55,9 @@
 {{- $origins := list (include "accounts.publicUrl" .) (trimSuffix "/realms/jagveer" $c.accounts.issuer) }}
 {{- $connector := false }}
 {{- $types := list "arxtic" "ayrport" "biostox" "caxadia" "chaox" "xygnal" }}
+{{- if hasKey $catalog "ProductDescriptors" }}
+{{- $types = keys $catalog.ProductDescriptors }}
+{{- end }}
 {{- range $id, $entry := $instances }}
 {{- $type := default $id $entry.ProductId }}
 {{- if or (not (has $type $types)) (and (has $id $types) (ne $id $type)) }}

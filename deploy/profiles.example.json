@@ -1,0 +1,34 @@
+{
+  "atelier": {
+    "deployment": {
+      "schemaVersion": 1,
+      "id": "atelier",
+      "topology": "standard",
+      "worker": true,
+      "anonymous": "publicExhibits",
+      "requiredServices": ["api", "web", "database"],
+      "capabilities": {
+        "connectors": { "requires": [], "services": ["accounts"] },
+        "publicExhibits": { "requires": [], "services": [] }
+      }
+    },
+    "descriptor": {
+      "schemaVersion": 1,
+      "id": "atelier",
+      "features": ["exhibit"],
+      "servingFeature": "exhibit",
+      "limits": ["members"],
+      "meters": [],
+      "connectorScopes": [
+        { "scope": "atelier.read", "label": "View exhibitions", "viewers": true }
+      ]
+    },
+    "freeEnabled": true,
+    "tiers": {
+      "free": { "Features": ["exhibit"], "Limits": { "members": 3 } },
+      "pro": { "Features": ["exhibit"], "Limits": { "members": 1 } },
+      "team": { "Features": ["exhibit"], "Limits": { "members": null } },
+      "enterprise": { "Features": ["exhibit"], "Limits": { "members": null } }
+    }
+  }
+}

@@ -1,5 +1,12 @@
 {
   "arxtic": {
+    "schemaVersion": 1,
+    "id": "arxtic",
+    "topology": "standard",
+    "worker": true,
+    "s3": true,
+    "anonymous": "publicPages",
+    "resource": "assistant",
     "requiredServices": [
       "api",
       "web",
@@ -36,6 +43,14 @@
     }
   },
   "biostox": {
+    "schemaVersion": 1,
+    "id": "biostox",
+    "topology": "standard",
+    "worker": true,
+    "resource": "assistant",
+    "defaults": {
+      "assistant": true
+    },
     "requiredServices": [
       "api",
       "web",
@@ -65,6 +80,15 @@
     }
   },
   "caxadia": {
+    "schemaVersion": 1,
+    "id": "caxadia",
+    "topology": "standard",
+    "s3": true,
+    "visibility": true,
+    "resource": "chat",
+    "defaults": {
+      "chat": true
+    },
     "requiredServices": [
       "api",
       "web",
@@ -102,6 +126,13 @@
     }
   },
   "chaox": {
+    "schemaVersion": 1,
+    "id": "chaox",
+    "topology": "execution",
+    "resource": "assistant",
+    "defaults": {
+      "execution": false
+    },
     "requiredServices": [
       "api",
       "web",
@@ -132,6 +163,17 @@
     }
   },
   "ayrport": {
+    "schemaVersion": 1,
+    "id": "ayrport",
+    "topology": "catalog",
+    "legacyOperatorSubjects": true,
+    "anonymous": "publicAccess",
+    "resource": "delivery",
+    "defaults": {
+      "processing": false,
+      "delivery": true,
+      "publishing": true
+    },
     "requiredServices": [
       "api",
       "web",
@@ -178,6 +220,14 @@
     }
   },
   "xygnal": {
+    "schemaVersion": 1,
+    "id": "xygnal",
+    "topology": "standard",
+    "worker": true,
+    "resource": "research",
+    "defaults": {
+      "research": true
+    },
     "requiredServices": [
       "api",
       "web",

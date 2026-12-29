@@ -176,6 +176,10 @@ arxtic,ayrport,biostox,caxadia,chaox,xygnal
 {{- range $id := keys . | sortAlpha }}
 {{- $instances = append $instances (printf "%s:%s" $id (index $.Values.realm.instances $id).productId) }}
 {{- end }}
+{{- with $.Values.realm.additionalProducts }}
+- name: REALM_ADDITIONAL_PRODUCTS
+  value: {{ join "," . | quote }}
+{{- end }}
 - name: REALM_INSTANCES
   value: {{ join "," $instances | quote }}
 {{- end }}
@@ -250,6 +254,9 @@ checksum/config: {{ list .Values.keycloak .Values.database (include "identity.ho
 {{- if not $v.realm.existingSecret }}
 {{- fail "configCli.enabled requires realm.existingSecret (the realm's client secrets)" }}
 {{- end }}
+{{- if and $v.realm.additionalProducts (not (hasKey $v.realm "instances")) }}
+{{- fail "realm.additionalProducts requires realm.instances" }}
+{{- end }}
 {{- if hasKey $v.realm "instances" }}
 {{- include "identity.validateInstances" . }}
 {{- else }}
@@ -293,6 +300,12 @@ checksum/config: {{ list .Values.keycloak .Values.database (include "identity.ho
 {{- $origins := list (include "identity.hostname" .) (first $clients.accountCenter.appUrls) }}
 {{- $products := list "arxtic" "ayrport" "biostox" "caxadia" "chaox" "xygnal" }}
 {{- $reserved := list "account" "account-center" "account-console" "accounts" "accounts-api" "accounts-admin" "administrator" "administration" "administration-api" "admin-cli" "admin-permissions" "keycloak" "broker" "realm-management" "security-admin-console" "master" "identity" "realm" "smtp-from" "all-apps" "credit" "on-demand" "constructor" "prototype" "web" "api" "configure-identity" "configure-admin" "check-clients" }}
+{{- range $product := $v.realm.additionalProducts }}
+{{- if or (not (regexMatch "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" $product)) (has $product $products) (has $product $reserved) (contains "--" $product) (hasSuffix "-service" $product) (hasSuffix "-post-logout" $product) }}
+{{- fail "Invalid additional instance product" }}
+{{- end }}
+{{- $products = append $products $product }}
+{{- end }}
 {{- range $id, $instance := $v.realm.instances }}
 {{- if or (not (regexMatch "^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$" $id)) (has $id $reserved) (contains "--" $id) (hasSuffix "-service" $id) (hasSuffix "-post-logout" $id) }}
 {{- fail "Invalid or reserved instance ID in realm.instances" }}

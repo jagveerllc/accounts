@@ -16,8 +16,16 @@ read_instances
 block=
 section=
 blocks=0
+additional=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   case "$line" in
+    '  # additional-products attribute'|'  # additional-products browser'|'  # additional-products service')
+      [[ -z $block ]] || exit 1
+      template=./scripts/${line##* }.template
+      [[ -s $template ]] || exit 1
+      emit_instances instance "$(<"$template")" additional
+      additional=$((additional + 1))
+      ;;
     '  # begin-product '*)
       [[ -z $block ]] || { echo 'Nested product section' >&2; exit 1; }
       block=${line##* }
@@ -42,4 +50,4 @@ while IFS= read -r line || [[ -n "$line" ]]; do
       ;;
   esac
 done <jagveer.yaml >"$1/jagveer.yaml"
-[[ -z $block && $blocks == 18 ]] || { echo 'Incomplete realm client sections' >&2; exit 1; }
+[[ -z $block && $blocks == 18 && $additional == 3 ]] || { echo 'Incomplete realm client sections' >&2; exit 1; }

@@ -80,3 +80,54 @@ about apps they can't use.
 
 `dotnet test backend/Accounts.slnx --filter 'FullyQualifiedName~InstanceTests'` and, for the sign-in clients,
 `bash identity/tests/instances-live.sh` (Docker). CI runs both.
+
+## Register another product for self-hosting
+
+The installer uses the release's `deploy/deployment.json` for workload layout and `deploy/product.json` for
+the Accounts contract. An installation still supplies its own origins, image digests and grants. Existing v2
+installation files use the profiles pinned in [capabilities.json](../deploy/capabilities.json). Maintainers can
+rebuild that map offline and review it against the pinned copy.
+
+```sh
+node scripts/installation.mjs deployments \
+  ../arxtic/deploy/deployment.json ../ayrport/deploy/deployment.json \
+  ../biostox/deploy/deployment.json ../caxadia/deploy/deployment.json \
+  ../chaox/deploy/deployment.json ../xygnal/deploy/deployment.json > reviewed-profiles.json
+```
+
+For an additional product, use the [Atelier example](../deploy/profiles.example.json). Copy the reviewed release
+files into `deployment` and `descriptor` under the product ID. Set `freeEnabled` and the four `tiers` locally.
+Every tier must name every limit, including `members`. This extension format supports unmetered contracts with
+optional serving feature and connector scopes. It generates no subscription prices. Keep billing and connectors
+off until you have verified your own policy. No release can replace a bundled profile, inject commands or
+environment settings, or request the legacy operator subject list.
+
+- `standard` supports the shared API and web chart layout. Set `worker` for a separate trusted background process,
+  `s3` for external object storage or `visibility` for private-by-default social reads. Include `collab` in
+  `requiredServices` only for a compatible collaboration service with its own image digest.
+- `catalog` and `execution` select the existing isolated content-processing and code-execution layouts.
+  Their untrusted jobs require the separate Kubernetes worker namespace. Compose keeps these jobs off.
+- Declare the supported `capabilities`, dependencies (`requires`), services and boolean `defaults`. Set
+  `anonymous` to the public reading feature that closes on restricted instances. `resource` names the protected
+  feature when applicable. These settings never activate a marketplace or switch moderation providers.
+
+For an offline test, generate two instances of the same fictional product from the example registry.
+The sample digests are placeholders. Replace them with your own release digests before deployment.
+
+```sh
+jq '.billing = "none" | del(.bundles) |
+    .instances = {
+      atelier: {productId: "atelier", origin: "https://atelier.example.org", port: 19300},
+      "gallery-two": {productId: "atelier", origin: "https://gallery.example.org", port: 19301}
+    } | .releases = {atelier: (.releases.ayrport | {backend, frontend})}' \
+    deploy/installation.example.json > atelier-installation.json
+node scripts/installation.mjs --profiles deploy/profiles.example.json check atelier-installation.json
+node scripts/installation.mjs --profiles deploy/profiles.example.json render atelier-installation.json atelier-out
+```
+
+Keep the installation and its reviewed profile file together for future renders. Use matching Accounts and
+identity images and charts. The identity chart passes `realm.additionalProducts` to the realm compiler as
+`REALM_ADDITIONAL_PRODUCTS`. The generic template supplies PKCE, the instance's own workspace claim and audience,
+and an independent service client for Accounts. Check `services.json` and `operations.json` for separate
+credentials, databases and backup paths. Each additional product must provide compatible app images and a chart.
+The installer does not contact the registry or deploy anything.

@@ -8,6 +8,11 @@
 # offending variable and never prints a value. Exits 1 if any is unsafe.
 set -euo pipefail
 
+if [[ -v REALM_ADDITIONAL_PRODUCTS && ! -v REALM_INSTANCES ]]; then
+  echo 'Additional products require an explicit instance registry' >&2
+  exit 1
+fi
+
 # Without an instance registry the realm has the six products.
 ids=(arxtic ayrport biostox caxadia chaox xygnal)
 if [[ -v REALM_INSTANCES ]]; then

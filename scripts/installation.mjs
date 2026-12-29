@@ -1,5 +1,5 @@
 // Node 22+, no third-party dependencies. A render never contacts an external service.
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -8,24 +8,10 @@ import { productFiles } from './product-deployment.mjs';
 import { administrationFiles } from './administration-installation.mjs';
 import { compose } from './installation-compose.mjs';
 
-// JSON.parse alone silently drops earlier members with the same key. Reject
-// both literal duplicates and escaped spellings of the same instance ID.
-export function parseDocument(text) {
-  const result = JSON.parse(text);
-  const objects = [];
-  for (const [token, separator] of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    if (token === '{') objects.push(new Set());
-    else if (token === '}') objects.pop();
-    else if (separator) {
-      const key = JSON.parse(token.slice(0, -separator.length));
-      const names = objects.at(-1);
-      if (names.has(key)) throw new Error('Duplicate field in JSON document');
-      names.add(key);
-    }
-  }
-  return result;
-}
-const read = path => parseDocument(readFileSync(path, 'utf8'));
+import { bundled, register, validateDeployment } from './deployment-profiles.mjs';
+import { read } from './installation-json.mjs';
+export { parseDocument } from './installation-json.mjs';
+
 const data = name => read(new URL('../deploy/' + name, import.meta.url));
 const schema = data('installation.schema.json');
 const base = data('catalog.example.json');
@@ -61,13 +47,14 @@ function check(spec, value, key) {
   if (spec.pattern && (!new RegExp(spec.pattern, 'u').test(value) || /[\r\n]/.test(value))) fail();
 }
 
-export function validate(input) {
+export function validate(input, additions = {}) {
   check(schema, input, 'installation');
-  validateRegistry(input);
+  const profiles = register(additions, reservedName);
+  validateRegistry(input, profiles);
+  return profiles;
 }
 
-function productProfile(id, source) {
-  const descriptor = descriptors[id];
+function productProfile(id, source, descriptor) {
   if (descriptor?.id !== id || !descriptor.limits?.length) throw new Error('Missing product contract for ' + id);
   const required = [...new Set([...descriptor.limits, ...(source.RequiredLimits ?? [])])].sort();
   const tiers = {};
@@ -86,11 +73,13 @@ function productProfile(id, source) {
   return { ...source, RequiredLimits: required, Tiers: tiers };
 }
 
-function catalogFor(input, ids) {
+function catalogFor(input, ids, profiles, additions) {
+  const contract = id => additions[id]?.descriptor ?? descriptors[id];
   const instanceProfile = id => {
     const product = typeOf(input, id);
-    const profile = productProfile(product, base.Products[product]);
-    const { listed, config } = resolveInstance(input, id);
+    const source = additions[product] ? { FreeEnabled: additions[product].freeEnabled, Tiers: additions[product].tiers } : base.Products[product];
+    const profile = productProfile(product, source, contract(product));
+    const { listed, config } = resolveInstance(input, id, profiles);
     const { instance, commerce, operator, features } = config;
     return {
       ...profile, ProductId: product, Name: instance.name, Listed: listed,
@@ -104,7 +93,7 @@ function catalogFor(input, ids) {
   const catalog = {
     InstallationId: input.installationId, Tiers: base.Tiers,
     ProductDescriptors: Object.fromEntries([...new Set(ids.map(id => typeOf(input, id)))].sort()
-      .map(product => [product, descriptors[product]])),
+      .map(product => [product, contract(product)])),
     Products: Object.fromEntries(ids.map(id => [id, instanceProfile(id)])),
   };
   if (input.billing === 'stripe') {
@@ -132,28 +121,30 @@ function catalogFor(input, ids) {
   return JSON.parse(JSON.stringify(catalog, (key, value) => key === '_note' ? undefined : value));
 }
 
-export function build(source) {
-  validate(source);
+export function build(source, additions = {}) {
+  const profiles = validate(source, additions);
   const ids = idsOf(source);
   const input = { ...source, products: originsOf(source) };
   const map = fn => Object.fromEntries(ids.map(id => [id, fn(id, input.products[id])]));
   if (input.connectors)
-    input.connectors = ids.some(id => resolveInstance(input, id).config.features.connectors);
+    input.connectors = ids.some(id => resolveInstance(input, id, profiles).config.features.connectors);
   const globals = { imageRegistry: input.images.registry };
   const image = name => ({ tag: input.images.version, digest: input.images.digests[name] });
+  const extra = [...new Set(ids.map(id => typeOf(input, id)).filter(id => !Object.hasOwn(bundled, id)))].sort();
   const issuer = input.identityOrigin + '/realms/jagveer';
   const identity = {
     global: globals, image: image('keycloak'), fullnameOverride: 'identity',
     keycloak: { hostname: input.identityOrigin, bootstrapAdmin: { existingSecret: 'identity-bootstrap' } },
     database: { host: input.databaseHost, existingSecret: 'identity-postgres', urlProperties: '?sslmode=require' },
     realm: {
+      ...(extra.length && { additionalProducts: extra }),
       displayName: input.name, existingSecret: 'identity-realm',
       google: { enabled: false },
       smtp: { host: input.smtp.host, auth: true, user: input.smtp.username,
         from: input.smtp.from, fromDisplayName: input.name, port: 587, starttls: true },
       clients: { accountCenter: { appUrls: [input.accountOrigin] } },
       instances: map((id, origin) => ({
-        productId: typeOf(input, id), origin, name: resolveInstance(input, id).config.instance.name,
+        productId: typeOf(input, id), origin, name: resolveInstance(input, id, profiles).config.instance.name,
       })),
     },
   };
@@ -175,7 +166,7 @@ export function build(source) {
     billing: { provider: input.billing }, connectors: { enabled: input.connectors },
     extraAppSettings: {},
   };
-  const catalog = catalogFor(input, ids);
+  const catalog = catalogFor(input, ids, profiles, additions);
   const accounts = {
     global: globals, image: { repositoryPrefix: 'images' },
     backend: { image: image('backend') }, frontend: { image: image('frontend') },
@@ -189,11 +180,13 @@ export function build(source) {
     accountOrigin: input.accountOrigin, audience: 'accounts-api',
     productId: typeOf(input, id), workspaceAttribute: 'workspaces_' + id,
   }));
+  const stack = compose(input, config, ids, profiles);
+  if (extra.length) stack.services['check-clients'].environment.REALM_ADDITIONAL_PRODUCTS = extra.join(',');
   return administrationFiles(source, productFiles(source, {
     'installation.json': source, 'identity.values.json': identity, 'accounts.values.json': accounts,
     'catalog.json': catalog, 'services.json': services, 'appsettings.extra.json': config.extraAppSettings,
-    'compose.json': compose(input, config, ids),
-  }));
+    'compose.json': stack,
+  }, profiles), profiles);
 }
 
 // Assemble an offline registry without merging, editing or inferring product capabilities.
@@ -213,17 +206,35 @@ export function collectDescriptors(releases) {
   return Object.fromEntries([...registry.keys()].sort().map(id => [id, registry.get(id)]));
 }
 
+export function collectDeployments(releases) {
+  if (!releases.length) throw new Error('Supply at least one deploy/deployment.json');
+  const registry = new Map();
+  for (const profile of releases) {
+    const id = profile?.id;
+    validateDeployment(id, profile);
+    if (reservedName(id) || registry.has(id)) throw new Error('Reserved or duplicate deployment profile');
+    registry.set(id, profile);
+  }
+  return Object.fromEntries([...registry.keys()].sort().map(id => [id, registry.get(id)]));
+}
+
 async function main(argv) {
+  if (argv[0] === 'deployments') {
+    console.log(JSON.stringify(collectDeployments(argv.slice(1).map(read)), null, 2));
+    return;
+  }
   if (argv[0] === 'descriptors') {
     console.log(JSON.stringify(collectDescriptors(argv.slice(1).map(read)), null, 2));
     return;
   }
+  const additions = argv[0] === '--profiles' ? read(argv[1]) : {};
+  if (argv[0] === '--profiles') argv = argv.slice(2);
   const custom = argv.at(-2) === '--marketplace';
   const [command, file, dest, ...args] = custom ? argv.slice(0, -2) : argv;
   if (args.length || !file || !['render', 'check'].includes(command) || (command === 'render') !== !!dest)
     throw new Error('Use check FILE or render FILE NEW_DIRECTORY');
   const input = read(file);
-  const files = build(input);
+  const files = build(input, additions);
   if (custom) {
     const { configureMarketplace } = await import('./marketplace.mjs');
     configureMarketplace(files, read(argv.at(-1)));

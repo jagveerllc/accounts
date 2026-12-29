@@ -2,10 +2,31 @@
 # Shared by the secrets preflight and the realm compiler. The registry carries
 # identifiers only. URLs and secrets stay in separate environment variables.
 declare -A instance_products=()
+declare -A additional_products=()
+valid_id() {
+  [[ $1 =~ ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$ && $1 != *--* ]] || return 1
+  case $1 in
+    account|account-center|account-console|accounts|accounts-api|accounts-admin|administrator|administration|administration-api|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout) return 1 ;;
+  esac
+}
 read_instances() {
   local pair id product
-  local -a pairs
-  if [[ ! $REALM_INSTANCES =~ ^[a-z0-9-]+:[a-z]+(,[a-z0-9-]+:[a-z]+)*$ ]]; then
+  local -a pairs extras
+  local -A registered=([arxtic]=1 [ayrport]=1 [biostox]=1 [caxadia]=1 [chaox]=1 [xygnal]=1)
+  additional_products=()
+  if [[ -v REALM_ADDITIONAL_PRODUCTS ]]; then
+    [[ $REALM_ADDITIONAL_PRODUCTS =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || return 1
+    IFS=, read -ra extras <<<"$REALM_ADDITIONAL_PRODUCTS"
+    for product in "${extras[@]}"; do
+      if ! valid_id "$product" || [[ -n ${registered[$product]-} ]]; then
+        echo 'Invalid or duplicate additional product' >&2
+        return 1
+      fi
+      registered[$product]=1
+      additional_products[$product]=1
+    done
+  fi
+  if [[ ! $REALM_INSTANCES =~ ^[a-z0-9-]+:[a-z0-9-]+(,[a-z0-9-]+:[a-z0-9-]+)*$ ]]; then
     echo 'REALM_INSTANCES must be a nonempty list of instance:product pairs' >&2
     return 1
   fi
@@ -15,21 +36,14 @@ read_instances() {
   for pair in "${pairs[@]}"; do
     id=${pair%:*}
     product=${pair#*:}
-    if [[ ! $id =~ ^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$ || $id == *--* || -n ${instance_products[$id]-} ]]; then
-      echo 'Invalid or duplicate instance ID' >&2
+    if ! valid_id "$id" || [[ -n ${instance_products[$id]-} ]]; then
+      echo 'Invalid, reserved or duplicate instance ID' >&2
       return 1
     fi
-    case $product in
-      arxtic|ayrport|biostox|caxadia|chaox|xygnal) ;;
-      *) echo 'Unknown instance product' >&2; return 1 ;;
-    esac
-    case $id in
-      account|account-center|account-console|accounts|accounts-api|accounts-admin|administrator|administration|administration-api|admin-cli|admin-permissions|keycloak|broker|realm-management|security-admin-console|master|identity|realm|smtp-from|all-apps|credit|on-demand|constructor|prototype|web|api|configure-identity|configure-admin|check-clients|*-service|*-post-logout)
-        echo 'Reserved instance ID' >&2
-        return 1 ;;
-      arxtic|ayrport|biostox|caxadia|chaox|xygnal)
-        [[ $id == "$product" ]] || { echo 'Cannot reassign a product client ID' >&2; return 1; } ;;
-    esac
+    if [[ -z ${registered[$product]-} || ( -n ${registered[$id]-} && $id != "$product" ) ]]; then
+      echo 'Invalid instance product binding' >&2
+      return 1
+    fi
     instance_ids+=("$id")
     instance_products[$id]=$product
   done
@@ -41,7 +55,11 @@ read_instances() {
 emit_instances() {
   local product=$1 section=$2 id prefix line original theme
   for id in "${instance_ids[@]}"; do
-    [[ ${instance_products[$id]} == "$product" ]] || continue
+    if [[ ${3-} == additional ]]; then
+      [[ -n ${additional_products[${instance_products[$id]}]-} ]] || continue
+    else
+      [[ ${instance_products[$id]} == "$product" ]] || continue
+    fi
     prefix=${id^^}
     prefix=${prefix//-/_}
     theme=instance

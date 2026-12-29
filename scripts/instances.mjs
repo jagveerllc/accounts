@@ -1,14 +1,12 @@
 // Pure, offline policy. The registry is the sole source of instance keys.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { bundled } from './deployment-profiles.mjs';
 
-const capabilities = JSON.parse(readFileSync(new URL('../deploy/capabilities.json', import.meta.url)));
 const reserved = new Set(('account account-center account-console accounts accounts-api accounts-admin administrator administration administration-api admin-cli admin-permissions ' +
   'keycloak realm smtp-from broker realm-management security-admin-console master identity all-apps credit on-demand constructor prototype ' +
   'web api configure-identity configure-admin check-clients').split(' '));
 const hex = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const resourceKind = { arxtic: 'assistant', biostox: 'assistant', chaox: 'assistant', caxadia: 'chat', xygnal: 'research' };
-export const products = Object.keys(capabilities).sort();
+export const products = Object.keys(bundled).sort();
 export const idsOf = profile => Object.keys(profile.instances).sort();
 export const typeOf = (profile, id) => profile.instances[id].productId;
 export const originsOf = profile => Object.fromEntries(idsOf(profile).map(id => [id, profile.instances[id].origin]));
@@ -39,14 +37,16 @@ function url(value, relative = false) {
 
 export const reservedName = id => reserved.has(id) || id.endsWith('-service') || id.endsWith('-post-logout') || id.includes('--');
 
-function uniqueId(id, product) {
+function uniqueId(profiles, id, product) {
   check(!reservedName(id) &&
-    (!Object.hasOwn(capabilities, id) || id === product), 'Reserved instance or bundle ID');
+    (!Object.hasOwn(profiles, id) || id === product), 'Reserved instance or bundle ID');
 }
 
-export function resolveInstance(input, id) {
+export function resolveInstance(input, id, profiles = bundled) {
   const app = input.instances[id];
   const product = app.productId;
+  check(Object.hasOwn(profiles, product), 'Unknown release product');
+  const support = profiles[product];
   const config = {};
   for (const source of [input.config, app.config]) {
     for (const [section, options] of Object.entries(source ?? {}))
@@ -56,12 +56,12 @@ export function resolveInstance(input, id) {
   instance.id = id;
   instance.name ??= id === product ? product[0].toUpperCase() + product.slice(1) : id;
   instance.admission ??= 'open';
-  check(instance.visibility === undefined || product === 'caxadia', 'Visibility is specific to Caxadia');
-  if (product === 'caxadia') instance.visibility ??= 'private';
+  check(instance.visibility === undefined || support.visibility, 'Visibility requires a visibility-enabled deployment profile');
+  if (support.visibility) instance.visibility ??= 'private';
   const features = config.features ??= {};
   features.connectors ??= input.connectors;
   // Restricted admission also closes anonymous reading, unless the operator turns it on.
-  const browse = { arxtic: 'publicPages', ayrport: 'publicAccess' }[product];
+  const browse = support.anonymous;
   if (browse && instance.admission !== 'open') features[browse] ??= false;
   const commerce = config.commerce ??= {};
   commerce.resources ??= {};
@@ -69,30 +69,22 @@ export function resolveInstance(input, id) {
   // Suspension is explicit. An ordinary paid shutdown must retain delivery
   // paths AND the exact-resource gate for holders of existing rights.
   if (Object.keys(commerce.resources).length) {
-    const key = product === 'ayrport' ? 'delivery' : resourceKind[product];
-    if (features[key] === false && commerce.state !== 'suspended') {
+    const key = support.resource;
+    if (key && features[key] === false && commerce.state !== 'suspended') {
       check(commerce.state !== 'retired', 'Retirement requires a reconciled resource inventory');
       commerce.state = 'closed';
       features[key] = true;
     }
-    if (commerce.state === 'suspended' && Object.hasOwn(capabilities[product].capabilities, key))
+    if (commerce.state === 'suspended' && key && Object.hasOwn(support.capabilities, key))
       features[key] = false;
   }
   if (commerce.state === 'suspended' || commerce.state === 'retired') features.connectors = false;
-  if (product === 'chaox') features.execution ??= false;
-  if (product === 'ayrport') {
-    features.processing ??= false;
-    // Processing is opt-in because it needs Kubernetes. Story ZIPs use the game sandbox.
-    features.delivery ??= true;
-    features.publishing ??= true;
-  }
-  const support = capabilities[product];
-  const paidCapability = resourceKind[product];
-  if (Object.hasOwn(support.capabilities, paidCapability)) features[paidCapability] ??= true;
+  for (const [name, value] of Object.entries(support.defaults ?? {})) features[name] ??= value;
   const services = new Set(['accounts', ...support.requiredServices]);
   if (app.storage?.bucket) services.add('storage');
-  const visiting = new Set();
+  const visiting = new Set(), enabled = new Set();
   function enable(key) {
+    if (enabled.has(key)) return;
     check(Object.hasOwn(support.capabilities, key), 'Unsupported capability for ' + product);
     check(!visiting.has(key), 'Cyclic capability dependency');
     check(features[key] !== false, 'Disabled dependency of an enabled capability');
@@ -101,21 +93,22 @@ export function resolveInstance(input, id) {
     for (const dependency of rule.requires) enable(dependency);
     for (const service of rule.services) services.add(service);
     visiting.delete(key);
+    enabled.add(key);
     features[key] = true;
   }
   for (const [name, enabled] of Object.entries(features)) {
     check(Object.hasOwn(support.capabilities, name), 'Unsupported capability for ' + product);
     if (enabled) enable(name);
   }
-  return { id, ...app, listed: app.listed ?? instance.admission === 'open',
+  return { id, ...app, profile: support, listed: app.listed ?? instance.admission === 'open',
     config, services: [...services].sort(), physical: physicalName(input.installationId, id) };
 }
 
-function checkCatalog({id, productId, storage, gameDomain, config}) {
+function checkCatalog({id, profile, storage, gameDomain, config}) {
   const {catalog, stories = {}, features} = config;
   const require = (ok, message) => check(ok, id + ': ' + message);
   if (!catalog && !config.stories) return;
-  require(productId === 'ayrport', 'config.catalog and config.stories are specific to Ayrport');
+  require(profile.topology === 'catalog', 'config.catalog and config.stories require a catalog deployment profile');
   const kinds = catalog?.enabledKinds ?? ['game','story'];
   const enabled = kind => kinds.includes(kind);
   const activeStory = stories.uploads || stories.reading || stories.discovery || stories.excerpts;
@@ -150,7 +143,7 @@ function validatePublicSettings({branding, links, navigation, instance = {}}) {
   }
 }
 
-export function validateRegistry(input) {
+export function validateRegistry(input, profiles = bundled) {
   const stripe = input.billing === 'stripe';
   const ids = idsOf(input);
   check(input.admission === 'open' || input.operators.length, 'Restricted admission requires an operator subject');
@@ -187,13 +180,16 @@ export function validateRegistry(input) {
   for (const link of Object.values(input.links)) url(link);
   // Accounts reads installation-wide brand and locale even when every app overrides them.
   if (input.config) validatePublicSettings(input.config);
-  check(!input.config?.stories && !input.config?.catalog, 'Set config.catalog and config.stories on each Ayrport instance');
-  check(Object.keys(input.releases).every(id => Object.hasOwn(capabilities, id)), 'Unknown release product');
+  check(!input.config?.stories && !input.config?.catalog, 'Set config.catalog and config.stories on each catalog instance');
+  check(Object.keys(input.releases).every(id => Object.hasOwn(profiles, id)), 'Unknown release product');
   check(!input.config?.commerce?.resources, 'Set protected resources separately on each instance');
   for (const id of ids) {
     const product = typeOf(input, id);
-    uniqueId(id, product);
-    const app = resolveInstance(input, id);
+    uniqueId(profiles, id, product);
+    const app = resolveInstance(input, id, profiles);
+    const { profile } = app;
+    const catalog = profile.topology === 'catalog';
+    const execution = profile.topology === 'execution';
     const { config, storage, gameDomain } = app;
     const { instance, features, commerce, navigation } = config;
     check(url(app.origin).origin === app.origin, 'Invalid instance origin');
@@ -212,30 +208,30 @@ export function validateRegistry(input) {
     const resources = new Set();
     for (const key of Object.keys(commerce.resources)) {
       check(stripe && commerce.state !== 'retired', 'Mapped resources require Stripe and retained access checks');
-      check(product === 'ayrport' ? hex.test(key) && key.replace(/[-0]/g, '') : key === resourceKind[product],
+      check(catalog ? hex.test(key) && key.replace(/[-0]/g, '') : key === profile.resource,
         'Invalid resource mapping');
       failDuplicate(resources, key.toLowerCase(), 'normalized resource ID');
     }
     const release = input.releases[product];
-    check(release && (product !== 'arxtic' || release.collab) &&
+    check(release && (!profile.requiredServices.includes('collab') || release.collab) &&
       (!features.execution || (release.cloudrunner && release.runtime)) &&
       (!features.processing || release.processor), 'Missing digest lock for a required workload');
     if (storage && storage.provider !== 'local') {
-      check((storage.provider === 's3' ? ['chaox','caxadia','arxtic'] : ['ayrport','chaox']).includes(product),
+      check(execution || (storage.provider === 's3' ? profile.s3 : catalog),
         'Storage provider unsupported by product');
-      check(storage.bucket && (product !== 'ayrport' || storage.releaseBucket), 'Missing storage bucket');
+      check(storage.bucket && (!catalog || storage.releaseBucket), 'Missing storage bucket');
       check(storage.provider !== 's3' || (storage.endpoint && !url(storage.endpoint).hash), 'S3 requires an HTTPS endpoint');
-      check(product === 'ayrport' || !storage.releaseBucket, 'Unexpected release bucket');
+      check(catalog || !storage.releaseBucket, 'Unexpected release bucket');
       for (const key of [storage.bucket,storage.releaseBucket].filter(Boolean)) failDuplicate(buckets, key, 'bucket');
     } else {
       check(!storage || Object.keys(storage).length === 1, 'Unexpected local storage settings');
-      check(product !== 'chaox' || release.objstore, 'Lock the Chaox bucket initializer image');
+      check(!execution || release.objstore, 'Lock the bucket initializer image');
     }
     if (gameDomain) {
-      check(product === 'ayrport' && storage?.provider === 'gcs', 'Game delivery requires Ayrport GCS');
+      check(catalog && storage?.provider === 'gcs', 'Game delivery requires catalog GCS');
       wildcards.push(gameDomain);
     }
-    if (features.processing) check(product === 'ayrport' && storage?.provider === 'gcs', 'Processing requires Ayrport GCS');
+    if (features.processing) check(catalog && storage?.provider === 'gcs', 'Processing requires catalog GCS');
   }
   for (const [index, domain] of wildcards.entries()) {
     const forbidden = host => host === domain || host.endsWith('.' + domain);
@@ -243,7 +239,7 @@ export function validateRegistry(input) {
       !wildcards.some((d,i) => index !== i && forbidden(d)), 'Untrusted game domain overlap');
   }
   for (const [key, bundle] of Object.entries(input.bundles ?? {})) {
-    uniqueId(key);
+    uniqueId(profiles, key);
     check(!ids.includes(key), 'Bundle key conflicts with an instance');
     check(stripe && bundle.instanceIds.every(id => ids.includes(id)), 'Unknown or unbillable bundle member');
   }

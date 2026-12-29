@@ -2,7 +2,7 @@ import { envKey, physicalName, resolveInstance, typeOf } from './instances.mjs';
 import { proxies, settings } from './product-compose.mjs';
 
 // The account center and identity services. product-compose.mjs adds the apps, each on its own network.
-export function compose(input, config, ids) {
+export function compose(input, config, ids, profiles) {
   const image = component => input.images.registry + '/images/accounts-' + component + '@' + input.images.digests[component];
   // raw prevents interpolation by Compose. Never provide dev credentials.
   const env = (...files) => files.map(file => ({ path: './secrets/' + file + '.env', format: 'raw' }));
@@ -26,7 +26,7 @@ export function compose(input, config, ids) {
   for (const [name, url] of Object.entries({ ...input.products, account_center: input.accountOrigin })) {
     const key = envKey(name);
     if (name !== 'account_center') {
-      const label = resolveInstance(input, name).config.instance.name;
+      const label = resolveInstance(input, name, profiles).config.instance.name;
       if (name !== typeOf(input,name) || label !== name[0].toUpperCase() + name.slice(1))
         variables[key + '_LOGIN_THEME'] = 'instance';
       variables[key + '_DISPLAY_NAME'] = label;

@@ -18,8 +18,8 @@ export const proxies = { ForwardedHeaders__ForwardLimit: '2', ForwardedHeaders__
 const secretFile = key => [{ path: './secrets/' + key + '.env', format: 'raw' }];
 const ready = name => ({ [name]: { condition: 'service_healthy' } });
 
-export function addProduct(stack, target, values) {
-  const { release: key, productId: product, images, port, origin, secret } = target;
+export function addProduct(stack, target, values, profile) {
+  const { release: key, images, port, origin, secret } = target;
   const { config, externalDatabase } = values;
   const { accounts, instance, branding } = config;
   const { services, networks } = stack;
@@ -55,7 +55,7 @@ export function addProduct(stack, target, values) {
     INSTANCE_ORIGIN: origin, INSTANCE_NAME: instance.name, INSTANCE_DESCRIPTION: instance.description ?? '',
     INSTANCE_FAVICON: branding?.favicon ?? '', INSTANCE_SOCIAL_IMAGE: branding?.socialImage ?? '',
   });
-  if (product === 'arxtic') {
+  if (images.collab) {
     const collab = service('collab', images.collab);
     collab.env_file = secretFile(key + '-collab');
     collab.depends_on = ready(apiName);
@@ -64,12 +64,12 @@ export function addProduct(stack, target, values) {
     web.environment.COLLAB_UPSTREAM = 'http://' + key + '-collab:8080';
     web.depends_on[key + '-collab'] = { condition: 'service_started' };
   }
-  if (['arxtic','biostox','xygnal'].includes(product)) {
+  if (profile.worker) {
     vars.App__Role = 'api';
     services[key + '-worker'] = { ...api, depends_on: ready(apiName),
       environment: { ...vars, App__Role: 'worker', Database__Migrate: 'skip' } };
   }
-  if (product === 'ayrport') {
+  if (profile.topology === 'catalog') {
     vars.Database__MaxPoolSize = '4';
     flatten(config.catalog, 'Catalog', vars);
     flatten(config.stories, 'Stories', vars);
@@ -85,7 +85,7 @@ export function addProduct(stack, target, values) {
       if (config.stories?.uploads) vars.Stories__Uploads = 'false';
     }
   }
-  if (product === 'chaox') {
+  if (profile.topology === 'execution') {
     // The process executor shares its container with user code. Server
     // execution requires the separately scoped Kubernetes worker namespace.
     vars.Features__Execution = 'false';
