@@ -143,23 +143,53 @@ public sealed class StripeBillingGateway : IBillingGateway
 
     public async Task<IReadOnlyList<string>> ListOpenCheckoutSessionsAsync(string customerId, CancellationToken cancellationToken)
     {
-        var sessions = await Call(() => _client.V1.Checkout.Sessions.ListAsync(
-            new SessionListOptions { Customer = customerId, Status = "open", Limit = 100 }, null, cancellationToken));
-        return sessions.Data.Where(s => s.Status == "open").Select(s => s.Id).ToList();
+        // Finish paging before expiring any session, so the result set cannot shrink under our own cursor.
+        return await Call(async () =>
+        {
+            var ids = new List<string>();
+            await foreach (var session in _client.V1.Checkout.Sessions.ListAutoPagingAsync(
+                               new SessionListOptions { Customer = customerId, Status = "open", Limit = 100 }, null, cancellationToken))
+            {
+                if (session.Status != "open") continue;
+                if (session.CustomerId != customerId || string.IsNullOrEmpty(session.Id))
+                    throw new BillingProviderException("Could not verify the open Checkout Sessions.");
+                ids.Add(session.Id);
+            }
+            return ids;
+        });
     }
 
     public async Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(
-        string subscriptionId, CancellationToken cancellationToken)
+        string subscriptionId, DateTime detectedAt, CancellationToken cancellationToken)
     {
         var subscription = await Call(() => _client.V1.Subscriptions.GetAsync(subscriptionId, null, null, cancellationToken));
-        if (subscription.LatestInvoiceId is not { } invoiceId)
-            return [];
+        if (subscription.Id != subscriptionId || string.IsNullOrEmpty(subscription.CustomerId) ||
+            subscription.LatestInvoiceId is not { Length: > 0 } invoiceId)
+            throw new BillingProviderException("Could not verify the unwanted subscription's invoice.");
         var invoice = await Call(() => _client.V1.Invoices.GetAsync(invoiceId,
             new InvoiceGetOptions { Expand = ["payments"] }, null, cancellationToken));
-        return (invoice.Payments?.Data ?? [])
-            .Where(p => p.Status == "paid" && p.Payment?.PaymentIntentId is not null)
-            .Select(p => new StripeInvoicePayment(p.Payment.PaymentIntentId, p.AmountPaid ?? 0))
-            .ToList();
+        // A retry can span a renewal. Refunding the new invoice would leave the initial charge unresolved.
+        if (invoice.Id != invoiceId || invoice.Parent?.SubscriptionDetails?.SubscriptionId != subscriptionId ||
+            subscription.CustomerId != invoice.CustomerId || invoice.Created <= DateTime.UnixEpoch || invoice.Created > detectedAt ||
+            invoice.Status is not ("paid" or "void") || invoice.Payments?.Data == null)
+            throw new BillingProviderException("Reconcile the unwanted subscription's invoice history before refunding.");
+        var payments = invoice.Payments.Data;
+        if (invoice.Payments.HasMore)
+            payments = await Call(async () =>
+            {
+                var all = new List<InvoicePayment>();
+                await foreach (var payment in _client.V1.InvoicePayments.ListAutoPagingAsync(
+                                   new InvoicePaymentListOptions { Invoice = invoiceId, Limit = 100 }, null, cancellationToken))
+                    all.Add(payment);
+                return all;
+            });
+        var paid = payments.Where(p => p.Status == "paid").ToList();
+        if (payments.Any(p => p.Status is not ("paid" or "canceled")) ||
+            paid.Any(p => p.InvoiceId != invoiceId || p.Payment?.PaymentIntentId is not { Length: > 0 } || p.AmountPaid is not > 0 ||
+                p.Currency != invoice.Currency) || paid.Sum(p => (decimal)(p.AmountPaid ?? 0)) != invoice.AmountPaid ||
+            paid.Select(p => p.Payment.PaymentIntentId).Distinct().Count() != paid.Count)
+            throw new BillingProviderException("The invoice payments need reconciliation before a refund.");
+        return paid.Select(p => new StripeInvoicePayment(p.Payment.PaymentIntentId, p.AmountPaid!.Value, invoice.Currency)).ToList();
     }
 
     public async Task<IReadOnlyList<StripeRefund>> ListRefundsAsync(string paymentIntentId, CancellationToken cancellationToken)
@@ -181,21 +211,23 @@ public sealed class StripeBillingGateway : IBillingGateway
     }
 
     public Task RefundSubscriptionPaymentAsync(
-        string subscriptionId, string paymentIntentId, string reason, CancellationToken cancellationToken) =>
+        string subscriptionId, string paymentIntentId, long amountCents, string reason, CancellationToken cancellationToken) =>
         Call(() => _client.V1.Refunds.CreateAsync(
             new RefundCreateOptions
             {
                 PaymentIntent = paymentIntentId,
+                Amount = amountCents,
                 Reason = reason,
                 Metadata = new Dictionary<string, string> { [DuplicateMetadata] = subscriptionId }
             },
             new RequestOptions { IdempotencyKey = $"refund-duplicate-{subscriptionId}-{paymentIntentId}" }, cancellationToken));
 
-    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, CancellationToken cancellationToken) =>
+    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, long amountCents, CancellationToken cancellationToken) =>
         Call(() => _client.V1.Refunds.CreateAsync(
             new RefundCreateOptions
             {
                 PaymentIntent = paymentIntentId,
+                Amount = amountCents,
                 Reason = "requested_by_customer",
                 Metadata = new Dictionary<string, string> { ["checkout_session"] = sessionId }
             },
@@ -346,7 +378,7 @@ public sealed class StripeBillingGateway : IBillingGateway
             ? null
             : new StripeCheckoutSession(session.Id, session.Mode, session.Status, session.PaymentStatus, session.ClientReferenceId,
                 session.CustomerId, session.SubscriptionId, session.Metadata ?? new Dictionary<string, string>(),
-                session.PaymentIntentId);
+                session.PaymentIntentId, session.AmountTotal, session.Currency);
     }
 
     public async Task<StripeSubscription?> GetSubscriptionAsync(string id, CancellationToken cancellationToken)

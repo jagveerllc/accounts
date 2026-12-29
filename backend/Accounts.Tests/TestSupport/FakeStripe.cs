@@ -80,6 +80,8 @@ public sealed class FakeStripe : IBillingGateway
     /// <summary>Refunds by payment intent.</summary>
     public ConcurrentDictionary<string, List<StripeRefund>> Refunds { get; } = new();
 
+    public string CreatedRefundStatus { get; set; } = "succeeded";
+
     /// <summary>What each subscription's latest invoice charged (cents), as payment intent <c>pi_{subscription}</c>.</summary>
     public const long LatestPaymentCents = 2_000;
 
@@ -225,11 +227,15 @@ public sealed class FakeStripe : IBillingGateway
     /// <summary>The Stripe reason of each refund made through <see cref="RefundSubscriptionPaymentAsync"/>, by subscription.</summary>
     public ConcurrentDictionary<string, string> RefundReasons { get; } = new();
 
-    public Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(string subscriptionId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<StripeInvoicePayment>>(
-            Subscriptions.TryGetValue(subscriptionId, out var subscription) && subscription.Status != "trialing"
-                ? [new StripeInvoicePayment($"pi_{subscriptionId}", LatestPaymentCents)]
-                : []);
+    public Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(
+        string subscriptionId, DateTime detectedAt, CancellationToken cancellationToken)
+    {
+        if (!Subscriptions.TryGetValue(subscriptionId, out var subscription) || subscription.PeriodStart > detectedAt)
+            throw new BillingProviderException("Reconcile the unwanted subscription's invoice history before refunding.");
+        return Task.FromResult<IReadOnlyList<StripeInvoicePayment>>(subscription.Status != "trialing"
+            ? [new StripeInvoicePayment($"pi_{subscriptionId}", LatestPaymentCents, "usd")]
+            : []);
+    }
 
     public Task<IReadOnlyList<StripeRefund>> ListRefundsAsync(string paymentIntentId, CancellationToken cancellationToken)
     {
@@ -245,7 +251,8 @@ public sealed class FakeStripe : IBillingGateway
     /// Like Stripe: the same idempotency key within 24 hours returns the first answer; after that the request runs
     /// again, and refunding a refunded payment fails (<c>charge_already_refunded</c>).
     /// </summary>
-    public Task RefundSubscriptionPaymentAsync(string subscriptionId, string paymentIntentId, string reason, CancellationToken cancellationToken)
+    public Task RefundSubscriptionPaymentAsync(string subscriptionId, string paymentIntentId, long amountCents,
+        string reason, CancellationToken cancellationToken)
     {
         if (FailNextRefunds > 0)
         {
@@ -258,9 +265,10 @@ public sealed class FakeStripe : IBillingGateway
             if (_idempotencyKeys.TryGetValue(key, out var used) && Now - used < TimeSpan.FromHours(24))
                 return Task.CompletedTask;
             var refunds = Refunds.GetOrAdd(paymentIntentId, _ => []);
-            if (refunds.Where(r => r.Counts).Sum(r => r.AmountCents) >= LatestPaymentCents)
+            if (amountCents <= 0 || refunds.Where(r => r.Counts).Sum(r => r.AmountCents) + amountCents > LatestPaymentCents)
                 throw new BillingProviderException("Charge has already been refunded.");
-            refunds.Add(new StripeRefund(NextId("re"), LatestPaymentCents, "succeeded", subscriptionId));
+            refunds.Add(new StripeRefund(NextId("re"), amountCents, CreatedRefundStatus, subscriptionId)
+                { ChargeId = $"ch_{subscriptionId}", Currency = "usd" });
             RefundReasons[subscriptionId] = reason;
             _idempotencyKeys[key] = Now;
             lock (RefundedSubscriptions)
@@ -274,7 +282,7 @@ public sealed class FakeStripe : IBillingGateway
         return Task.CompletedTask;
     }
 
-    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, CancellationToken cancellationToken)
+    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, long amountCents, CancellationToken cancellationToken)
     {
         if (FailNextRefunds > 0)
         {
@@ -287,8 +295,13 @@ public sealed class FakeStripe : IBillingGateway
             if (_idempotencyKeys.TryGetValue(key, out var used) && Now - used < TimeSpan.FromHours(24))
                 return Task.CompletedTask;
             var charge = Charges.Values.First(c => c.PaymentIntentId == paymentIntentId);
-            Refunds.GetOrAdd(paymentIntentId, _ => []).Add(new StripeRefund(NextId("re"), charge.AmountCents, "succeeded", null));
-            Charges[charge.Id] = charge with { AmountRefundedCents = charge.AmountCents };
+            var refunds = Refunds.GetOrAdd(paymentIntentId, _ => []);
+            var total = refunds.Where(r => r.Counts).Sum(r => r.AmountCents) + amountCents;
+            if (amountCents <= 0 || total > charge.AmountCents)
+                throw new BillingProviderException("Invalid remaining refund amount.");
+            refunds.Add(new StripeRefund(NextId("re"), amountCents, CreatedRefundStatus, null)
+                { ChargeId = charge.Id, Currency = charge.Currency });
+            Charges[charge.Id] = charge with { AmountRefundedCents = total };
             CheckoutRefunds.Add((sessionId, paymentIntentId));
             _idempotencyKeys[key] = Now;
         }
@@ -529,7 +542,8 @@ public sealed class FakeStripe : IBillingGateway
         Charges[charge.Id] = charge;
         Sessions[sessionId] = Sessions[sessionId] with
         {
-            Status = "complete", PaymentStatus = paymentStatus, PaymentIntentId = charge.PaymentIntentId
+            Status = "complete", PaymentStatus = paymentStatus, PaymentIntentId = charge.PaymentIntentId,
+            AmountTotalCents = charge.AmountCents, Currency = charge.Currency
         };
         return charge;
     }

@@ -11,8 +11,7 @@ namespace Accounts.Application.Billing;
 /// one, or one that started after its workspace was deleted): first refunds its latest payment, then cancels it.
 /// Each step is recorded when done; a failure is retried with backoff by the billing worker
 /// (<see cref="ResolveDuplicateSubscriptionsCommand"/>) until both are done. Stripe's idempotency keys last only 24
-/// hours, so before refunding a payment the resolver looks for a refund it already made (a request whose answer was
-/// lost) and counts that as done.
+/// hours, so the resolver checks the total of successful refunds before and after each request.
 /// </summary>
 public sealed class DuplicateResolver
 {
@@ -39,9 +38,10 @@ public sealed class DuplicateResolver
             return true;
         try
         {
-            if (duplicate.RefundedAt is null)
+            // A failed cancellation can outlive the original invoice too. Recheck the provider on every retry.
+            var refunded = await RefundAsync(duplicate, cancellationToken);
+            if (duplicate.RefundedAt is null || duplicate.Refunded != refunded)
             {
-                var refunded = await RefundAsync(subscriptionId, duplicate.Reason, cancellationToken);
                 duplicate.MarkRefunded(refunded, _time.GetUtcNow().UtcDateTime);
                 await _db.SaveChangesAsync(cancellationToken);
             }
@@ -71,18 +71,18 @@ public sealed class DuplicateResolver
         reason == UnwantedSubscriptionReason.DeletedWorkspace ? "Deleted workspace's" : "Duplicate";
 
     /// <returns>Whether there was a payment to refund.</returns>
-    private async Task<bool> RefundAsync(string subscriptionId, UnwantedSubscriptionReason reason, CancellationToken cancellationToken)
+    private async Task<bool> RefundAsync(DuplicateSubscription duplicate, CancellationToken cancellationToken)
     {
         // Stripe's refund reasons: a second subscription is a duplicate charge; one for a deleted workspace is the
         // customer's own doing (they deleted it while a checkout was open).
-        var stripeReason = reason == UnwantedSubscriptionReason.DeletedWorkspace ? "requested_by_customer" : "duplicate";
-        var payments = await _gateway.GetLatestInvoicePaymentsAsync(subscriptionId, cancellationToken);
+        var subscriptionId = duplicate.SubscriptionId;
+        var stripeReason = duplicate.Reason == UnwantedSubscriptionReason.DeletedWorkspace ? "requested_by_customer" : "duplicate";
+        var payments = await _gateway.GetLatestInvoicePaymentsAsync(subscriptionId, duplicate.DetectedAt, cancellationToken);
         foreach (var payment in payments)
         {
-            var refunds = (await _gateway.ListRefundsAsync(payment.PaymentIntentId, cancellationToken)).Where(r => r.Counts).ToList();
-            if (refunds.Any(r => r.DuplicateSubscriptionId == subscriptionId) || refunds.Sum(r => r.AmountCents) >= payment.AmountCents)
-                continue; // refunded already: by an earlier attempt whose answer was lost, or by hand
-            await _gateway.RefundSubscriptionPaymentAsync(subscriptionId, payment.PaymentIntentId, stripeReason, cancellationToken);
+            await AutomaticRefund.EnsureAsync(_gateway, payment.PaymentIntentId, payment.AmountCents, payment.Currency,
+                remaining => _gateway.RefundSubscriptionPaymentAsync(subscriptionId, payment.PaymentIntentId,
+                    remaining, stripeReason, cancellationToken), cancellationToken);
         }
         return payments.Count > 0;
     }

@@ -295,7 +295,13 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
             return await RecordAsync(e, "unknown-workspace", cancellationToken);
         }
         if (await IsDeletedAsync(id, cancellationToken))
+        {
+            // Completed and async_payment_succeeded have different event IDs. A delayed second notification
+            // must not refund a pack that the owner already received before deleting the workspace.
+            if (await _db.CreditGrants.AnyAsync(g => g.SourceReference == session.Id, cancellationToken))
+                return await RecordAsync(e, "already-credited", cancellationToken);
             return await RefundDeletedWorkspaceCreditAsync(e, session, id, cancellationToken);
+        }
 
         return await _db.RetryOnConflictAsync(_ => _db.WithLockedLedgerAsync(id, _periods, async (ledger, _, _) =>
         {
@@ -327,15 +333,23 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     private async Task<string> RefundDeletedWorkspaceCreditAsync(
         StripeEventInfo e, StripeCheckoutSession session, string workspaceId, CancellationToken cancellationToken)
     {
-        if (session.PaymentIntentId is not { } payment)
+        try
         {
-            _logger.LogError(LogEvents.CorrectByHand, "Credit pack {SessionId} was paid after workspace {WorkspaceId} was deleted " +
-                "and has no payment to refund; refund it in the Stripe Dashboard", session.Id, workspaceId);
-            return await RecordAsync(e, "deleted-workspace", cancellationToken);
+            if (session.PaymentIntentId is not { } payment || session.Id != e.ObjectId ||
+                session.ClientReferenceId != workspaceId || session.Metadata.GetValueOrDefault("workspace_id") != workspaceId ||
+                session.CustomerId == null || !await _db.WorkspaceBillings.AsNoTracking().AnyAsync(
+                    b => b.WorkspaceId == workspaceId && b.StripeCustomerId == session.CustomerId, cancellationToken))
+                throw new BillingProviderException("Could not verify the deleted workspace's Checkout payment.");
+            await AutomaticRefund.EnsureAsync(_gateway, payment, session.AmountTotalCents, session.Currency,
+                remaining => _gateway.RefundCheckoutPaymentAsync(session.Id, payment, remaining, cancellationToken), cancellationToken);
         }
-        // Any refund of the payment counts: one this made earlier (an answer that was lost), or one made by hand.
-        if (!(await _gateway.ListRefundsAsync(payment, cancellationToken)).Any(r => r.Counts))
-            await _gateway.RefundCheckoutPaymentAsync(session.Id, payment, cancellationToken);
+        catch (BillingProviderException)
+        {
+            _logger.LogError(LogEvents.CorrectByHand,
+                "Credit refund for deleted workspace {WorkspaceId}, session {SessionId}, event {EventId} is unconfirmed. " +
+                "Reconcile in Stripe and redeliver the event if retries end", workspaceId, session.Id, e.Id);
+            throw;
+        }
         _logger.LogWarning("Credit pack {SessionId} was paid after workspace {WorkspaceId} was deleted; its payment was refunded",
             session.Id, workspaceId);
         return await RecordAsync(e, "refunded-deleted-workspace", cancellationToken);
@@ -484,7 +498,17 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
         if (workspaceId is null)
             return await RecordAsync(e, "unknown-workspace", cancellationToken);
         if (await IsDeletedAsync(workspaceId, cancellationToken))
-            return await RecordAsync(e, "deleted-workspace", cancellationToken); // its credit went with it (or was refunded)
+        {
+            if (e.Type == "refund.failed")
+            {
+                // This can arrive after the original Checkout event has exhausted its delivery attempts.
+                _logger.LogError(LogEvents.CorrectByHand,
+                    "Failed credit refund for deleted workspace {WorkspaceId}, charge {ChargeId}. Reconcile the original payment in Stripe",
+                    workspaceId, charge.Id);
+                return await RecordAsync(e, "refund-review", cancellationToken);
+            }
+            return await RecordAsync(e, "deleted-workspace", cancellationToken);
+        }
 
         var prefix = $"reversal:{charge.Id}:";
         IQueryable<CreditGrant> Reversals() => _db.CreditGrants

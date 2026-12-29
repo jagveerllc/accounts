@@ -1,6 +1,7 @@
 using Accounts.Application.Billing;
 using Accounts.Infrastructure.Stripe;
 using System.Net;
+using System.Text;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,7 +33,8 @@ public class StripeGatewayTests
 
     private sealed class OneClient(HttpMessageHandler handler) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(handler) { Timeout = TimeSpan.FromMilliseconds(50) };
+        public HttpClient CreateClient(string name) => new(handler)
+            { Timeout = handler is Silent ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromSeconds(10) };
     }
 
     private sealed class Silent : HttpMessageHandler
@@ -80,6 +82,84 @@ public class StripeGatewayTests
         keys[2].Should().NotBe(keys[0]);
     }
 
+    [Fact]
+    public async Task OpenCheckouts_ReadEveryPageForTheSameCustomer()
+    {
+        var pages = 0;
+        var stripe = new FakeHttpMessageHandler(request =>
+        {
+            (++pages).Should().BeLessThanOrEqualTo(2);
+            var query = request.RequestUri!.Query;
+            query.Should().Contain("customer=cus_1").And.Contain("status=open");
+            var body = query.Contains("starting_after=cs_1", StringComparison.Ordinal)
+                ? """{"object":"list","has_more":false,"data":[{"object":"checkout.session","id":"cs_2","status":"open","customer":"cus_1"}]}"""
+                : """{"object":"list","has_more":true,"data":[{"object":"checkout.session","id":"cs_1","status":"open","customer":"cus_1"}]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        });
+        (await Gateway(stripe).ListOpenCheckoutSessionsAsync("cus_1", default)).Should().Equal("cs_1", "cs_2");
+        stripe.Requests.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(725)]
+    [InlineData(800)]
+    public async Task InvoiceRefunds_ReadEveryPaymentAndCheckThePaidTotal(int amountPaid)
+    {
+        var responses = new Queue<string>(
+        [
+            """{"object":"subscription","id":"sub_1","customer":"cus_1","latest_invoice":"in_1"}""",
+            $$"""
+            {"object":"invoice","id":"in_1","currency":"usd","amount_paid":{{amountPaid}},"created":1700000000,"status":"paid",
+              "customer":"cus_1","parent":{"subscription_details":{"subscription":"sub_1"} },
+              "payments":{"object":"list","has_more":true,"data":[]} }
+            """,
+            """
+            {"object":"list","has_more":true,"data":[
+              {"id":"inpay_1","object":"invoice_payment","invoice":"in_1","status":"paid","currency":"usd",
+               "amount_paid":500,"payment":{"type":"payment_intent","payment_intent":"pi_1"}}]}
+            """,
+            """
+            {"object":"list","has_more":false,"data":[
+              {"id":"inpay_2","object":"invoice_payment","invoice":"in_1","status":"paid","currency":"usd",
+               "amount_paid":225,"payment":{"type":"payment_intent","payment_intent":"pi_2"}}]}
+            """
+        ]);
+        var stripe = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(responses.Dequeue(), Encoding.UTF8, "application/json") });
+        var gateway = Gateway(stripe);
+        if (amountPaid == 725)
+            (await gateway.GetLatestInvoicePaymentsAsync("sub_1", DateTime.UtcNow, default)).Should()
+                .Equal(new StripeInvoicePayment("pi_1", 500, "usd"), new StripeInvoicePayment("pi_2", 225, "usd"));
+        else
+            await gateway.Invoking(g => g.GetLatestInvoicePaymentsAsync("sub_1", DateTime.UtcNow, default)).Should().ThrowAsync<BillingProviderException>();
+        stripe.Requests[2].RequestUri!.Query.Should().Contain("invoice=in_1");
+        stripe.Requests[3].RequestUri!.Query.Should().Contain("starting_after=inpay_1");
+    }
+
+    [Fact]
+    public async Task MixedCustomerCheckouts_StopDeletion()
+    {
+        var stripe = FakeHttpMessageHandler.Json(HttpStatusCode.OK,
+            """{"object":"list","has_more":false,"data":[{"object":"checkout.session","id":"cs_1","status":"open","customer":"cus_2"}]}""");
+        await Gateway(stripe).Invoking(g => g.ListOpenCheckoutSessionsAsync("cus_1", default)).Should().ThrowAsync<BillingProviderException>();
+    }
+
+    [Fact]
+    public async Task Refunds_UseCheckoutTotalsAndOnlySendTheRequestedRemainder()
+    {
+        var stripe = FakeHttpMessageHandler.Json(HttpStatusCode.OK,
+            """{"object":"checkout.session","id":"cs_1","mode":"payment","payment_intent":"pi_1","currency":"usd","amount_total":1075}""");
+        var checkout = await Gateway(stripe).GetCheckoutSessionAsync("cs_1", default);
+        checkout!.Currency.Should().Be("usd");
+        checkout.AmountTotalCents.Should().Be(1075);
+        var refunds = FakeHttpMessageHandler.Json(HttpStatusCode.OK, """{"object":"refund","id":"re_1"}""");
+        var gateway = Gateway(refunds);
+        await gateway.RefundCheckoutPaymentAsync("cs_1", "pi_1", 875, default);
+        await gateway.RefundSubscriptionPaymentAsync("sub_2", "pi_2", 550, "duplicate", default);
+        refunds.RequestBodies[0].Should().Contain("payment_intent=pi_1").And.Contain("amount=875");
+        refunds.RequestBodies[1].Should().Contain("payment_intent=pi_2").And.Contain("amount=550");
+    }
+
     [StripeMockFact]
     public async Task PricesAndMeter_Resolve()
     {
@@ -105,12 +185,12 @@ public class StripeGatewayTests
             [new CheckoutLine("price_123", 3)], "https://account.example.com/ok", "https://account.example.com/cancel", true, "test-checkout",
             DateTime.UtcNow.AddMinutes(31)), default)).Url.Should().StartWith("https://");
         (await gateway.ExpireCheckoutSessionAsync("cs_test_123", default)).Should().BeTrue();
-        // The duplicate steps: stripe-mock's sample invoice has no paid payment, so these check the requests
-        // (subscription, invoice with payments, refunds by payment intent, refund, cancel).
-        await gateway.Invoking(g => g.GetLatestInvoicePaymentsAsync("sub_123", default)).Should().NotThrowAsync();
+        // The standalone sample invoice cannot prove a payment belongs to the requested subscription.
+        await gateway.Invoking(g => g.GetLatestInvoicePaymentsAsync("sub_123", DateTime.UtcNow, default))
+            .Should().ThrowAsync<BillingProviderException>().WithMessage("*invoice*");
         (await gateway.ListRefundsAsync("pi_123", default)).Should().OnlyContain(r => r.Id.StartsWith("re_"));
-        await gateway.Invoking(g => g.RefundSubscriptionPaymentAsync("sub_123", "pi_123", "duplicate", default)).Should().NotThrowAsync();
-        await gateway.Invoking(g => g.RefundCheckoutPaymentAsync("cs_test_123", "pi_123", default)).Should().NotThrowAsync();
+        await gateway.Invoking(g => g.RefundSubscriptionPaymentAsync("sub_123", "pi_123", 500, "duplicate", default)).Should().NotThrowAsync();
+        await gateway.Invoking(g => g.RefundCheckoutPaymentAsync("cs_test_123", "pi_123", 500, default)).Should().NotThrowAsync();
         (await gateway.ListOpenCheckoutSessionsAsync(customer, default)).Should().OnlyContain(id => id.StartsWith("cs_"));
         await gateway.Invoking(g => g.CancelSubscriptionNowAsync("sub_123", default)).Should().NotThrowAsync();
         var invoice = await gateway.GetInvoiceAsync("in_123", default);

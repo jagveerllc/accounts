@@ -77,7 +77,7 @@ public sealed record StripeInvoiceSummary(
     DateTime Created, string? HostedUrl, string? PdfUrl);
 
 /// <summary>A paid payment of an invoice.</summary>
-public sealed record StripeInvoicePayment(string PaymentIntentId, long AmountCents);
+public sealed record StripeInvoicePayment(string PaymentIntentId, long AmountCents, string Currency);
 
 /// <param name="DuplicateSubscriptionId">The <c>duplicate_subscription</c> metadata the control plane's refunds carry.</param>
 public sealed record StripeRefund(string Id, long AmountCents, string Status, string? DuplicateSubscriptionId)
@@ -98,7 +98,8 @@ public sealed record StartedCheckout(string Id, string Url, DateTime ExpiresAt);
 /// <param name="PaymentIntentId">A payment-mode session's payment (credit packs), once paid.</param>
 public sealed record StripeCheckoutSession(
     string Id, string Mode, string? Status, string? PaymentStatus, string? ClientReferenceId, string? CustomerId,
-    string? SubscriptionId, IReadOnlyDictionary<string, string> Metadata, string? PaymentIntentId = null);
+    string? SubscriptionId, IReadOnlyDictionary<string, string> Metadata, string? PaymentIntentId = null,
+    long? AmountTotalCents = null, string? Currency = null);
 
 public sealed record CheckoutLine(string PriceId, long? Quantity);
 
@@ -186,8 +187,9 @@ public interface IBillingGateway
 
     Task<StripeSubscription> UpdateSubscriptionAsync(string id, SubscriptionUpdate update, CancellationToken cancellationToken);
 
-    /// <summary>The paid payments of a subscription's latest invoice (none when nothing was charged, such as a trial).</summary>
-    Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(string subscriptionId, CancellationToken cancellationToken);
+    /// <summary>The unwanted subscription's payments. A later invoice requires manual reconciliation.</summary>
+    Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(
+        string subscriptionId, DateTime detectedAt, CancellationToken cancellationToken);
 
     /// <summary>The refunds of a payment intent.</summary>
     Task<IReadOnlyList<StripeRefund>> ListRefundsAsync(string paymentIntentId, CancellationToken cancellationToken);
@@ -197,14 +199,15 @@ public interface IBillingGateway
     /// <paramref name="reason"/> (<c>duplicate</c>, <c>requested_by_customer</c>). Stripe's idempotency key only lasts
     /// 24 hours, so callers check <see cref="ListRefundsAsync"/> first.
     /// </summary>
-    Task RefundSubscriptionPaymentAsync(string subscriptionId, string paymentIntentId, string reason, CancellationToken cancellationToken);
+    Task RefundSubscriptionPaymentAsync(string subscriptionId, string paymentIntentId, long amountCents, string reason,
+        CancellationToken cancellationToken);
 
     /// <summary>
-    /// Refunds a Checkout Session's payment in full (reason <c>requested_by_customer</c>, metadata
+    /// Refunds the remaining amount of a Checkout Session's payment (reason <c>requested_by_customer</c>, metadata
     /// <c>checkout_session</c>): a credit pack paid for a workspace that was deleted meanwhile. Callers check
     /// <see cref="ListRefundsAsync"/> first.
     /// </summary>
-    Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, CancellationToken cancellationToken);
+    Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, long amountCents, CancellationToken cancellationToken);
 
     /// <summary>Cancels a subscription at once (no proration, no final invoice). Cancelling a cancelled one succeeds.</summary>
     Task CancelSubscriptionNowAsync(string subscriptionId, CancellationToken cancellationToken);

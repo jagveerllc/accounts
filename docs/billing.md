@@ -33,9 +33,11 @@ Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plan
   center), the webhook records the second one in the database, refunds its payment, then cancels it, logs an error
   and shows a notice on the Billing page. Refund first, so a failed refund leaves it running and retryable; the
   billing worker retries failed steps with backoff, and the notice says it is pending until both are done. Stripe's
-  idempotency keys last 24 hours, so before each refund the payment's refunds are listed: one the control plane
-  already made (metadata `duplicate_subscription`), or refunds covering the whole payment, count as done. A
-  subscription ID belongs to one workspace (unique index).
+  idempotency keys last 24 hours. Accounts checks the payment's refunds before and after each request.
+  It sends only the outstanding balance and waits for successful refunds covering the whole payment.
+  Pending refunds or inconsistent records keep the obligation open. If a newer invoice appears while the
+  refund is outstanding, reconcile the entire subscription history with Finance before closing the case.
+  A subscription ID belongs to one workspace (unique index).
 - **Changes** happen on the account center's Billing page through the Subscriptions API:
   - increases (add a product, switch to All Apps, Monthly to Yearly, more seats) are prorated and invoiced at once
     (`proration_behavior=always_invoice`, `payment_behavior=error_if_incomplete`, so a declined card changes nothing);
@@ -127,6 +129,10 @@ Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plan
   same (a session created in between, or outside the account center), the webhook refunds it: a credit pack's payment
   in full instead of adding credit, a new subscription's latest payment before cancelling it (recorded like a
   duplicate, reason `DeletedWorkspace`, Stripe refund reason `requested_by_customer`, retried by the billing worker).
+  For a credit pack, Accounts checks the total paid including tax and leaves the original paid Checkout event
+  unacknowledged until Stripe confirms the full refund. Monitor `CorrectByHand` alerts and reconcile any failed
+  or unresolved refunds in Stripe. If delivery attempts end, resend the original paid Checkout event after
+  reconciliation. A failed refund notification on a deleted workspace is recorded for review.
   A deleted workspace keeps only a subscription that was already set to end at its period end; if it is resumed (a
   customer portal page left open), the webhook, and the billing worker for any it missed, set it to end again.
 - **A deleted workspace's customer** is deleted in Stripe (its billing name, email, address and payment methods; Stripe

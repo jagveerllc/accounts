@@ -26,15 +26,16 @@ public sealed class DisabledBillingGateway : IBillingGateway
 
     public Task<IReadOnlyList<string>> ListOpenCheckoutSessionsAsync(string customerId, CancellationToken cancellationToken) => throw Off();
 
-    public Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(string subscriptionId, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<StripeInvoicePayment>> GetLatestInvoicePaymentsAsync(
+        string subscriptionId, DateTime detectedAt, CancellationToken cancellationToken) =>
         throw Off();
 
     public Task<IReadOnlyList<StripeRefund>> ListRefundsAsync(string paymentIntentId, CancellationToken cancellationToken) => throw Off();
 
     public Task RefundSubscriptionPaymentAsync(
-        string subscriptionId, string paymentIntentId, string reason, CancellationToken cancellationToken) => throw Off();
+        string subscriptionId, string paymentIntentId, long amountCents, string reason, CancellationToken cancellationToken) => throw Off();
 
-    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, CancellationToken cancellationToken) =>
+    public Task RefundCheckoutPaymentAsync(string sessionId, string paymentIntentId, long amountCents, CancellationToken cancellationToken) =>
         throw Off();
 
     public Task CancelSubscriptionNowAsync(string subscriptionId, CancellationToken cancellationToken) => throw Off();
