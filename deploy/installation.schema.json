@@ -43,6 +43,78 @@
         "terms"
       ]
     },
+    "administration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operatorOrigin": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+        },
+        "supportOrigin": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+        },
+        "internalOrigin": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[a-zA-Z0-9.\\-_:~@/+]*)?$"
+        },
+        "fallbackEmail": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._+-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+          },
+          "uniqueItems": true,
+          "minItems": 2
+        },
+        "memberSignIn": {
+          "type": "boolean"
+        },
+        "specialists": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+          },
+          "uniqueItems": true,
+          "minItems": 2
+        },
+        "custodians": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:@-]{1,200}$"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "operatorOrigin",
+        "supportOrigin",
+        "internalOrigin",
+        "source",
+        "fallbackEmail",
+        "digest",
+        "reviewers",
+        "memberSignIn",
+        "specialists",
+        "custodians"
+      ]
+    },
     "accountOrigin": {
       "type": "string",
       "pattern": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[1-9][0-9]{0,4})?$"

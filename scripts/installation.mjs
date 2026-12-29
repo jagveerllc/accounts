@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { idsOf, originsOf, typeOf, envKey, resolveInstance, validateRegistry, reservedName } from './instances.mjs';
 import { productFiles } from './product-deployment.mjs';
+import { administrationFiles } from './administration-installation.mjs';
 import { compose } from './installation-compose.mjs';
 
 // JSON.parse alone silently drops earlier members with the same key. Reject
@@ -188,11 +189,11 @@ export function build(source) {
     accountOrigin: input.accountOrigin, audience: 'accounts-api',
     productId: typeOf(input, id), workspaceAttribute: 'workspaces_' + id,
   }));
-  return productFiles(source, {
+  return administrationFiles(source, productFiles(source, {
     'installation.json': source, 'identity.values.json': identity, 'accounts.values.json': accounts,
     'catalog.json': catalog, 'services.json': services, 'appsettings.extra.json': config.extraAppSettings,
     'compose.json': compose(input, config, ids),
-  });
+  }));
 }
 
 // Assemble an offline registry without merging, editing or inferring product capabilities.

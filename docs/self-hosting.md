@@ -195,3 +195,7 @@ passwords is locked out by Keycloak already, and Accounts limits the requests to
 
 [configuration.md](configuration.md) has every setting of Accounts, [instances.md](instances.md) who gets into which app,
 and [marketplace.md](marketplace.md) the sale of single works, which is off by default.
+
+## Optional operator console and Support
+
+[Include Administration with Compose or Helm](administration-installation.md).

@@ -160,6 +160,25 @@ export function validateRegistry(input) {
     check(url(origin).origin === origin, 'Invalid control plane origin');
     failDuplicate(origins, origin, 'origin');
   }
+  if (input.administration) {
+    const { operatorOrigin, supportOrigin, internalOrigin, source, reviewers } = input.administration;
+    check([...input.administration.specialists, ...input.administration.custodians].every(s => reviewers.includes(s)),
+      'Specialists and custodians must be named reviewers');
+    const hosts = new Set([...origins].map(origin => url(origin).hostname));
+    for (const origin of [operatorOrigin, supportOrigin, internalOrigin]) {
+      check(url(origin).origin === origin, 'Invalid Administration origin');
+      failDuplicate(origins, origin, 'origin');
+      failDuplicate(hosts, url(origin).hostname, 'Administration host');
+    }
+    check(!ids.some(id => ['administrator', 'administration-api', 'support', 'support-api'].includes(id) ||
+      hosts.has(url(input.instances[id].origin).hostname)), 'Administration client or host collision');
+    check(reviewers.length <= 100 && ![operatorOrigin, internalOrigin].includes(url(source).origin),
+      'Invalid Administration reviewers or source URL');
+    for (const link of [...Object.values(input.links), ...Object.values(input.config?.links ?? {})])
+      check(![operatorOrigin, internalOrigin].includes(url(link).origin), 'Private Administration link');
+    ports.add(5290);
+    ports.add(5291);
+  }
   for (const link of Object.values(input.links)) url(link);
   // Accounts reads installation-wide brand and locale even when every app overrides them.
   if (input.config) validatePublicSettings(input.config);
