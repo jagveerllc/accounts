@@ -82,6 +82,42 @@ public sealed class PinnedBillingTests
         });
     }
 
+    [Fact]
+    public async Task Invalid_licensed_quantities_or_empty_live_subscriptions_preserve_previous_grants()
+    {
+        await using var setup = BillingSetup.Create();
+        var prices = setup.Stripe.Prices;
+        foreach (var (key, price) in prices)
+            prices[key] = price with { ManagedBy = "accounts-stripe-bootstrap" };
+        var owner = new TestUser(setup.Factory, "subscriber");
+        var workspace = await owner.PersonalIdAsync();
+        var subscription = await setup.SubscribeAsync(owner, workspace, "chaox", "pro");
+        setup.Factory.Services.GetRequiredService<CatalogRuntime>().Activate("revision",
+            new("evidence", setup.Stripe.MeterId, prices.ToDictionary(p => p.Key, p => p.Value.Id)));
+        var line = Assert.Single(subscription.Items);
+        foreach (var quantity in new long?[] { 0, -1, 100_001, long.MaxValue, null })
+        {
+            subscription.Items.Clear();
+            if (quantity.HasValue)
+                subscription.Items.Add(line with { Quantity = quantity.Value });
+            var id = setup.NextEventId();
+            var (payload, signature) = FakeStripe.Event(id, "customer.subscription.updated",
+                BillingSetup.SubscriptionObject(subscription), setup.Factory.Time);
+            using var response = await setup.PostEventAsync(payload, signature);
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            await setup.Factory.WithScopeAsync(async sp =>
+            {
+                var db = sp.GetRequiredService<AccountsDbContext>();
+                Assert.False(await db.ProcessedStripeEvents.AnyAsync(e => e.EventId == id));
+                var previous = Assert.Single((await db.WorkspaceBillings.SingleAsync()).Items);
+                Assert.Equal("chaox_pro_monthly", previous.Item);
+                Assert.Equal(1, previous.Quantity);
+            });
+            var grants = await owner.Client.GetJsonAsync($"/api/workspaces/{workspace}/entitlements");
+            Assert.Equal("pro", BillingSetup.TierOf(grants, "chaox"));
+        }
+    }
+
     private static async Task<StripeCheckoutSession> Checkout(BillingSetup setup)
     {
         var owner = new TestUser(setup.Factory, "customer");

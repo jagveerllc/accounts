@@ -56,10 +56,15 @@ public sealed class SubscriptionSync
                     subscription.Id, item.Price.Id, item.Price.LookupKey);
                 throw new BillingProviderException("A subscription price needs reconciliation. No grants were replaced.");
             }
+            if (_prices.Pinned && item.Quantity is < 1 or > 100_000)
+                throw new BillingProviderException("The subscription has an invalid licensed quantity.");
             items.Add(new PlanItem(definition.Key, (int)Math.Clamp(item.Quantity, 1, 100_000)));
             interval ??= definition.Interval;
         }
 
+        var status = SubscriptionStatuses.FromStripe(subscription.Status);
+        if (_prices.Pinned && status.IsLive() && items.Count == 0)
+            throw new BillingProviderException("A live subscription has no licensed lines.");
         if (_prices.Pinned && onDemandItem != null && (interval == null ||
             meterInterval != (interval == BillingInterval.Monthly ? "month" : "year")))
             throw new BillingProviderException("The metered line does not match the purchased interval.");
@@ -81,7 +86,7 @@ public sealed class SubscriptionSync
         return new SubscriptionState(
             subscription.Id,
             subscription.CustomerId,
-            SubscriptionStatuses.FromStripe(subscription.Status),
+            status,
             interval,
             items.OrderBy(i => i.Item, StringComparer.Ordinal).ToList(),
             onDemandItem,
