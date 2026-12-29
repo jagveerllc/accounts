@@ -34,6 +34,7 @@ loginWithEmailAllowed: true
 duplicateEmailsAllowed: false
 editUsernameAllowed: false
 resetPasswordAllowed: true
+resetCredentialsFlow: forgot password
 rememberMe: true
 verifyEmail: true
 # passwordBlacklist: identity/password-blacklists/common-passwords.txt, baked into the image (the Dockerfile
@@ -921,7 +922,7 @@ clients:
   - clientId: admin-cli
     directAccessGrantsEnabled: false
 
-# --- Sign-in of the operators ------------------------------------------------
+# --- Sign-in of the operators, and forgotten passwords ------------------------
 # The client `administrator` alone uses this flow. Each sign-in asks for the password (level 1) and then for a code of the
 # authenticator app (level 2), whoever is signed in already: both last 0 seconds. Someone without an authenticator app sets
 # one up at the first sign-in.
@@ -969,6 +970,26 @@ authenticationFlows:
       - authenticator: auth-otp-form
         requirement: REQUIRED
         priority: 20
+        authenticatorFlow: false
+  # Keycloak's own flow for a forgotten password also sets up a new authenticator app, for whoever opens the email. Then an
+  # operator's mailbox alone would open the console. This one ends with the new password.
+  - alias: forgot password
+    description: A new password through an email, and nothing else
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: reset-credentials-choose-user
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: reset-credential-email
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
+      - authenticator: reset-password
+        requirement: REQUIRED
+        priority: 30
         authenticatorFlow: false
 authenticatorConfig:
   - alias: administrator level 1

@@ -47,10 +47,11 @@ public static class SupportOwnershipEndpoints
                     {
                         independent = valid && await sender.Send(new CheckIndependence(request.Subject!, null, request.WorkspaceId), ct)
                     });
+                // The people who get the email about a decision can read it and appeal.
                 var owned = from w in db.Workspaces.AsNoTracking()
                             join m in db.Members on w.Id equals m.WorkspaceId
                             join a in db.Accounts on m.AccountId equals a.Id
-                            where w.DeletedAt == null && m.Role == WorkspaceRole.Owner &&
+                            where w.DeletedAt == null && (m.Role == WorkspaceRole.Owner || m.Role == WorkspaceRole.Admin) &&
                                 a.Sub == request.Subject && a.DeletedAt == null
                             select w.Id;
                 if (operation == "owned")

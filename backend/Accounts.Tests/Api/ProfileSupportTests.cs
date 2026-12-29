@@ -112,7 +112,9 @@ public sealed class ProfileSupportTests
         var owner = new TestUser(factory, "creator");
         var other = new TestUser(factory, "admin");
         var team = (await owner.CreateTeamAsync("Readers")).Str("id");
+        var member = new TestUser(factory, "member");
         await owner.AddMemberAsync(team, other, "admin");
+        await owner.AddMemberAsync(team, member, "member");
         const string path = "/internal/support/v1/accounts/owns";
         const string listing = "/internal/support/v1/accounts/owned";
         var client = factory.CreateClient();
@@ -130,12 +132,14 @@ public sealed class ProfileSupportTests
         Assert.Contains(team, ids);
         Assert.Contains(await owner.PersonalIdAsync(), ids);
         var byAdmin = await client.PostJsonAsync(listing, firstPage with { subject = other.Sub }, HttpStatusCode.OK);
-        Assert.DoesNotContain(team, byAdmin.ToString());
+        Assert.Contains(team, byAdmin.ToString());
+        Assert.DoesNotContain(team, (await client.PostJsonAsync(listing, firstPage with { subject = member.Sub }, HttpStatusCode.OK)).ToString());
         var after = await client.PostJsonAsync(listing, firstPage with { workspaceId = ids.Last() }, HttpStatusCode.OK);
         Assert.Empty(after.GetProperty("ids").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path.Replace("accounts", "other"), request)).StatusCode);
         Assert.Equal("{\"owner\":true}", (await client.PostJsonAsync(path, request, HttpStatusCode.OK)).GetRawText());
-        Assert.Equal("{\"owner\":false}", (await client.PostJsonAsync(path, request with { subject = other.Sub }, HttpStatusCode.OK)).GetRawText());
+        Assert.Equal("{\"owner\":true}", (await client.PostJsonAsync(path, request with { subject = other.Sub }, HttpStatusCode.OK)).GetRawText());
+        Assert.Equal("{\"owner\":false}", (await client.PostJsonAsync(path, request with { subject = member.Sub }, HttpStatusCode.OK)).GetRawText());
         Assert.False((await client.PostJsonAsync(path,
             request with { workspaceId = await other.PersonalIdAsync() }, HttpStatusCode.OK)).GetProperty("owner").GetBoolean());
         Assert.True((await client.PostJsonAsync(path,

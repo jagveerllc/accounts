@@ -349,6 +349,9 @@ site. Its two clients are off until `ADMINISTRATOR_ENABLED` and `SUPPORT_ENABLED
   settings name the subject, so that nobody who only knows the password can do it first. From then on the ordinary sign-in with a
   password asks for the code too.
 - **An operator who signs in with Google has no password.** "Forgot password?" on the sign-in page sets one.
+- **A forgotten password never replaces the authenticator app.** The realm has a flow of its own for it, `forgot password`, because
+  Keycloak's sets up a new app for whoever opens the email. An operator who lost the app needs somebody who runs Keycloak to
+  remove the credential `otp` from the account. The next sign-in sets up a new one.
 - **`support` gives a token that names nobody**: the subject, and neither a name, an address nor the workspaces.
 
 ### Environment variables
