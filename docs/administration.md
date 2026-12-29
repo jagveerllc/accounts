@@ -62,6 +62,11 @@ scripts/catalog-review manifest accounts catalog > accounts-manifest.json
 sha256sum accounts-manifest.json
 ```
 
+The manifest also arranges the pages in Administration, which grants nothing. The resources stand under **Creators**, **People and access**
+and **Plans and prices**. A resource whose changes need approval has tabs: its records, **Waiting for approval** with every request that is
+still open, and **History**. A change that you request waits there until it is approved or rejected, for at most 24 hours. If the record
+changes in the meantime, the request can only be rejected: request the change again.
+
 ## Prepare a release
 
 Work on nonpublic copies of the entire catalog. A proposal may add named profiles and new price keys or retire
@@ -204,8 +209,8 @@ deployment, because it is about the operators' own workspaces. It may name peopl
 registration in delegated mode. The old `/api/operator` access routes disappear and the Accounts SPA hides
 their link. The signed-in user routes for requesting membership remain available.
 
-* **Installation admissions** shows pending and previously decided subjects who have yet to register.
-  An invitation sets a prior authorization for an exact subject without sending email. It cannot override a
+* **Installation admissions** shows subjects who have yet to register: who is **Waiting**, and who was **Decided** before.
+  An invitation (**Invite**, above the list) sets a prior authorization for an exact subject without sending email. It cannot override a
   previous decision. Installation closure still blocks new users.
 * **Instance admissions** lists existing requests and decisions. Search with a workspace ID or an exact
   workspace ID and account ID separated by a space for a member without a request. Allow, deny and reset
@@ -414,8 +419,8 @@ Grants:
 Each operation needs the resource's read permission. Approval requires the same operation permission and
 `profiles.approve` or `invitations.approve`. Both accounts and grants must still be active. An owner or
 member of the affected workspace cannot propose, approve or reject. Rejection requires a different reviewer
-even if the request is stale. Requests expire in 24 hours. Search for the precise target again to review
-the current state. Keep reasons free of unnecessary personal data. Owners receive the reason given for an
+even if the request is stale. Requests expire in 24 hours. **Waiting for approval** shows each one
+with the current state of its target. Keep reasons free of unnecessary personal data. Owners receive the reason given for an
 applied profile change. The immutable journal stores references, decisions and reasons. It does not copy
 removed profile text or pictures.
 
@@ -474,7 +479,7 @@ For the [creator extension](creator-marketplace.md), enable both `Administration
 | Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
 | Confirm or reject a proposal | `creators.approve`, `creators.reject` |
 
-Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. Search for `policy` to change defaults. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
+Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. The defaults are under **Policy**. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
 The same module exposes **Creator balances** as a separate resource, with `balances.read` and, for the independent reviewer, `balances.approve` or `balances.reject`.
 

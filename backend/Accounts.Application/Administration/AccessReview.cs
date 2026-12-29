@@ -12,6 +12,9 @@ public sealed class AccessReview
     internal string Fingerprint { get; }
     private readonly string _revision;
 
+    /// <summary>The item and the revision of an action that starts something new.</summary>
+    internal const string New = "new";
+
     internal AccessReview(AdministrationGrant grant, string resource, string action, AdminChange command)
     {
         Grant = grant;
@@ -22,10 +25,13 @@ public sealed class AccessReview
     internal void Check(string revision)
     {
         if (_revision != revision)
-            throw DomainException.Conflict("stale-revision", "Refresh access before making this decision.");
+            throw DomainException.Conflict("stale-revision", _revision == New
+                ? "There is already a decision about this subject. Search for it in the list."
+                : "Refresh access before making this decision.");
     }
 
-    internal static string Admission(string mode, Guid? prior) => CatalogProposal.Digest(new { mode, prior });
+    internal static string Admission(string mode, Guid? prior) =>
+        prior == null ? New : CatalogProposal.Digest(new { mode, prior });
     internal static string Member(ProductCatalog catalog, string instance, WorkspaceMember member, Guid? prior) =>
         CatalogProposal.Digest(new { catalog.Revision, instance, member.WorkspaceId, member.AccountId,
             member.Role, member.JoinedAt.Ticks, prior });

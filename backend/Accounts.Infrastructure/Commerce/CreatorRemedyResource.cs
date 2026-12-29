@@ -11,8 +11,9 @@ namespace Accounts.Infrastructure.Commerce;
 public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     MarketplaceNotices notices) : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("remedies", "Creator order support",
+    public static AdminResource Definition { get; } = Define("remedies", AdminGroups.Creators, "Creator order support",
         "Open cases by deadline. Search an order ID for history. Keep evidence in the private reason.",
+        [new("records", "Cases")],
         new AdminAction("respond", "Send update and escalate", "Take ownership and tell the buyer what will happen next. Follow up within 48 hours.",
             Fields: [new("response", "Message to buyer", "text", true, 240)]),
         new AdminAction("resolve", "Send decision and close", "Explain the outcome to the buyer after all payment holds are cleared. An appeal decision is final.",

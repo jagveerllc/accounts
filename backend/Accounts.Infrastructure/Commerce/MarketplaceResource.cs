@@ -20,8 +20,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     ILogger<MarketplaceResource> logger)
     : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
-    public static AdminResource Definition { get; } = Define("marketplace", "Marketplace review",
+    public static AdminResource Definition { get; } = Define("marketplace", AdminGroups.Creators, "Marketplace review",
         "Test mode only. Propose repairs or payment decisions for approval. Search the queue, orders and audit by reference.",
+        [new("records", "Queue")],
         new("release", "Request release", "Settle a held payment at the reviewed totals."),
         new("refund", "Request refund", "Refund the remaining balance of a held charge."),
         new("reconcile", "Reconcile buyer remedy",
@@ -37,6 +38,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
 
     private readonly LiveMarketplaceApproval? _approval = options.Value.LiveMarketplace;
     protected override bool External => true;
+    protected override string ViewOf(AdminItem target) => target.Values["state"] == "History" ? Past : base.ViewOf(target);
     protected override bool CanPropose(AdministrationGrant grant) =>
         SoleOperator || !policy.Value.Live || !grant.Assigned("marketplace.approve");
 

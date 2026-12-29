@@ -94,9 +94,15 @@ public sealed class IdentityProviderTests
             var request = Change(await Find(profile, profile));
             (await api.SendAsync(lead.Sub, "profiles.hide", request)).EnsureSuccessStatusCode();
             Assert.Equal("Visible", (await Find(profile, profile)).Values["state"]);
-            var waiting = await Find(profile, request.RequestId.ToString("N"));
+            // Without a search: what waits is there with its target's current state.
+            var waiting = Assert.Single((await api.ListAsync(lead.Sub, "profiles", view: "requests")).Items);
+            Assert.Equal(request.RequestId.ToString("N"), waiting.Id);
             Assert.Equal(["approve", "reject"], waiting.Actions);
+            Assert.Equal(profile, Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "records")).Items).Id);
+            Assert.Empty((await api.ListAsync(lead.Sub, "profiles", profile, "history")).Items);
             (await api.SendAsync(lead.Sub, "profiles.approve", Change(waiting))).EnsureSuccessStatusCode();
+            Assert.Empty((await api.ListAsync(lead.Sub, "profiles", view: "requests")).Items);
+            Assert.Equal("approved", Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "history")).Items).Values["state"]);
             Assert.NotEqual("Visible", (await Find(profile, profile)).Values["state"]);
         }
 
@@ -136,7 +142,7 @@ public sealed class IdentityProviderTests
         {
             (await api.SendAsync(clerk.Sub, "profiles." + action, Change(await Target(), values))).EnsureSuccessStatusCode();
             return Change((await api.ListAsync(lead.Sub, "profiles", id)).Items.Single(i =>
-                i.Values["kind"] == "Review" && i.Actions.Contains("approve")));
+                i.Values["kind"] == "Request" && i.Actions.Contains("approve")));
         }
         async Task Apply(string action, Dictionary<string, string>? values = null)
         {

@@ -15,21 +15,22 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
     IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
-    internal static AdminAction Response(string id, string label) =>
+    internal static AdminAction Response(string id, string label, string? kind = null) =>
         new(id,label,"Provide a message for the seller. Keep internal review notes in the reason field.",
-            Fields: [new("response","Message to seller","text",true,240)]);
+            Fields: [new("response","Message to seller","text",true,240)], Kind: kind);
 
     private static AdminAction Number(string id, string label, string units) =>
         new(id,label,"Apply to future orders after approval.",
             Fields: [new("value",units,"text",true,7)]);
 
-    public static AdminResource Definition { get; } = Define("creators","Creator marketplace",
+    public static AdminResource Definition { get; } = Define("creators",AdminGroups.Creators,"Creator marketplace",
         "Search by account, title reference or listing ID. Review applications, offers and future policy. Each change needs approval.",
-        new("admit","Approve seller","Allow the applicant to start verified payout onboarding."),
-        Response("decline","Return application"), Response("suspend","Suspend new sales"),
+        [new("sellers","Sellers"), new("listings","Listings"), new("policy","Policy")],
+        new("admit","Approve seller","Allow the applicant to start verified payout onboarding.",Kind: "approve"),
+        Response("decline","Return application","reject"), Response("suspend","Suspend new sales","remove"),
         new("reinstate","Reinstate seller","Restore eligibility after review of the prior suspension."),
-        new("accept","Approve listing","The creator can publish this exact release."),
-        Response("return","Return listing"), Response("restrict","Stop listing"),
+        new("accept","Approve listing","The creator can publish this exact release.",Kind: "approve"),
+        Response("return","Return listing","reject"), Response("restrict","Stop listing","remove"),
         new("restore","Restore listing","Require the seller to publish the approved offer again."),
         Number("commission","Change commission","Basis points, 0 to 5000"),
         Number("minimum","Change minimum price","US cents, 50 or higher"),
@@ -37,6 +38,11 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         Number("threshold","Change payout threshold","US cents, 0 to 1000000"),
         Number("hold","Change hold","Days before transfer, up to 90"),
         Number("window","Change refund window","Days, no longer than the hold"));
+
+    protected override string ViewOf(AdminItem target) => target.Values["kind"] switch
+    {
+        "Seller" => "sellers", "Listing" => "listings", _ => "policy"
+    };
 
     private sealed record Applicant(string Account, string? Handle, string Status, string Terms, string Url, string Description,
         int Revision, DateTime Submitted, bool Verified, string? Reason);

@@ -66,6 +66,12 @@ public partial class PostgresMarketplaceTests
         await service.ManifestAsync("sub-operator");
         var pending = Assert.Single((await service.ListAsync("sub-operator","creators",work.Resource)).Items);
         Assert.Equal("pending",pending.Values["state"]);
+        async Task<string[]> Kinds(string view) => (await service.ListAsync("sub-operator","creators",view: view)).Items
+            .Select(i => i.Values["kind"]).ToArray();
+        Assert.Equal(["Seller"],await Kinds("sellers"));
+        Assert.Equal(["Listing"],await Kinds("listings"));
+        Assert.Equal(["Policy"],await Kinds("policy"));
+        Assert.Contains("Audit",await Kinds("history"));
         Assert.Contains("Awaiting payout enrollment",pending.Values["details"]);
         // Who asks and where the title is, so that the reviewer can look at it.
         var handle = (await seller.Client.GetJsonAsync("/api/workspaces")).EnumerateArray().First().Str("slug");

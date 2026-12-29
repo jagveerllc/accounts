@@ -16,8 +16,9 @@ namespace Accounts.Infrastructure.Commerce;
 public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     IOptions<MarketplaceOptions> market) : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("taxes", "Tax tasks",
+    public static AdminResource Definition { get; } = Define("taxes", AdminGroups.Creators, "Tax tasks",
         "Returns and forms by due date. File sales tax with the totals of Stripe's tax report, which has the plans too, and 1099 forms under Connect in Stripe's Dashboard. Then record it here.",
+        [new("records", "Tasks")],
         new AdminAction("done", "Record as filed", "Say what was filed for this period and where the confirmation is.",
             Fields: [new("reference", "Confirmation number", "text", true, 120)]));
 

@@ -12,14 +12,18 @@ public sealed class CreatorBalanceResource(AccountsDbContext db, IOptions<Admini
     MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("balances","Creator balances",
+    public static AdminResource Definition { get; } = Define("balances",AdminGroups.Creators,"Creator balances",
         "Hold a seller’s payouts, or review mature earnings and a closed seller’s refused recovery. Search by account or order ID.",
-        CreatorResource.Response("withhold","Hold payouts"),
+        [new("sellers","Payouts"), new("closing","Closing balances")],
+        CreatorResource.Response("withhold","Hold payouts","remove"),
         new AdminAction("payout","Resume payouts","Send the seller’s shares again as they become due, and let them sell."),
         new AdminAction("qualify","Request final settlement","Waive only the minimum balance for this payment. Include the closure case in the reason."),
         new AdminAction("absorb","Book an unrecoverable loss","Confirm the provider refused the reversal, no transfer is uncertain and recovery is exhausted. Cite the case and evidence in the reason."));
 
     private const string SellerPrefix = "seller-";
+
+    protected override string ViewOf(AdminItem target) =>
+        target.Id.StartsWith(SellerPrefix,StringComparison.Ordinal) ? "sellers" : "closing";
 
     private sealed record Payee(string Account, string? Handle, bool Held, long Owed);
     private sealed record Balance(Guid Id, string Seller, string Buyer, string Charge, long Amount, int Revision);

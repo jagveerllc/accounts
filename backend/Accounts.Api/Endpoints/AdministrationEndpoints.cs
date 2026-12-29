@@ -134,8 +134,7 @@ internal static class AdministrationEndpoints
                 throw new InvalidOperationException("Marketplace delegation requires a matching installation, environment and explicit live approval.");
         }
         using var scope = app.Services.CreateScope();
-        var resources = scope.ServiceProvider.GetServices<IAdministrationResource>()
-            .Select(r => r.Description).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();
+        var resources = AdministrationManifest.Order(scope.ServiceProvider.GetServices<IAdministrationResource>().Select(r => r.Description));
         var permissions = resources.SelectMany(r =>
             r.Actions.Select(a => r.Id + "." + a.Id).Prepend(r.Id + ".read")).ToHashSet(StringComparer.Ordinal);
         if (options.Grants.SelectMany(g => g.Permissions).Any(p => !permissions.Contains(p)))
@@ -184,11 +183,12 @@ internal static class AdministrationEndpoints
         foreach (var resource in resources)
         {
             var route = "/resources/" + resource.Id;
-            endpoints.MapGet(route, async (HttpContext http, string? q, string? cursor, CancellationToken ct) =>
+            endpoints.MapGet(route, async (HttpContext http, string? q, string? cursor, string? view, CancellationToken ct) =>
             {
-                if (q?.Length > 100 || cursor?.Length > 512) throw Invalid();
+                if (q?.Length > 100 || cursor?.Length > 512 || view != null && resource.Views?.Any(v => v.Id == view) != true)
+                    throw Invalid();
                 var grant = http.Features.GetRequiredFeature<Delegation>().Grant;
-                var page = await Resolve(http, resource.Id).ListAsync(grant, q, cursor, ct);
+                var page = await Resolve(http, resource.Id).ListAsync(grant, q, cursor, view, ct);
                 return Results.Json(page, Wire);
             }).WithMetadata(new Permission(resource.Id + ".read"));
             foreach (var action in resource.Actions)

@@ -40,7 +40,10 @@ public sealed class AccessProviderTests
         Assert.Contains("admissions", manifest);
         var page = await provider.ListAsync(clerk.Sub, "admissions");
         var applicant = page.Items.Single(i => i.Values["subject"] == person.Sub);
-        var invite = page.Items.Single(i => i.Id == "invitation");
+        Assert.Equal(applicant.Id, Assert.Single((await provider.ListAsync(clerk.Sub, "admissions", view: "waiting")).Items).Id);
+        Assert.Empty((await provider.ListAsync(clerk.Sub, "admissions", view: "decided")).Items);
+        Assert.Equal(HttpStatusCode.BadRequest, (await provider.SendAsync(clerk.Sub, "admissions.read", view: "other")).StatusCode);
+        var invite = new AdminItem("new", "new", [], ["invite"]);
         var change = Change(applicant);
         Assert.Equal(HttpStatusCode.Conflict, (await provider.SendAsync(clerk.Sub, "admissions.invite",
             Change(invite, new() { ["subject"] = person.Sub }))).StatusCode);
@@ -56,6 +59,8 @@ public sealed class AccessProviderTests
         Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(person.Sub, "manifest")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await provider.SendAsync(clerk.Sub, "admissions.invite",
             Change(invite, new() { ["subject"] = "sub-guest" }))).StatusCode);
+        Assert.Equal("sub-guest", Assert.Single((await provider.ListAsync(clerk.Sub, "admissions", view: "decided")).Items).Values["subject"]);
+        Assert.Empty((await provider.ListAsync(clerk.Sub, "admissions", view: "waiting")).Items);
         await new TestUser(factory, "guest").MeAsync();
     }
 
@@ -158,6 +163,11 @@ public sealed class AccessProviderTests
         (await provider.SendAsync(support.Sub, "entitlements.resume", Change(held))).EnsureSuccessStatusCode();
         factory.Time.Advance(TimeSpan.FromDays(2));
         Assert.Equal("Default", (await State(workspace)).Values["state"]);
+        Assert.Equal(["instance"], (await provider.ListAsync(support.Sub, "entitlements", workspace, "access")).Items
+            .Select(i => i.Values["profiles"] == "History" ? "history" : "instance"));
+        Assert.Equal(4, (await provider.ListAsync(support.Sub, "entitlements", workspace, "history")).Items
+            .Count(i => i.Values["profiles"] == "History"));
+        Assert.Equal(5, (await provider.ListAsync(support.Sub, "entitlements", workspace)).Items.Length);
         Assert.Single((await provider.ListAsync(other.Sub, "entitlements", workspace)).Items);
         await factory.WithScopeAsync(async sp =>
         {

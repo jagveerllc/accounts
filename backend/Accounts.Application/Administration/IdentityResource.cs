@@ -19,14 +19,15 @@ public sealed class IdentityResource(IAccountsDbContext db, IOptions<Administrat
     ISender sender, ReservedHandles reserved, Handles handles, IOptions<ProfileSupportOptions> support)
     : ReviewedResource(db, options, time, support.Value.LegacyDisabled ? MigratedDefinition : Definition)
 {
-    public static AdminResource Definition { get; } = Define("profiles", "Profile actions",
+    public static AdminResource Definition { get; } = Define("profiles", AdminGroups.People, "Profile actions",
         "Search by exact workspace or agent ID. For a retired name search release- followed by its reclaim request ID. A second authorized reviewer must approve within 24 hours.",
-        new("hide", "Request suspension", "Hide the profile everywhere. The owner receives the reason."),
+        [new("records", "Profiles")],
+        new("hide", "Request suspension", "Hide the profile everywhere. The owner receives the reason.", Kind: "remove"),
         new("restore", "Request release", "Lift the Accounts suspension. Independent restrictions remain in effect."),
         new("clear", "Remove a field", "Clear just one selected field. No replacement text is accepted.",
-            Fields: [new("field", "Field (name, bio, picture or links)", "text", true, 7)]),
+            Fields: [new("field", "Field (name, bio, picture or links)", "text", true, 7)], Kind: "remove"),
         new("reclaim", "Reclaim handle", "Retire the selected current or previous handle.",
-            Fields: [new("index", "Handle number (0 is current)", "text", true, 4)]),
+            Fields: [new("index", "Handle number (0 is current)", "text", true, 4)], Kind: "remove"),
         new("release", "Request release of an unused name", "Only eligible unpublished personal names can be released. Check external references and impersonation risk first."),
         new("reserve", "Reserved handle exception", "Allow this profile alone to select an eligible reserved brand handle for 24 hours.",
             Fields: [new("handle", "Exact reserved brand handle", "text", true, 40)]));

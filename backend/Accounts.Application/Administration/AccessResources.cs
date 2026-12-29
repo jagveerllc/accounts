@@ -35,13 +35,13 @@ public abstract class AccessResource(IAccountsDbContext db, OperatorAccess acces
     protected string[] Allowed(AdministrationGrant grant, params string[] actions) =>
         actions.Where(a => grant.Allows(Description.Id + "." + a)).ToArray();
 
-    public Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct)
+    public Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, string? view, CancellationToken ct)
     {
         if (!grant.Allows(Description.Id + ".read")) throw AccessReview.Denied();
-        return RowsAsync(grant, query?.Trim() ?? "", Start(cursor), ct);
+        return RowsAsync(grant, query?.Trim() ?? "", view, Start(cursor), ct);
     }
 
-    protected abstract Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, int offset, CancellationToken ct);
+    protected abstract Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, string? view, int offset, CancellationToken ct);
 
     public async Task<AdminReceipt> ExecuteAsync(AdministrationGrant grant, string action, AdminChange change, CancellationToken ct)
     {
@@ -68,37 +68,33 @@ public sealed class AdmissionResource(IAccountsDbContext db, OperatorAccess acce
         "Review unregistered subjects. Invitations use exact identity-provider subjects. Closed installations remain closed.",
         [new("subject", "Subject"), new("state", "Status"), new("decision", "Last decision")],
         [
-            new("allow", "Allow", "Admit this subject on their next sign-in."),
-            new("deny", "Deny", "Deny registration for this subject."),
+            new("allow", "Allow", "Admit this subject on their next sign-in.", Kind: "approve"),
+            new("deny", "Deny", "Deny registration for this subject.", Kind: "reject"),
             new("invite", "Invite", "Authorize a new subject without sending a message.",
-                Fields: [new("subject", "Exact subject", "text", true, 255)])
-        ]);
+                Fields: [new("subject", "Exact subject", "text", true, 255)], Kind: "create")
+        ], AdminGroups.People, [new("waiting", "Waiting"), new("decided", "Decided")]);
 
-    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, int offset, CancellationToken ct)
+    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, string? view, int offset,
+        CancellationToken ct)
     {
         var mode = policy.Value.Admission;
         if (mode is not ("approval" or "invite")) return new([], null);
-        var rows = new List<AdminItem>();
-        var invite = grant.Allows("admissions.invite") && query.Length == 0;
-        if (invite && offset == 0)
-            rows.Add(new("invitation", AccessReview.Admission(mode, null),
-                new() { ["subject"] = "", ["state"] = "New invitation", ["decision"] = "" }, ["invite"]));
         var decisions = await Database.OperatorDecisions.AsNoTracking()
             .Where(d => d.Scope == AdmissionOptions.Scope && d.ReplacedAt == null &&
+                (view == null || (d.Action == "pending") == (view == "waiting")) &&
                 (query == "" || d.Target == query) && !Database.Accounts.Any(a => a.Sub == d.Target))
             .OrderByDescending(d => d.Action == "pending").ThenBy(d => d.CreatedAt).ThenBy(d => d.Id)
-            .Skip(Math.Max(0, offset - (invite ? 1 : 0))).Take(PageSize + 1).ToListAsync(ct);
-        rows.AddRange(decisions.Select(d => new AdminItem(d.Id.ToString("N"), AccessReview.Admission(mode, d.Id),
+            .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
+        return Page(decisions.Select(d => new AdminItem(d.Id.ToString("N"), AccessReview.Admission(mode, d.Id),
             new() { ["subject"] = d.Target, ["state"] = d.Action,
-                ["decision"] = $"{d.CreatedAt:O} · {d.Actor} · {d.Reason}" }, Allowed(grant, "allow", "deny"))));
-        return Page(rows, offset);
+                ["decision"] = $"{d.CreatedAt:O} · {d.Actor} · {d.Reason}" }, Allowed(grant, "allow", "deny"))), offset);
     }
 
     protected override async Task<OperatorDecision> ApplyAsync(string actor, AccessReview review, string action,
         AdminChange change, CancellationToken ct)
     {
         string subject;
-        if (action == "invite" && change.ItemId == "invitation")
+        if (action == "invite" && change.ItemId == AccessReview.New)
             subject = change.Values!["subject"];
         else if (action != "invite" && Guid.TryParseExact(change.ItemId, "N", out var id))
         {
@@ -118,16 +114,17 @@ public sealed class MembershipResource(IAccountsDbContext db, OperatorAccess acc
 {
     public static AdminResource Definition { get; } = new("members", "Instance admissions",
         "Pending requests appear first. Search by workspace ID for decisions or by workspace ID and account ID for an existing member.",
-        [new("instance", "Instance"), new("workspace", "Workspace"), new("account", "Account"), new("subject", "Subject"),
-            new("membership", "Membership"), new("state", "Decision"), new("ceiling", "Role ceiling"), new("history", "Last decision")],
+        [new("account", "Account"), new("instance", "Instance"), new("workspace", "Workspace"), new("membership", "Membership"),
+            new("state", "Decision"), new("ceiling", "Role ceiling"), new("subject", "Subject"), new("history", "Last decision")],
         [
             new("allow", "Allow", "Admit an existing member. A ceiling can only reduce team access.",
-                Fields: [new("ceiling", "Team role ceiling (admin, member, viewer or blank)", "text", false, 6)]),
-            new("deny", "Deny", "Block this member in this instance only."),
+                Fields: [new("ceiling", "Team role ceiling (admin, member, viewer or blank)", "text", false, 6)], Kind: "approve"),
+            new("deny", "Deny", "Block this member in this instance only.", Kind: "reject"),
             new("reset", "Reset", "Restore the configured admission rules for this member.")
-        ]);
+        ], AdminGroups.People);
 
-    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, int offset, CancellationToken ct)
+    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, string? view, int offset,
+        CancellationToken ct)
     {
         var parts = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var workspace = parts.ElementAtOrDefault(0);
@@ -199,20 +196,20 @@ public sealed class EntitlementResource(IAccountsDbContext db, OperatorAccess ac
 {
     public static AdminResource Definition { get; } = new("entitlements", "Workspace entitlements",
         "Search by exact workspace ID. Grants never add members. A paid override requires a separate permission and expiry.",
-        [new("instance", "Instance"), new("workspace", "Workspace"), new("profiles", "Available profiles"),
-            new("state", "Access"), new("profile", "Profile"), new("expiresAt", "Expiry"),
-            new("actor", "Decided by"), new("reason", "Reason")],
+        [new("instance", "Instance"), new("state", "Access"), new("profile", "Profile"), new("expiresAt", "Expiry"),
+            new("actor", "Decided by"), new("reason", "Reason"), new("workspace", "Workspace"), new("profiles", "Available profiles")],
         [
             new("grant", "Grant", "Set a manual grant. Active paid access retains precedence.",
                 Fields: [new("profile", "Profile", "text", true, 40), new("expiresAt", "Expiry", "datetime", false, 35)]),
             new("override", "Override paid access", "Replace the effective profile until the required expiry. Subscription billing continues.",
                 Fields: [new("profile", "Profile", "text", true, 40), new("expiresAt", "Expiry", "datetime", true, 35)]),
-            new("revoke", "Revoke", "Remove the manual grant. Paid and free access may still apply."),
-            new("suspend", "Suspend", "Hold access even on a paid plan. Subscription billing continues."),
+            new("revoke", "Revoke", "Remove the manual grant. Paid and free access may still apply.", Kind: "remove"),
+            new("suspend", "Suspend", "Hold access even on a paid plan. Subscription billing continues.", Kind: "remove"),
             new("resume", "Resume", "Remove the hold and re-evaluate normal access.")
-        ]);
+        ], AdminGroups.People, [new("access", "Access"), new("history", "History")]);
 
-    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, int offset, CancellationToken ct)
+    protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, string? view, int offset,
+        CancellationToken ct)
     {
         if (!Ids.IsValid(query, Ids.Workspace) || !await Database.Workspaces.AsNoTracking()
                 .AnyAsync(w => w.Id == query && w.DeletedAt == null, ct)) return new([], null);
@@ -220,17 +217,18 @@ public sealed class EntitlementResource(IAccountsDbContext db, OperatorAccess ac
                           join a in Database.Accounts on m.AccountId equals a.Id
                           where m.WorkspaceId == query && a.Sub == grant.Subject select m).AnyAsync(ct);
         var instances = grant.GrantInstances.Order(StringComparer.Ordinal).ToArray();
+        var shown = view == "history" ? [] : instances;
         var scopes = instances.Concat(instances.Select(instance => OperatorAccess.Suspension + instance)).ToArray();
         var decisions = Database.OperatorDecisions.AsNoTracking()
             .Where(d => d.Target == query && scopes.Contains(d.Scope));
         var now = clock.GetUtcNow().UtcDateTime;
         var rows = new List<AdminItem>();
-        if (offset < instances.Length)
+        if (offset < shown.Length)
         {
             var billing = await Database.WorkspaceBillings.AsNoTracking()
                 .SingleOrDefaultAsync(b => b.WorkspaceId == query, ct);
             var current = await decisions.Where(d => d.ReplacedAt == null).ToDictionaryAsync(d => d.Scope, ct);
-            foreach (var id in instances.Skip(offset).Take(PageSize + 1))
+            foreach (var id in shown.Skip(offset).Take(PageSize + 1))
             {
                 var product = catalog.Products[id];
                 var decision = current.GetValueOrDefault(id);
@@ -263,10 +261,10 @@ public sealed class EntitlementResource(IAccountsDbContext db, OperatorAccess ac
                     }, Allowed(grant, actions.ToArray())));
             }
         }
-        if (rows.Count <= PageSize)
+        if (view != "access" && rows.Count <= PageSize)
         {
             var history = await decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Revision).ThenBy(d => d.Id)
-                .Skip(Math.Max(0, offset - instances.Length)).Take(PageSize + 1 - rows.Count).ToListAsync(ct);
+                .Skip(Math.Max(0, offset - shown.Length)).Take(PageSize + 1 - rows.Count).ToListAsync(ct);
             rows.AddRange(history.Select(d => new AdminItem(d.Id.ToString("N"), d.Id.ToString("N"),
                 new()
                 {

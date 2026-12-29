@@ -41,11 +41,20 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected static DomainException Invalid() =>
         DomainException.Invalid("invalid-decision", "Select an eligible target and provide the requested information.");
 
-    protected static AdminResource Define(string id, string label, string detail, params AdminAction[] actions) =>
-        new(id, label, detail, [new("kind", "Type"), new("target", "Reference"), new("state", "Status"),
-            new("details", "Review"), new("operation", "Action"), new("actor", "Requested by"), new("reason", "Reason")],
-            [.. actions, new("approve", "Approve and apply", "Recheck eligibility and apply this exact request."),
-                new("reject", "Reject", "End this request without applying it.")]);
+    protected const string Requests = "requests";
+    protected const string Past = "history";
+
+    /// <summary>A resource with its records under <paramref name="records"/>, then what waits for approval and what was decided.</summary>
+    protected static AdminResource Define(string id, string group, string label, string detail, AdminView[] records,
+        params AdminAction[] actions) =>
+        new(id, label, detail, [new("target", "Reference"), new("kind", "Type"), new("state", "Status"),
+            new("operation", "Action"), new("details", "Review"), new("actor", "Requested by"), new("reason", "Reason")],
+            [.. actions, new("approve", "Approve and apply", "Recheck eligibility and apply this exact request.", Kind: "approve"),
+                new("reject", "Reject", "End this request without applying it.", Kind: "reject")],
+            group, [.. records, new(Requests, "Waiting for approval"), new(Past, "History")]);
+
+    /// <summary>The view that a record is in. A resource with more than one for its records says which.</summary>
+    protected virtual string ViewOf(AdminItem target) => Description.Views![0].Id;
 
     protected static AdminItem Row(string id, string revision, string kind, string target, string state,
         string details, string[] actions, string operation = "", string actor = "", string reason = "") =>
@@ -82,7 +91,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         proposal.Fingerprint == ProposalFingerprint(grant, proposal.ActorId, proposal.Action, proposal.Id,
             proposal.Target, proposal.Revision, proposal.Reason, proposal.Value);
 
-    public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct)
+    public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, string? view, CancellationToken ct)
     {
         if (!Can(grant, "read")) throw Denied();
         var actor = await ActorIdAsync(grant, ct);
@@ -92,38 +101,29 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             offset > 1_000_000)) throw Invalid();
         var targets = await TargetsAsync(query, ct);
         const int size = 20;
-        var rows = new List<AdminItem>();
+        var rows = new List<Func<Task<AdminItem>>>();
         var ids = targets.Select(t => t.Id).ToArray();
-        var pending = await History.Where(d => d.Stage == "requested" && !History.Any(next => next.Previous == d.Id) &&
-            (query == "" || d.Target == query || ids.Contains(d.Target))).OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).Take(200).ToListAsync(ct);
-        foreach (var entry in pending)
+        if (view is null or Requests)
         {
-            var actions = new List<string>();
-            var target = targets.FirstOrDefault(t => t.Id == entry.Target);
-            var expired = entry.RecordedAt.AddHours(24) <= Now;
-            var current = CurrentProposal(grant, entry);
-            var eligible = current && target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
-            if (Decides(entry, actor))
-            {
-                if (eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
-                if (Can(grant, "reject")) actions.Add("reject");
-            }
-            var review = $"{entry.RecordedAt:O} · {entry.Value} · {target?.Values["details"]}";
-            if (review.Length > 2000) actions.Remove("approve");
-            rows.Add(Row(ReviewId(entry), entry.Fingerprint, "Review", target?.Values["target"] ?? entry.Target,
-                expired ? "Expired" : !current ? "Permissions changed. Submit a new request." :
-                    eligible ? "Awaiting approval" : "Search exact ID or refresh",
-                review.Length > 2000 ? review[..1999] + "…" : review,
-                actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId });
+            var pending = await History.Where(d => d.Stage == "requested" && !History.Any(next => next.Previous == d.Id) &&
+                (query == "" || d.Target == query || ids.Contains(d.Target))).OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).Take(200).ToListAsync(ct);
+            rows.AddRange(pending.Select(entry => (Func<Task<AdminItem>>)(async () => RequestRow(grant, entry, actor,
+                targets.FirstOrDefault(t => t.Id == entry.Target) ??
+                (await TargetsAsync(entry.Target, ct)).FirstOrDefault(t => t.Id == entry.Target)))));
         }
-        rows.AddRange(targets.Select(t => t with { Actions = CanPropose(grant) ? t.Actions.Where(a => Can(grant, a)).ToArray() : [] }));
-        var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
-            .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
-        rows.AddRange(audit.Select(d => Row(ReviewId(d), d.Fingerprint, "Audit", d.Target, d.Stage,
-            $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason) with { ScopeId = d.ScopeId }));
-        var page = new List<AdminItem>();
-        foreach (var row in rows.Skip(offset).Take(size))
+        rows.AddRange(targets.Where(t => view == null || ViewOf(t) == view).Select(t => (Func<Task<AdminItem>>)(() =>
+            Task.FromResult(t with { Actions = CanPropose(grant) ? t.Actions.Where(a => Can(grant, a)).ToArray() : [] }))));
+        if (view is null or Past)
         {
+            var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
+                .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
+            rows.AddRange(audit.Select(d => (Func<Task<AdminItem>>)(() => Task.FromResult(Row(ReviewId(d), d.Fingerprint, "Audit", d.Target,
+                d.Stage, $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason) with { ScopeId = d.ScopeId }))));
+        }
+        var page = new List<AdminItem>();
+        foreach (var read in rows.Skip(offset).Take(size))
+        {
+            var row = await read();
             if ((RequiresIndependentReader || row.Actions.Length > 0) && !await MayReviewAsync(row.ScopeId, actor, ct))
             {
                 // Private correspondence and staff notes must also be hidden on reviews and audit rows.
@@ -133,6 +133,25 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         }
         return new(page.ToArray(), offset + size < rows.Count
             ? (offset + size).ToString(CultureInfo.InvariantCulture) : null);
+    }
+
+    private AdminItem RequestRow(AdministrationGrant grant, StaffDecision entry, string actor, AdminItem? target)
+    {
+        var actions = new List<string>();
+        var expired = entry.RecordedAt.AddHours(24) <= Now;
+        var current = CurrentProposal(grant, entry);
+        var eligible = current && target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
+        var review = string.Join(" · ", new[] { $"{entry.RecordedAt:O}", entry.Value, target?.Values["details"] }.Where(s => !string.IsNullOrEmpty(s)));
+        if (Decides(entry, actor))
+        {
+            if (eligible && !expired && review.Length <= 2000 && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
+            if (Can(grant, "reject")) actions.Add("reject");
+        }
+        return Row(ReviewId(entry), entry.Fingerprint, "Request", target?.Values["target"] ?? entry.Target,
+            expired ? "Expired" : !current ? "Permissions changed. Submit a new request." :
+                eligible ? "Waiting for approval" : "The record has changed. Reject this and request it again.",
+            review.Length > 2000 ? review[..1999] + "…" : review,
+            actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId };
     }
 
     public async Task<AdminReceipt> ExecuteAsync(AdministrationGrant grant, string action, AdminChange change, CancellationToken ct)
@@ -236,7 +255,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         }
         return new(change.RequestId, "applied", saved.Stage switch
         {
-            "requested" => "Submitted for approval.", "rejected" => "Request rejected.",
+            "requested" => "Requested. It is under “Waiting for approval” now.", "rejected" => "Request rejected.",
             _ => "Reviewed operation applied."
         }, saved.Fingerprint);
     }

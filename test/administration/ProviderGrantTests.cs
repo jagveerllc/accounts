@@ -57,7 +57,7 @@ public sealed class ProviderGrantTests
         var client = new ProviderClient(new InProcess(accounts), TimeProvider.System);
         await client.Discover(provider, "sub-clerk", default);
         async Task<Item> Find(string subject, string id) =>
-            (await client.List(provider, subject, "profiles", profile, null, default)).Items.Single(i => i.Id == id);
+            (await client.List(provider, subject, "profiles", profile, null, null, default)).Items.Single(i => i.Id == id);
         static Change Review(Item item) => new(item.Id, item.Revision, "Verified", Guid.NewGuid());
         var request = Review(await Find("sub-clerk", profile));
         await client.Change(provider, "sub-clerk", "profiles", "hide", request, default);

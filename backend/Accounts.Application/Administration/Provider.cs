@@ -88,7 +88,8 @@ public sealed class CatalogReviewOptions
 public sealed record AdminColumn(string Key, string Label);
 public sealed record AdminField(string Key, string Label, string Type, bool Required, int MaxLength);
 public sealed record AdminAction(string Id, string Label, string Description, bool RequiresReason = true,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminField[]? Fields = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminField[]? Fields = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null)
 {
     public bool Accepts(Dictionary<string, string>? values)
     {
@@ -106,7 +107,13 @@ public sealed record AdminAction(string Id, string Label, string Description, bo
         return true;
     }
 }
-public sealed record AdminResource(string Id, string Label, string Description, AdminColumn[] Columns, AdminAction[] Actions);
+/// <summary>A tab of a resource. Every record is in one.</summary>
+public sealed record AdminView(string Id, string Label);
+
+/// <summary>The group, the views and the kind of an action only arrange what the console shows. They grant nothing.</summary>
+public sealed record AdminResource(string Id, string Label, string Description, AdminColumn[] Columns, AdminAction[] Actions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Group = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminView[]? Views = null);
 public sealed record AdminItem(string Id, string Revision, Dictionary<string, string> Values, string[] Actions)
 {
     [JsonIgnore] public string? ScopeId { get; init; }
@@ -120,18 +127,31 @@ public sealed record AdminReceipt(Guid RequestId, string Status, string Message,
 public interface IAdministrationResource
 {
     AdminResource Description { get; }
-    Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct);
+    /// <summary>The records of one of the resource's views, or of all of them without <paramref name="view"/>.</summary>
+    Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, string? view, CancellationToken ct);
     Task<AdminReceipt> ExecuteAsync(AdministrationGrant grant, string action, AdminChange change, CancellationToken ct);
+}
+
+/// <summary>The headings under which the console lists the resources.</summary>
+public static class AdminGroups
+{
+    public const string Creators = "Creators";
+    public const string People = "People and access";
+    public const string Plans = "Plans and prices";
 }
 
 /// <summary>Shared by the offline review tool and the deployed provider, including byte ordering.</summary>
 public static class AdministrationManifest
 {
+    /// <summary>Resources of one group stand together, as the console expects.</summary>
+    public static AdminResource[] Order(IEnumerable<AdminResource> definitions) => definitions
+        .OrderBy(d => d.Group, StringComparer.Ordinal).ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
+
     public static byte[] Encode(string instanceId, IEnumerable<AdminResource> definitions)
     {
         if (!CatalogOptionsValidator.ValidId(instanceId) || instanceId.Contains('_'))
             throw new InvalidDataException("Invalid provider instance ID.");
-        var resources = definitions.OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
+        var resources = Order(definitions);
         return JsonSerializer.SerializeToUtf8Bytes(new { version = 1, instanceId, resources }, JsonSerializerOptions.Web);
     }
 }

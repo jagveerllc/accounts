@@ -64,9 +64,9 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
             new("import", "Create draft", "Capture the selected file as an immutable draft."),
             new("validate", "Validate", "Check contracts, prior prices and existing customer rights."),
             new("submit", "Submit", "Request independent review of this exact revision."),
-            new("approve", "Approve", "Approve only this proposal, scope and effective date for a separate release."),
-            new("reject", "Reject", "End this proposal and retain its history.")
-        ]);
+            new("approve", "Approve", "Approve only this proposal, scope and effective date for a separate release.", Kind: "approve"),
+            new("reject", "Reject", "End this proposal and retain its history.", Kind: "reject")
+        ], AdminGroups.Plans);
 
     private IQueryable<CatalogJournalEntry> Journal => db.CatalogJournal.AsNoTracking()
         .Where(e => e.Scope == context.Scope.Key);
@@ -175,7 +175,7 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
     private static string Revision(CatalogProposal document, IReadOnlyList<CatalogJournalEntry> history) =>
         history.Count == 0 ? CatalogProposal.Digest(document) : history[^1].Revision;
 
-    public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct)
+    public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, string? view, CancellationToken ct)
     {
         Require(grant, "read");
         var offset = 0;
