@@ -45,11 +45,15 @@ function check(spec, value, key) {
   if (spec.pattern && (!new RegExp(spec.pattern, 'u').test(value) || /[\r\n]/.test(value))) fail();
 }
 
-export function validate(input, additions = {}) {
+function prepare(input, additions) {
   check(schema, input, 'installation');
   const profiles = register(additions, reservedName);
   validateRegistry(input, profiles);
-  return profiles;
+  return { profiles, catalog: catalogFor(input, idsOf(input), profiles, additions) };
+}
+
+export function validate(input, additions = {}) {
+  return prepare(input, additions).profiles;
 }
 
 function productProfile(id, source, descriptor) {
@@ -114,13 +118,15 @@ function catalogFor(input, ids, profiles, additions) {
         UnitAmountUsd: bundle.amountCents / 100, IncludedUsageUsd: bundle.includedCents / 100,
       };
     }
+    if (!Object.keys(offers).length)
+      throw new Error('Stripe requires at least one billing item. Configure a priced bundle or set billing to none.');
     catalog.Billing = { Currency: base.Billing.Currency, ContactUrl: input.links.support, Items: offers };
   }
   return JSON.parse(JSON.stringify(catalog, (key, value) => key === '_note' ? undefined : value));
 }
 
 export function build(source, additions = {}) {
-  const profiles = validate(source, additions);
+  const { profiles, catalog } = prepare(source, additions);
   const ids = idsOf(source);
   const input = { ...source, products: originsOf(source) };
   const map = fn => Object.fromEntries(ids.map(id => [id, fn(id, input.products[id])]));
@@ -164,7 +170,6 @@ export function build(source, additions = {}) {
     billing: { provider: input.billing }, connectors: { enabled: input.connectors },
     extraAppSettings: {},
   };
-  const catalog = catalogFor(input, ids, profiles, additions);
   const accounts = {
     global: globals, image: { repositoryPrefix: 'images' },
     backend: { image: image('backend') }, frontend: { image: image('frontend') },

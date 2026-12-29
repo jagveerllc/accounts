@@ -74,7 +74,13 @@ export function resolveInstance(input, id, profiles = bundled) {
   // paths AND the exact-resource gate for holders of existing rights.
   if (Object.keys(commerce.resources).length) {
     const key = support.resource;
-    if (key && features[key] === false && commerce.state !== 'suspended') {
+    if (key && (features[key] ?? support.defaults?.[key]) === false && commerce.state !== 'suspended') {
+      // Preserve existing holders' delivery only for the reviewed, standalone
+      // capabilities in the bundled profiles. A new release cannot nominate
+      // a privileged switch or its dependency to override an operator's choice.
+      check(support === bundled[product] && ['assistant','chat','research','delivery'].includes(key) &&
+        support.capabilities[key]?.requires.length === 0,
+        'Mapped resource is disabled. Keep its delivery enabled or explicitly suspend commerce.');
       check(commerce.state !== 'retired', 'Retirement requires a reconciled resource inventory');
       commerce.state = 'closed';
       features[key] = true;

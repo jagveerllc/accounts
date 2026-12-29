@@ -51,7 +51,14 @@ export function validateDeployment(id, profile) {
   check(object(defaults) && Object.entries(defaults).every(([name, value]) =>
     declared(name) && name !== 'connectors' && typeof value === 'boolean'));
   check(anonymous === undefined || (feature(anonymous) && declared(anonymous) && anonymous !== 'connectors'));
-  check(resource === undefined || (feature(resource) && resource !== 'connectors'));
+  if (resource !== undefined) {
+    check(feature(resource));
+    const name = resource.toLowerCase();
+    // A protected resource must never double as an anonymous or privileged switch.
+    check(name !== anonymous?.toLowerCase() && !['connectors','execution','processing','publishing',
+      'apikeys','mcp','push','linkpreviews'].includes(name));
+    check(!names.some(key => key !== resource && key.toLowerCase() === name));
+  }
   check(declared('processing') === (topology === 'catalog') && declared('execution') === (topology === 'execution'));
   check(profile.legacyOperatorSubjects === undefined ||
     (profile.legacyOperatorSubjects === true && topology === 'catalog'));

@@ -16,6 +16,7 @@ const other = { productId: 'ayrport', origin: 'https://new.example.org', port: 1
 function pair(productId) {
   const profile = example();
   delete profile.bundles;
+  if (!products.includes(productId)) profile.billing = 'none';
   profile.releases = { [productId]: { backend: lock, frontend: lock, collab: lock, objstore: lock } };
   profile.instances = Object.fromEntries([productId, 'second'].map((id, n) => [
     id, { productId, origin: 'https://' + id + '.example.org', port: 19000 + n },
@@ -558,7 +559,6 @@ test('deployment profiles are data, cannot override bundled IDs or inject settin
 
 test('a seventh product renders two isolated bindings alongside the originals', t => {
   const input = pair('atelier');
-  input.billing = 'none';
   input.instances['gallery-two'] = input.instances.second;
   delete input.instances.second;
   input.instances['gallery-two'].config = {
@@ -648,4 +648,83 @@ test('new products advertise only registered operations with approved consent wa
   assert.equal(files['accounts.values.json'].config.connectors.enabled, true);
   assert.equal(files['catalog.json'].Products.atelier.ConnectorsEnabled, false);
   assert.equal(files['catalog.json'].Products.research.ConnectorsEnabled, true);
+});
+
+function pricedAtelier() {
+  const input = pair('atelier');
+  input.billing = 'stripe';
+  input.bundles = {
+    gallery: { name: 'Both galleries', instanceIds: ['atelier','second'], tier: 'pro', interval: 'monthly',
+      amountCents: 1250, includedCents: 100 },
+  };
+  return input;
+}
+
+test('an invite-only mapped instance never opens anonymous reading to preserve purchases', () => {
+  const input = pricedAtelier();
+  const profiles = read('profiles.example.json');
+  const profile = profiles.atelier.deployment;
+  const config = input.instances.second.config = {
+    instance: { admission: 'invite' }, operator: { subjects: ['owner'] },
+    features: { publicExhibits: false }, commerce: { resources: { publicExhibits: 'pass' } },
+  };
+  for (const key of ['publicExhibits', 'publicexhibits']) {
+    profile.resource = key;
+    assert.throws(() => build(input, profiles), /Invalid deployment/);
+  }
+  profile.resource = 'viewExhibits';
+  profile.capabilities.viewExhibits = { requires: [], services: [] };
+  config.commerce.resources = { viewExhibits: 'pass' };
+  config.features.viewExhibits = true;
+  const files = build(input, profiles);
+  assert.equal(files['second.values.json'].config.features.publicExhibits, false);
+  const { release } = files['deployment.json'].instances.second;
+  for (const role of ['api','worker'])
+    assert.equal(files['compose.json'].services[release + '-' + role].environment.Features__PublicExhibits, 'false');
+  profile.capabilities.viewExhibits.requires = ['publicExhibits'];
+  assert.throws(() => build(input, profiles), /Disabled dependency/);
+});
+
+test('a resource mapping cannot opt in to execution, processing or arbitrary disabled operations', () => {
+  const input = pricedAtelier();
+  const profiles = read('profiles.example.json');
+  const profile = profiles.atelier.deployment;
+  const config = input.instances.second.config = {};
+  for (const key of ['execution','processing','publishing','apiKeys','connectors','manageSecrets']) {
+    const deployment = structuredClone(profile);
+    deployment.resource = key;
+    deployment.capabilities[key] = { requires: [], services: [] };
+    if (key === 'execution') {
+      delete deployment.worker;
+      deployment.topology = 'execution';
+      deployment.defaults = { execution: false };
+      deployment.capabilities.execution.services = ['cloudrunner','storage'];
+      Object.assign(input.releases.atelier, { cloudrunner: lock, runtime: lock });
+    }
+    profiles.atelier.deployment = deployment;
+    config.commerce = { resources: { [key]: 'pass' } };
+    config.features = { [key]: false };
+    assert.throws(() => build(input, profiles), /Invalid deployment|Mapped resource is disabled/);
+  }
+  config.commerce.state = 'suspended';
+  assert.equal(build(input, profiles)['second.values.json'].config.features.manageSecrets, false);
+});
+
+test('Stripe requires offers and accepts a priced custom-only bundle or a mixed catalog', () => {
+  const input = pair('atelier');
+  input.billing = 'stripe';
+  const profiles = read('profiles.example.json');
+  assert.throws(() => validate(input, profiles), /Stripe requires at least one billing item/);
+  assert.throws(() => build(input, profiles), /Stripe requires at least one billing item/);
+  const priced = build(pricedAtelier(), profiles);
+  const { Items } = priced['catalog.json'].Billing;
+  assert.deepEqual(Object.keys(Items), ['studio_bundle_gallery']);
+  assert.equal(Items.studio_bundle_gallery.UnitAmountUsd, 12.5);
+  assert.deepEqual(Items.studio_bundle_gallery.Profiles, { atelier: 'pro', second: 'pro' });
+  const mixed = example();
+  Object.assign(mixed.instances, input.instances);
+  Object.assign(mixed.releases, input.releases);
+  const files = build(mixed, profiles);
+  assert.deepEqual(files['catalog.json'].Billing, build(example())['catalog.json'].Billing);
+  assert.equal(files['catalog.json'].Products.second.ProductId, 'atelier');
 });

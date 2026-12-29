@@ -98,8 +98,10 @@ node scripts/installation.mjs deployments \
 For an additional product, use the [Atelier example](../deploy/profiles.example.json). Copy the reviewed release
 files into `deployment` and `descriptor` under the product ID. Set `freeEnabled` and the four `tiers` locally.
 Every tier must name every limit, including `members`. This extension format supports unmetered contracts with
-optional serving feature and connector scopes. It generates no subscription prices. Keep billing and connectors
-off until you have verified your own policy. A product without scopes stays disconnected even when connectors
+optional serving feature and connector scopes. Additional products generate no standalone subscription prices.
+Use `billing: none` for a registry containing only additional products unless you define a priced bundle covering
+at least two instances. With Stripe, the installer checks that the final catalog contains a billing item.
+A product without scopes stays disconnected even when connectors
 are enabled globally. Explicitly enabling connectors for such a product fails validation. The only supported
 scope warnings are `publish` and `share-views`. Additional profiles cannot replace bundled products, inject
 commands or environment settings, or request the legacy operator subject list.
@@ -111,7 +113,10 @@ commands or environment settings, or request the legacy operator subject list.
   Their untrusted jobs require the separate Kubernetes worker namespace. Compose keeps these jobs off.
 - Declare the supported `capabilities`, dependencies (`requires`), services and boolean `defaults`. Set
   `anonymous` to the public reading feature that closes on restricted instances. `resource` names the protected
-  feature when applicable. These settings never activate a marketplace or switch moderation providers.
+  feature when applicable. It must be distinct from anonymous reading and privileged switches such as execution
+  or processing. For an additional product with mapped sales, closing commerce requires delivery to stay enabled
+  for existing buyers. A conflict with a disabled feature fails validation. Only use `suspended` when you also
+  intend to stop access. These settings never activate a marketplace or switch moderation providers.
 
 For an offline test, generate two instances of the same fictional product from the example registry.
 The sample digests are placeholders. Replace them with your own release digests before deployment.
