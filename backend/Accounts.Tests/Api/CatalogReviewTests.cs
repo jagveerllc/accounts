@@ -68,9 +68,13 @@ public sealed class CatalogReviewTests
             Assert.DoesNotContain(secret, text);
         var privateProducts = Current().Options();
         InstanceTests.Instances(privateProducts);
+        privateProducts.Products["arcade"].CommerceState = "closed";
+        var offer = privateProducts.Billing!.Items["creative_v1"];
+        offer.Profiles.Remove("gallery");
+        offer.Profiles.Add("research", "pro");
         var filtered = CommercialReview.PublicSnapshot(proposal with { Catalog = CatalogDocument.Capture(privateProducts) });
         Assert.DoesNotContain(filtered.Free, item => item.Product == "gallery");
-        Assert.DoesNotContain(filtered.Offers, item => item.Product is "gallery" or "creative-v1");
+        Assert.DoesNotContain(filtered.Offers, item => item.Product is "gallery" or "arcade" or "creative-v1");
         Assert.Contains(filtered.Offers, item => item.Product == "poems");
         Assert.Empty(CommercialReview.PublicSnapshot(proposal with { Scope = Scope with { StripeAccount = null } }).Offers);
     }

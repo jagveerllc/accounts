@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.Json;
 using Accounts.Application.Catalog;
 
@@ -7,6 +9,8 @@ namespace Accounts.Application.Administration;
 public sealed class AdministrationOptions
 {
     public bool Enabled { get; set; }
+    public bool ManageAccess { get; set; }
+    public bool ReviewCatalog => !string.IsNullOrEmpty(Catalog.Environment);
     public string InstanceId { get; set; } = "accounts";
     public string SigningKey { get; set; } = "";
     public AdministrationGrant[] Grants { get; set; } = [];
@@ -16,7 +20,8 @@ public sealed class AdministrationOptions
 
     public bool Valid()
     {
-        if (!Enabled) return true;
+        if (!Enabled) return !ManageAccess;
+        if (!ReviewCatalog && (!ManageAccess || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];
         return CatalogOptionsValidator.ValidId(InstanceId) && !InstanceId.Contains('_') &&
             Convert.TryFromBase64String(SigningKey, key, out var length) && length >= 32 &&
@@ -32,6 +37,8 @@ public sealed class AdministrationGrant
 {
     public string Subject { get; set; } = "";
     public string[] Permissions { get; set; } = [];
+    public string[] MemberInstances { get; set; } = [];
+    public string[] GrantInstances { get; set; } = [];
     public bool Allows(string capability) => Permissions.Contains(capability, StringComparer.Ordinal);
 }
 
@@ -43,11 +50,31 @@ public sealed class CatalogReviewOptions
 }
 
 public sealed record AdminColumn(string Key, string Label);
-public sealed record AdminAction(string Id, string Label, string Description, bool RequiresReason = true);
+public sealed record AdminField(string Key, string Label, string Type, bool Required, int MaxLength);
+public sealed record AdminAction(string Id, string Label, string Description, bool RequiresReason = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminField[]? Fields = null)
+{
+    public bool Accepts(Dictionary<string, string>? values)
+    {
+        if (Fields == null) return values == null;
+        if (values == null || values.Count != Fields.Length) return false;
+        foreach (var field in Fields)
+        {
+            if (!values.TryGetValue(field.Key, out var value) || value is null ||
+                field.Required && string.IsNullOrWhiteSpace(value) || value.Length > field.MaxLength ||
+                value != value.Trim() || value.Any(char.IsControl)) return false;
+            if (field.Type == "datetime" && value.Length > 0 && !DateTimeOffset.TryParseExact(value,
+                ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"], CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out _)) return false;
+        }
+        return true;
+    }
+}
 public sealed record AdminResource(string Id, string Label, string Description, AdminColumn[] Columns, AdminAction[] Actions);
 public sealed record AdminItem(string Id, string Revision, Dictionary<string, string> Values, string[] Actions);
 public sealed record AdminPage(AdminItem[] Items, string? NextCursor);
-public sealed record AdminChange(string ItemId, string Revision, string Reason, Guid RequestId);
+public sealed record AdminChange(string ItemId, string Revision, string Reason, Guid RequestId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? Values = null);
 public sealed record AdminReceipt(Guid RequestId, string Status, string Message, string Revision);
 
 /// <summary>Implement once per resource. The shared endpoint handles credentials, transport and grants.</summary>

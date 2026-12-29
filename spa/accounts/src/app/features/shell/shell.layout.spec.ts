@@ -219,6 +219,19 @@ describe('ShellLayout', () => {
     expect(testId('apps-menu')).toBeNull();
   });
 
+  it('hides delegated access and keeps the independent moderation link', async () => {
+    const { el, open, press } = await setUp(() =>
+      of({ ...testMe([personal]), operator: true, accessDelegated: true })
+    );
+    await open('/account');
+    await press('user-menu');
+    const paths = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')].map((a) =>
+      a.getAttribute('href')
+    );
+    expect(paths).not.toContain('/operator');
+    expect(paths).toContain('/moderation');
+  });
+
   it.each([true, false])(
     'links the operator and marketplace pages only for whom they are (%s)',
     async (shown) => {

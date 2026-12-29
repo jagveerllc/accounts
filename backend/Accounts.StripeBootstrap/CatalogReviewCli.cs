@@ -30,9 +30,15 @@ internal static class CatalogReviewCli
         {
             switch (args)
             {
-                case ["manifest", var instance, "catalog"]:
-                    await Console.OpenStandardOutput().WriteAsync(AdministrationManifest.Encode(instance, [CatalogReviewResource.Definition]));
+                case ["manifest", var instance, "catalog" or "access" or "all"]:
+                {
+                    var definitions = new List<AdminResource>();
+                    if (args[2] != "access") definitions.Add(CatalogReviewResource.Definition);
+                    if (args[2] != "catalog")
+                        definitions.AddRange([AdmissionResource.Definition, MembershipResource.Definition, EntitlementResource.Definition]);
+                    await Console.OpenStandardOutput().WriteAsync(AdministrationManifest.Encode(instance, definitions));
                     return 0;
+                }
                 case ["prepare", var current, var candidate, var id, var environment, var account, var when, var summary]:
                 {
                     if (!DateTimeOffset.TryParseExact(when, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"],
@@ -74,7 +80,7 @@ internal static class CatalogReviewCli
                 }
                 default:
                     Console.Error.WriteLine("""
-                        scripts/catalog-review manifest INSTANCE catalog
+                        scripts/catalog-review manifest INSTANCE catalog|access|all
                         scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
                         scripts/catalog-review inspect CURRENT PROPOSAL
                         scripts/catalog-review snapshot PROPOSAL

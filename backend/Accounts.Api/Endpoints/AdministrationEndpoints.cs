@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Administration;
+using Accounts.Application.Catalog;
+using Accounts.Application.Accounts;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Stripe;
 using Microsoft.AspNetCore.Http.Features;
@@ -31,10 +33,20 @@ internal static class AdministrationEndpoints
     {
         services.AddOptions<AdministrationOptions>().Bind(configuration.GetSection("Administration"))
             .Validate(o => o.Valid(), "Review Administration signing key, instance ID and grants.").ValidateOnStart();
-        services.AddSingleton<CatalogReviewContext>();
-        services.AddScoped<CatalogReviewResource>();
-        services.AddScoped<IAdministrationResource>(sp => sp.GetRequiredService<CatalogReviewResource>());
-        services.AddHostedService<Baseline>();
+        var settings = configuration.GetSection("Administration").Get<AdministrationOptions>();
+        if (settings is { Enabled: true, ReviewCatalog: true })
+        {
+            services.AddSingleton<CatalogReviewContext>();
+            services.AddScoped<CatalogReviewResource>();
+            services.AddScoped<IAdministrationResource>(sp => sp.GetRequiredService<CatalogReviewResource>());
+            services.AddHostedService<Baseline>();
+        }
+        if (settings is { Enabled: true, ManageAccess: true })
+        {
+            services.AddScoped<IAdministrationResource, AdmissionResource>();
+            services.AddScoped<IAdministrationResource, MembershipResource>();
+            services.AddScoped<IAdministrationResource, EntitlementResource>();
+        }
         return services;
     }
 
@@ -61,6 +73,25 @@ internal static class AdministrationEndpoints
         if (options.Grants.SelectMany(g => g.Permissions).Any(p => !permissions.Contains(p)))
             throw new InvalidOperationException("Administration grants include an unregistered permission.");
 
+        if (options.ManageAccess)
+        {
+            var catalog = app.Services.GetRequiredService<ProductCatalog>();
+            if (app.Services.GetRequiredService<IOptions<OperatorOptions>>().Value.Unlimited.Length > 0 ||
+                app.Services.GetRequiredService<IOptions<CatalogOptions>>().Value.Products.Values.Any(p => p.OperatorSubjects.Length > 0))
+                throw new InvalidOperationException("Replace unlimited and instance operator bypasses with explicit access before cutover.");
+            foreach (var grant in options.Grants)
+            {
+                Check("members", grant.MemberInstances);
+                Check("entitlements", grant.GrantInstances);
+                void Check(string resource, string[] instances)
+                {
+                    if (grant.Allows(resource + ".read") != (instances.Length > 0) ||
+                        instances.Distinct().Count() != instances.Length ||
+                        instances.Any(id => !catalog.Products.TryGetValue(id, out var p) || p.CommerceState == "retired"))
+                        throw new InvalidOperationException("Use explicit and distinct active instance scopes for each access permission.");
+                }
+            }
+        }
         if (options.Catalog.StripeAccount != null)
         {
             var key = app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey;
@@ -157,7 +188,9 @@ internal static class AdministrationEndpoints
         try { command = JsonSerializer.Deserialize<AdminChange>(bytes.AsSpan(0, size), Wire); }
         catch (JsonException) { throw Invalid(); }
         if (command == null || command.RequestId == Guid.Empty || command.Reason.Length > 500 ||
-            action.RequiresReason && string.IsNullOrWhiteSpace(command.Reason)) throw Invalid();
+            action.RequiresReason && string.IsNullOrWhiteSpace(command.Reason) || command.Reason.Any(char.IsControl) ||
+            command.ItemId.Length is 0 or > 128 || command.Revision.Length is 0 or > 128 ||
+            !action.Accepts(command.Values)) throw Invalid();
         if (actor.RequestId != command.RequestId.ToString("D")) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Json(await Resolve(http, resource).ExecuteAsync(actor.Grant, action.Id, command, ct), Wire);
     }

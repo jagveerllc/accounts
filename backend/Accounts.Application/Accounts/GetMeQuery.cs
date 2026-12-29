@@ -27,6 +27,9 @@ public sealed record MeDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Operator { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AccessDelegated { get; init; }
+
     /// <summary>An app has to let people in one by one, or this person decides who gets in: the App access page is of use.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AppAccess { get; init; }
@@ -47,6 +50,7 @@ public sealed class GetMeQueryHandler(
         {
             Handle = (await db.CardAsync(workspaces.First(w => w.Kind == WorkspaceKind.Personal).Id, cancellationToken)).Handle,
             Operator = admission.Value.IsOperator(account.Sub),
+            AccessDelegated = admission.Value.ManagedAccess,
             AppAccess = catalog.Products.Values.Any(p =>
                 p.CommerceState != "retired" && (!p.OpenToAll || p.Operators.Contains(account.Sub)))
         };

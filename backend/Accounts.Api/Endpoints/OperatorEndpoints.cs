@@ -1,5 +1,6 @@
 using Accounts.Api.Auth;
 using Accounts.Application.Abstractions;
+using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Common;
 using Accounts.Application.Entitlements;
@@ -41,6 +42,9 @@ internal static class OperatorEndpoints
             await access.RequestInstanceAsync(http.AccountId(), http.User.Sub()!, request, ct);
             return Results.Accepted();
         }).WithMetadata(new RequestSizeLimitAttribute(4096)).RequireRateLimiting(RateLimits.Writes);
+        var administration = ((IEndpointRouteBuilder)signedIn).ServiceProvider
+            .GetRequiredService<IOptions<AdministrationOptions>>().Value;
+        if (administration.Enabled && administration.ManageAccess) return;
         var operators = signedIn.MapGroup("/operator").WithTags("Instance administration")
             .AddEndpointFilter((context, next) =>
             {

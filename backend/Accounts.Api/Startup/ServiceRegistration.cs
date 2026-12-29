@@ -1,5 +1,6 @@
 using Accounts.Api.Auth;
 using Accounts.Application.Accounts;
+using Accounts.Application.Administration;
 using Accounts.Application.Billing;
 using Accounts.Application.BugReports;
 using Accounts.Application.Catalog;
@@ -135,9 +136,11 @@ public static class ServiceRegistration
         services.AddOptions<AdmissionOptions>()
             .Bind(configuration.GetSection("Instance"))
             .Configure<IOptions<OperatorOptions>>((o, operators) => o.Operators = operators.Value.Subjects)
+            .Configure<IOptions<AdministrationOptions>>((o, administration) =>
+                o.ManagedAccess = administration.Value.Enabled && administration.Value.ManageAccess)
             .Validate(o => o.Admission is "open" or "invite" or "approval" or "closed",
                 "Instance:Admission must be open, invite, approval or closed.")
-            .Validate(o => o.Admission == "open" || o.Operators.Length > 0,
+            .Validate(o => o.Admission == "open" || o.ManagedAccess || o.Operators.Length > 0,
                 "A restricted installation requires explicit Operator:Subjects.")
             .Validate(o => o.Operators.Concat(o.ApprovedSubjects).Concat(o.InvitedSubjects)
                 .All(s => !string.IsNullOrWhiteSpace(s) && s.Length <= 255 && s == s.Trim() && !s.Any(char.IsControl)),

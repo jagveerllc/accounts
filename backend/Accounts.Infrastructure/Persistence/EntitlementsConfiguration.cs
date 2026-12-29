@@ -14,6 +14,7 @@ internal sealed class OperatorDecisionConfiguration : IEntityTypeConfiguration<O
         entry.HasKey(e => e.Id);
         entry.Property(e => e.Id).ValueGeneratedNever();
         entry.Property(e => e.ReplacedAt).IsConcurrencyToken();
+        entry.Property(e => e.ReviewFingerprint).HasMaxLength(64);
         entry.HasIndex(e => new { e.Scope, e.Target, e.Revision }).IsUnique();
         entry.HasIndex(e => new { e.SettledAt, e.ExpiresAt });
         entry.HasIndex(e => new { e.Target, e.ReplacedAt });

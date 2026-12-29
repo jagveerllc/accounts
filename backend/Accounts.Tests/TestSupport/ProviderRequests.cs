@@ -26,6 +26,10 @@ internal sealed class ProviderRequests(HttpClient client)
             settings[$"Administration:Grants:{i}:Subject"] = grants[i].Subject;
             for (var j = 0; j < grants[i].Permissions.Length; j++)
                 settings[$"Administration:Grants:{i}:Permissions:{j}"] = grants[i].Permissions[j];
+            for (var j = 0; j < grants[i].MemberInstances.Length; j++)
+                settings[$"Administration:Grants:{i}:MemberInstances:{j}"] = grants[i].MemberInstances[j];
+            for (var j = 0; j < grants[i].GrantInstances.Length; j++)
+                settings[$"Administration:Grants:{i}:GrantInstances:{j}"] = grants[i].GrantInstances[j];
         }
         return settings;
     }

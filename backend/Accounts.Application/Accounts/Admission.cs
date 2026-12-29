@@ -19,6 +19,7 @@ public sealed class OperatorOptions
 public sealed class AdmissionOptions
 {
     public string Admission { get; set; } = "open";
+    public bool ManagedAccess { get; set; }
     public string[] Operators { get; set; } = [];
     public string[] InvitedSubjects { get; set; } = [];
     public string[] ApprovedSubjects { get; set; } = [];
@@ -28,7 +29,7 @@ public sealed class AdmissionOptions
 
     public async Task RequireAsync(IAccountsDbContext db, string sub, DateTime now, CancellationToken ct)
     {
-        if (Admission == "open" || IsOperator(sub)) return;
+        if (Admission == "open" || !ManagedAccess && IsOperator(sub)) return;
         if (Admission == "closed")
             throw DomainException.Forbidden("admission-closed", "This installation is closed to new accounts.");
         var decision = await db.OperatorDecisions.AsNoTracking()

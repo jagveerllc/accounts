@@ -1,5 +1,6 @@
 using Accounts.Application.Abstractions;
 using Accounts.Application.Accounts;
+using Accounts.Application.Administration;
 using Accounts.Application.Billing;
 using Accounts.Application.Catalog;
 using Accounts.Application.Common;
@@ -59,19 +60,27 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         db.OperatorDecisions.AsNoTracking().Where(d => d.Target == workspaceId && d.Scope != AdmissionOptions.Scope)
             .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Revision).Take(100).ToListAsync(ct);
 
-    public async Task<OperatorDecision> AdmitAsync(string actor, AdmissionDecision request, CancellationToken ct)
+    public async Task<OperatorDecision> AdmitAsync(string actor, AdmissionDecision request, CancellationToken ct,
+        AccessReview? review = null)
     {
         if (request.Action is not ("allow" or "deny") || !Text(request.Subject, 255))
             throw Invalid();
         var command = new OperatorDecision
         {
             Id = request.RequestId, Scope = AdmissionOptions.Scope, Target = request.Subject, Actor = actor,
+            ReviewFingerprint = review?.Fingerprint,
             Action = request.Action, Reason = request.Reason, CreatedAt = Now
         };
         if (await ReplayAsync(command, ct) is { } replay) return replay;
         if (await db.Accounts.AsNoTracking().AnyAsync(a => a.Sub == command.Target, ct))
             throw DomainException.Conflict("already-registered", "Admission controls only apply to new accounts.");
         var prior = await CurrentAsync(command, ct);
+        if (review != null)
+        {
+            if (request.Subject == review.Grant.Subject || Policy.Admission is not ("invite" or "approval"))
+                throw AccessReview.Denied();
+            review.Check(AccessReview.Admission(Policy.Admission, prior?.Id));
+        }
         var decision = Append(command, prior);
         try
         {
@@ -101,7 +110,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         var result = new List<InstanceAccess>();
         foreach (var instance in catalog.Products.Values.Where(p => p.CommerceState != "retired"))
         {
-            var manages = Policy.IsOperator(sub) || instance.Operators.Contains(sub);
+            var manages = !Policy.ManagedAccess && (Policy.IsOperator(sub) || instance.Operators.Contains(sub));
             var role = policy.Role(instance, workspaceId, member.Role, member.JoinedAt);
             var state = role != null ? "admitted" : policy.RequestState(instance.Key, workspaceId, member.JoinedAt);
             if (role == null && state != "pending" && !instance.Listed && !manages) continue;
@@ -154,10 +163,12 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
     }
 
     public async Task<OperatorDecision> SetMemberAsync(string actor, string actorSub, InstanceMemberDecision request,
-        CancellationToken ct)
+        CancellationToken ct, AccessReview? review = null)
     {
         if (catalog.FindProduct(request.InstanceId) is not { } instance ||
-            !Policy.IsOperator(actorSub) && !instance.Operators.Contains(actorSub))
+            (review == null ? !Policy.IsOperator(actorSub) && !instance.Operators.Contains(actorSub) :
+                !review.Grant.MemberInstances.Contains(instance.Key) || review.Grant.Subject != actorSub ||
+                request.Subject == actorSub || instance.CommerceState == "retired"))
             throw DomainException.Forbidden("operator-required", "An operator of this instance is required.");
         if (!Text(request.Subject, 255) || request.Action is not ("allow" or "deny" or "reset") ||
             request.Role is not (null or "admin" or "member" or "viewer") ||
@@ -168,7 +179,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
                             join w in db.Workspaces on m.WorkspaceId equals w.Id
                             where a.DeletedAt == null && a.Sub == request.Subject &&
                                   w.Id == request.WorkspaceId && w.DeletedAt == null
-                            select new { m.WorkspaceId, m.AccountId, m.JoinedAt, w.Kind })
+                            select new { m.WorkspaceId, m.AccountId, m.JoinedAt, w.Kind, Member = m })
             .SingleOrDefaultAsync(ct) ?? throw Workspace.NotFound();
         // Every product's identity contract requires the personal workspace to have exactly one owner.
         if (member.Kind == WorkspaceKind.Personal && request.Role != null)
@@ -177,10 +188,16 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         {
             Id = request.RequestId, Target = member.WorkspaceId, Actor = actor,
             Scope = InstanceMembership.Scope(instance.Key, member.AccountId), Action = request.Action,
-            Reason = request.Reason, Profile = request.Role, CreatedAt = Now
+            Reason = request.Reason, Profile = request.Role, CreatedAt = Now, ReviewFingerprint = review?.Fingerprint
         };
         if (await ReplayAsync(command, ct) is { } replay) return replay;
         var prior = await CurrentAsync(command, ct);
+        if (review != null)
+        {
+            review.Check(AccessReview.Member(catalog, instance.Key, member.Member, prior?.Id));
+            if (request.Role != null && Enum.Parse<WorkspaceRole>(request.Role, true) < member.Member.Role)
+                throw AccessReview.Denied();
+        }
         if (request.PendingRequestId is { } pending &&
             (prior?.Id != pending || prior.Action != "pending" || prior.CreatedAt < member.JoinedAt))
             throw Conflict();
@@ -189,7 +206,8 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         return updated;
     }
 
-    public async Task<OperatorDecision> GrantAsync(string actor, ProductDecision request, CancellationToken ct)
+    public async Task<OperatorDecision> GrantAsync(string actor, ProductDecision request, CancellationToken ct,
+        AccessReview? review = null)
     {
         if (!Ids.IsValid(request.WorkspaceId, Ids.Workspace) ||
             request.WorkspaceId != request.WorkspaceId.ToLowerInvariant() ||
@@ -203,7 +221,7 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
             Id = request.RequestId, Target = request.WorkspaceId, Actor = actor,
             Scope = request.Action is "suspend" or "resume" ? Suspension + request.Product : request.Product,
             Action = request.Action, Reason = request.Reason, Profile = request.Profile, Override = request.Override,
-            ExpiresAt = request.ExpiresAt?.UtcDateTime, CreatedAt = Now
+            ExpiresAt = request.ExpiresAt?.UtcDateTime, CreatedAt = Now, ReviewFingerprint = review?.Fingerprint
         };
         if (await ReplayAsync(command, ct) is { } replay) return replay;
         if (catalog.FindProduct(request.Product) is not { } product ||
@@ -224,6 +242,17 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
                 .ToDictionaryAsync(d => d.Scope, ct);
             var grant = current.GetValueOrDefault(request.Product);
             var held = current.GetValueOrDefault(holdScope)?.Action == "suspend";
+            if (review != null)
+            {
+                if (!review.Grant.GrantInstances.Contains(request.Product) || product.CommerceState == "retired" ||
+                    await db.Members.AsNoTracking().AnyAsync(m => m.WorkspaceId == request.WorkspaceId && m.AccountId == actor, ct))
+                    throw AccessReview.Denied();
+                // A grant or revocation can also replace a paid override. Keep that power independently scoped.
+                if ((request.Override || command.Scope == request.Product && grant is { Override: true } && grant.ExpiresAt > now)
+                    && !review.Grant.Allows("entitlements.override")) throw AccessReview.Denied();
+                review.Check(AccessReview.Entitlement(catalog, request.Product, request.WorkspaceId,
+                    grant, current.GetValueOrDefault(holdScope), billing.Version, now));
+            }
             if (grant != null) await SettleExpiredAsync(grant, billing, now, ct);
             var updated = Append(command, current.GetValueOrDefault(command.Scope));
             if (catalog.TracksServing(request.Product))
@@ -319,7 +348,8 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         {
             Id = command.Id, Target = command.Target, Scope = command.Scope, Action = command.Action,
             Actor = command.Actor, Reason = command.Reason, CreatedAt = now, ExpiresAt = command.ExpiresAt,
-            Override = command.Override, Profile = command.Profile, Revision = (prior?.Revision ?? 0) + 1
+            Override = command.Override, Profile = command.Profile, Revision = (prior?.Revision ?? 0) + 1,
+            ReviewFingerprint = command.ReviewFingerprint
         };
         db.OperatorDecisions.Add(next);
         return next;
@@ -330,7 +360,8 @@ public sealed class OperatorAccess(IAccountsDbContext db, ProductCatalog catalog
         if (command.Id == Guid.Empty || !Text(command.Reason, 512)) throw Invalid();
         var existing = await db.OperatorDecisions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == command.Id, ct);
         if (existing == null) return null;
-        if (existing.Scope != command.Scope || existing.Target != command.Target || existing.Actor != command.Actor ||
+        if (existing.ReviewFingerprint != command.ReviewFingerprint ||
+            existing.Scope != command.Scope || existing.Target != command.Target || existing.Actor != command.Actor ||
             existing.Action != command.Action || existing.Reason != command.Reason || existing.Profile != command.Profile ||
             existing.Override != command.Override || existing.ExpiresAt?.Ticks / 10 != command.ExpiresAt?.Ticks / 10)
             throw DomainException.Conflict("request-reused", "Use a different request ID for a different operation.");

@@ -171,7 +171,7 @@ public static class CommercialReview
         var offers = new List<PublicOffer>();
         if (candidate.Scope.StripeAccount != null)
         {
-            foreach (var item in catalog.Billing.Items.Values.Where(i => !i.Retired && !i.AddOn))
+            foreach (var item in catalog.Billing.Items.Values.Where(i => !i.Retired && !i.Custom && !i.AddOn))
             {
                 var profiles = catalog.ProfilesOf(item);
                 if (profiles.Count == 0 || profiles.Keys.Any(k => !products.ContainsKey(k))) continue;

@@ -86,10 +86,59 @@ scripts/catalog-review snapshot proposal.json > pricing-review.json
 
 Only the exact independently approved document can be exported. The snapshot contains public, open, active
 free and subscription offers, billing basis, coverage, features, quotas and effective time. It excludes
-private instances, add-ons, retired prices, subjects, provider identifiers, credit packs and internal rate cards.
+private instances, custom offers, add-ons, retired prices, subjects, provider identifiers, credit packs and internal rate cards.
 It is an input for release verification. Keep it private until pricing parity and the effective date are checked.
 
 Approval is a staging decision. Checkout, entitlements, old subscriptions, billing renewals and live marketing
 stay on the deployed catalog. Automatic activation, provider ID reconciliation, invoice simulation, customer
 transitions and public site publication require a separate release. Never use removal of the baseline guard as
 a publication procedure. [Stripe bootstrap](billing.md) has a separate protected apply step.
+
+## Move access decisions
+
+Set `Administration:ManageAccess` to `true` to move installation admissions, instance memberships and
+workspace entitlements to Administration. Remove the `Catalog` section if catalog review is not needed.
+Use `scripts/catalog-review manifest accounts access` for access alone or replace `access` with `all` for
+both. Repin in Administration after reviewing the new manifest. One example of additional grants follows.
+
+```yaml
+Grants:
+  - Subject: registrar-subject
+    Permissions: [admissions.read, admissions.allow, admissions.deny, admissions.invite]
+  - Subject: curator-subject
+    Permissions: [members.read, members.allow, members.deny, members.reset]
+    MemberInstances: [gallery]
+  - Subject: service-subject
+    Permissions: [entitlements.read, entitlements.grant, entitlements.revoke]
+    GrantInstances: [gallery, poems]
+  - Subject: billing-lead-subject
+    Permissions: [entitlements.read, entitlements.override, entitlements.suspend, entitlements.resume]
+    GrantInstances: [poems]
+```
+
+Each read permission is required for the related actions. Specify separate exact instance scopes for
+membership and entitlement access. There is no wildcard or implied installation-wide access. Each operator
+must have one combined grant. Review grants on **both** servers. Restart all replicas together and restrict
+routing to the new release. The private provider rechecks that the operator still has a live account.
+
+Before enabling access management, ensure the initial operator accounts have already registered or can
+register via the appropriate explicit admission list. Remove `Operator:Unlimited` and per-product
+`OperatorSubjects` after migrating authorized access to explicit grants. Startup rejects residual bypasses.
+`Operator:Subjects` still covers the legacy moderation and marketplace surfaces. It does not bypass
+registration in delegated mode. The old `/api/operator` access routes disappear and the Accounts SPA hides
+their link. The signed-in user routes for requesting membership remain available.
+
+* **Installation admissions** shows pending and previously decided subjects who have yet to register.
+  An invitation sets a prior authorization for an exact subject without sending email. It cannot override a
+  previous decision. Installation closure still blocks new users.
+* **Instance admissions** lists existing requests and decisions. Search with a workspace ID or an exact
+  workspace ID and account ID separated by a space for a member without a request. Allow, deny and reset
+  never add a member. Role ceilings can only reduce an existing Team role. Personal access uses no ceiling.
+* **Workspace entitlements** requires an exact workspace ID. The rows show scoped decisions and audit history.
+  A manual grant leaves paid access in place. Overriding it requires the distinct override permission and a
+  future UTC expiry. Replacing an active override also requires that permission. A suspension is an independent
+  hold. Resume leaves the underlying grant, expiry and billing intact. A hold or grant does not stop payment.
+  An operator cannot change grants for any workspace in which they are a member.
+
+Reasons and request IDs are retained with the original Accounts decisions. Stale or altered submissions fail.
+Refresh before a different operation and retry an uncertain operation with the identical request and ID.

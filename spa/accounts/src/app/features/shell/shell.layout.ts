@@ -49,7 +49,12 @@ export class ShellLayout {
     const items: { link: string; label: string; icon: IconName; hidden?: boolean }[] = [
       { link: `/profiles/${this.store.personal()?.id}`, label: 'Your profile', icon: 'profile' },
       { link: '/account', label: 'Your account', icon: 'person' },
-      { link: '/operator', label: 'Instance access', icon: 'operator', hidden: !me?.operator },
+      {
+        link: '/operator',
+        label: 'Instance access',
+        icon: 'operator',
+        hidden: !me?.operator || !!me.accessDelegated,
+      },
       { link: '/moderation', label: 'Reports', icon: 'report', hidden: !me?.operator },
       {
         link: '/marketplace',

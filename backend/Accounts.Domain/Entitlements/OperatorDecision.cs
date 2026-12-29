@@ -14,6 +14,9 @@ public sealed class OperatorDecision
     public required string Reason { get; init; }
     public string? Profile { get; init; }
     public bool Override { get; init; }
+    /// <summary>Bind delegated retries to the exact original operation and revision.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ReviewFingerprint { get; init; }
     public long Revision { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime? ExpiresAt { get; init; }

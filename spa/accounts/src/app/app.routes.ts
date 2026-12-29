@@ -11,11 +11,13 @@ import { ENTRY_POINTS } from '@/features/workspace/pages';
 import { workspaceAddress } from '@/features/workspace/workspace.guard';
 
 /** Pages for the installation's operators; anyone else goes home. */
-const operatorGuard: CanActivateFn = async () => {
+const operatorGuard: CanActivateFn = async (route) => {
   const store = inject(WorkspaceStore);
   const router = inject(Router);
   try {
-    if ((await store.load()).operator === true) return true;
+    const me = await store.load();
+    if (me.operator === true && !(route.routeConfig?.path === 'operator' && me.accessDelegated))
+      return true;
   } catch {
     // Let the shell show the normal account loading error on the landing page.
   }
