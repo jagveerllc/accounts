@@ -43,6 +43,10 @@ public sealed class MarketplaceOptions
 
     public bool Enabled { get; set; }
     public bool Live { get; set; }
+    public bool CreatorMarketplace { get; set; }
+    public string CreatorTerms { get; set; } = "";
+    public string CreatorTermsUrl { get; set; } = "";
+    public string[] CreatorProducts { get; set; } = [];
     public bool AcceptOrders { get; set; }
     public bool ReleaseTransfers { get; set; }
     public string InstallationId { get; set; } = "";
@@ -77,6 +81,20 @@ public sealed class MarketplaceOptions
         static bool Country(string? s) => s is { Length: 2 } && s.All(char.IsAsciiLetterUpper);
         static bool Currency(string? s) => s is { Length: 3 } && s.All(char.IsAsciiLetterLower);
 
+        if (CreatorMarketplace)
+        {
+            if (Live) yield return "Creator sales require a test installation.";
+            if (OperatorCountry != "US" || !Permits("US", "usd", 14) ||
+                !Routes.Any(r => r.CreatorCountry == "US" && r.Currency == "usd" && r.SettlementCurrency == "usd"))
+                yield return "Creator sales require an approved US dollar settlement route for at least 14 days.";
+            if (!Key(CreatorTerms) || !Uri.TryCreate(CreatorTermsUrl, UriKind.Absolute, out var url) ||
+                url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length > 0 || url.Fragment.Length > 0 ||
+                url.Query.Length > 0 || CreatorTermsUrl.Length > 500)
+                yield return "Provide a version ID and stable HTTPS address for the creator agreement.";
+            if (CreatorProducts.Length == 0 || CreatorProducts.Any(p => !Key(p)) ||
+                CreatorProducts.Distinct().Count() != CreatorProducts.Length)
+                yield return "Configure distinct eligible marketplace product instances.";
+        }
         if (!Key(InstallationId))
             yield return "Marketplace:InstallationId must be lowercase letters, digits, - and _ (at most 63).";
         if (!Country(OperatorCountry))
@@ -135,6 +153,8 @@ public sealed class MarketplaceOptionsValidator(IOptions<BillingOptions> billing
     {
         if (!options.Enabled) return ValidateOptionsResult.Success;
         var failures = options.Problems().ToList();
+        if (options.CreatorMarketplace && options.CreatorProducts.Any(p => !catalog.Products.ContainsKey(p)))
+            failures.Add("The creator marketplace must use installed product instances.");
         if (!billing.Value.Enabled)
             failures.Add("Marketplace:Enabled needs Billing:Provider=stripe.");
         if (catalog.InstallationId != null && catalog.InstallationId != options.InstallationId)

@@ -54,14 +54,17 @@ public static class MarketplaceEndpoints
             var sub = http.User.Sub()!;
             var admin = !delegated && operators.Value.IsOperator(sub);
             var enrolled = await store.SellerAsync(sub,ct);
+            var approvedSeller = await store.SellerApprovedAsync(http.AccountId(),ct);
             var allowed = catalog.HasInstanceBindings
                 ? await InstanceMembership.AdmittedAsync(db, catalog, http.AccountId(), ct)
                 : null;
             return Results.Ok(new
             {
                 admin, o.PublishableKey, o.AcceptOrders, o.RefundDays,
+                creatorProgram = await store.CreatorProgramAsync(http.AccountId(),ct),
                 creator = enrolled?.StripeId != null && !enrolled.Suspended,
-                countries = o.Routes.Where(r => enrolled?.Suspended != true && o.CanEnroll(sub,r.CreatorCountry))
+                countries = o.Routes.Where(r => enrolled?.Suspended != true &&
+                    (o.CanEnroll(sub,r.CreatorCountry) || approvedSeller && r.CreatorCountry=="US"))
                     .Select(r => r.CreatorCountry).Distinct().Order(),
                 offers = o.Offers.Where(kv => store.CanSell(kv.Value) && kv.Value.CreatorSub!=sub &&
                     (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new
@@ -77,11 +80,19 @@ public static class MarketplaceEndpoints
         signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
 
+        if (app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.CreatorMarketplace)
+            signed.MapPost("/apply", async (SellerApplication request, HttpContext http, MarketStore store, CancellationToken ct) =>
+            {
+                http.RequireRecent();
+                await store.ApplyToSellAsync(http.AccountId(),request,ct);
+                return Results.Ok(new { submitted = true });
+            });
         signed.MapPost("/enroll", async (CreatorEnrollment request,HttpContext http, MarketStore store,
             MarketplaceStripe stripe, IOptions<MarketplaceOptions> settings, CancellationToken ct) =>
         {
             http.RequireRecent();
-            if (!settings.Value.CanEnroll(http.User.Sub()!, request.Country))
+            if (!settings.Value.CanEnroll(http.User.Sub()!, request.Country) &&
+                !(request.Country == "US" && await store.SellerApprovedAsync(http.AccountId(),ct)))
                 throw DomainException.Forbidden("creator-approval-required","Contact the operator about creator eligibility.");
             await store.EnrollAsync(http.AccountId(),request.Country,stripe,ct);
             return Results.Ok(new { enrolled = true });
