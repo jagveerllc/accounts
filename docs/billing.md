@@ -243,8 +243,8 @@ With the [creator marketplace](creator-marketplace.md) it also needs these. The 
 | Payouts (`payout_read`), also for connected accounts | Read | A creator's payout history |
 | Tax rates (`tax_rate_read`) | Read | Where sales tax was collected |
 
-Everything else: None. The API logs a warning when `Stripe:ApiKey` is a full secret key, and a live marketplace that is reviewed in
-Administration doesn't start with one.
+Everything else: None. Accounts also runs with a full secret key (`sk_live_...`), and then logs a warning at every start: whoever gets hold of
+that key can do anything in the Stripe account.
 
 ### 3. Webhook endpoint
 

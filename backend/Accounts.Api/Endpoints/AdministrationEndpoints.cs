@@ -130,8 +130,7 @@ internal static class AdministrationEndpoints
             var application = app.Services.GetRequiredService<IOptions<AppOptions>>().Value;
             if (!market.Enabled || market.Live != (options.LiveMarketplace != null) ||
                 market.Live && (!options.LiveMarketplace!.Permitted(options, market, application) ||
-                    app.Environment.IsDevelopment() ||
-                    !app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey.StartsWith("rk_live_", StringComparison.Ordinal)))
+                    app.Environment.IsDevelopment()))
                 throw new InvalidOperationException("Marketplace delegation requires a matching installation, environment and explicit live approval.");
         }
         using var scope = app.Services.CreateScope();

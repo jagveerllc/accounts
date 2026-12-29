@@ -74,24 +74,26 @@ public sealed class MarketplaceOptionsTests
     }
 
     [Fact]
-    public void Turning_it_on_without_billing_or_a_restricted_key_says_what_is_missing()
+    public void Turning_it_on_without_billing_or_a_key_says_what_is_missing()
     {
         using var factory = new AccountsApiFactory(settings: new Dictionary<string, string?> { ["Marketplace:Enabled"] = "true" });
         var error = FluentActions.Invoking(() => factory.CreateClient()).Should().Throw<OptionsValidationException>().Which;
         error.Failures.Should().Contain("Marketplace:Enabled needs Billing:Provider=stripe.")
-            .And.Contain(f => f.StartsWith("Marketplace:Enabled needs a restricted Stripe:ApiKey (rk_test_...)"));
+            .And.Contain(f => f.StartsWith("Marketplace:Enabled needs a Stripe:ApiKey of the test mode"));
     }
 
     [Theory]
     [InlineData("rk_live_studio", true, true)]
-    [InlineData("sk_live_studio", true, false)]
+    [InlineData("sk_live_studio", true, true)]
     [InlineData("sk_test_studio", true, false)]
     [InlineData("rk_test_studio", true, false)]
     [InlineData("rk_test_studio", false, true)]
-    [InlineData("sk_test_studio", false, false)]
+    [InlineData("sk_test_studio", false, true)]
     [InlineData("sk_live_studio", false, false)]
     [InlineData("rk_live_studio", false, false)]
-    public void Each_mode_needs_a_restricted_key_of_its_own(string key, bool live, bool valid) =>
+    [InlineData("pk_live_studio", true, false)]
+    [InlineData("", false, false)]
+    public void Each_mode_needs_a_secret_key_of_its_own(string key, bool live, bool valid) =>
         new MarketplaceKeyValidator(Options.Create(new StripeOptions { ApiKey = key }))
             .Validate(null, new MarketplaceOptions { Enabled = true, Live = live }).Succeeded.Should().Be(valid);
 }

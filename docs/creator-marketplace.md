@@ -105,6 +105,6 @@ Accounts emails creators when their application, a listing or their account is d
 
 1. Pass the [acceptance runbook](creator-marketplace-pilot.md) in test mode with the release you deploy.
 2. Have the seller agreement, the license, refunds, taxes, privacy and retention reviewed for the places you sell in. What creators and buyers declare about age and residence isn't verified beyond Stripe's own checks.
-3. Turn on Connect in live mode in Stripe's Dashboard, and set up Stripe Tax and the tax forms there. Create a restricted live key with the [permissions](billing.md#2-restricted-key).
+3. Turn on Connect in live mode in Stripe's Dashboard, and set up Stripe Tax and the tax forms there. Preferably use a restricted live key with these [permissions](billing.md#2-restricted-key).
 4. Deploy with `Live: true`, live keys, a database that never had a test marketplace, and [the live approval](administration.md#live-marketplace) of Administration. The first start binds the database to the installation, the Stripe account and live mode.
 5. Turn on `AcceptOrders`, buy one title yourself and refund it. Turn on `ReleaseTransfers` when the first payout is due. Turn on `ReserveShares` with the first sale: a share is sent from your own Stripe balance after the hold, and Stripe would have paid that money out to your bank by then. A share that the balance doesn't cover is tried again every three hours, and the operators get an email.

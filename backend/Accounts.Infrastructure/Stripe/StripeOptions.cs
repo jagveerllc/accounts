@@ -52,18 +52,19 @@ public sealed class StripeOptions
     public bool IsMock => !string.IsNullOrWhiteSpace(ApiBase);
 }
 
-/// <summary>The marketplace calls Stripe itself, with billing's restricted key in the mode it is configured for.</summary>
+/// <summary>The marketplace calls Stripe itself, with billing's key in the mode it is configured for.</summary>
 public sealed class MarketplaceKeyValidator(IOptions<StripeOptions> stripe) : IValidateOptions<MarketplaceOptions>
 {
     public ValidateOptionsResult Validate(string? name, MarketplaceOptions options)
     {
         if (!options.Enabled) return ValidateOptionsResult.Success;
-        var prefix = options.Live ? "rk_live_" : "rk_test_";
+        var mode = options.Live ? "live" : "test";
+        var key = stripe.Value.ApiKey;
         if (stripe.Value.IsMock)
             return ValidateOptionsResult.Fail("Marketplace:Enabled doesn't work with Stripe:ApiBase (stripe-mock).");
-        return stripe.Value.ApiKey.StartsWith(prefix, StringComparison.Ordinal)
+        return key.StartsWith($"rk_{mode}_", StringComparison.Ordinal) || key.StartsWith($"sk_{mode}_", StringComparison.Ordinal)
             ? ValidateOptionsResult.Success
-            : ValidateOptionsResult.Fail($"Marketplace:Enabled needs a restricted Stripe:ApiKey ({prefix}...), as Marketplace:Live says.");
+            : ValidateOptionsResult.Fail($"Marketplace:Enabled needs a Stripe:ApiKey of the {mode} mode (rk_{mode}_... or sk_{mode}_...), as Marketplace:Live says.");
     }
 }
 

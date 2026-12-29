@@ -41,7 +41,7 @@ public sealed record ChargeState(string Id, string Currency, long Amount, long R
 
 /// <summary>
 /// The marketplace's Stripe client: creators' connected accounts (Connect v2), their checkouts, transfers and refunds,
-/// with one installation-specific, restricted credential. Plans and usage go through
+/// with the installation's key. Plans and usage go through
 /// <see cref="StripeBillingGateway"/>. A call Stripe refuses or doesn't answer is a
 /// <see cref="BillingProviderException"/>; an answer that doesn't match our records is an <see cref="InvalidDataException"/>.
 /// </summary>

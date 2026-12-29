@@ -114,7 +114,7 @@ public sealed class LiveMarketplaceTests
         settings["Administration:ManageMarketplace"] = "true";
         settings["App:Environment"] = "Production";
         settings["App:PublicUrl"] = "https://account.example.com";
-        settings["Stripe:ApiKey"] = "rk_live_fixture";
+        settings["Stripe:ApiKey"] = "sk_live_fixture";
         await using var db = TemporaryDatabase.Create();
         using var stub = new MarketplaceStub
         {

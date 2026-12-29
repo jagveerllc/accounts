@@ -548,7 +548,7 @@ before changing the digest trusted by Administration. Any of those changes requi
 Choose a unique approval reference for each release and finish or reject outstanding requests first.
 
 * Production requires `App:Environment=Production`, a non-loopback HTTPS account center, a
-  non-development host and restricted live credentials. The first start with the approval binds an unbound
+  non-development host and a live Stripe key. The first start with the approval binds an unbound
   database to exactly the approved installation, account and live mode. A mismatched or test binding blocks
   startup before Support retirement. Never change a binding by hand. Configured catalog review must use
   the same production context.
