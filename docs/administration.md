@@ -197,8 +197,9 @@ must have one combined grant. Review grants on **both** servers. Restart all rep
 routing to the new release. The private provider rechecks that the operator still has a live account.
 
 Before enabling access management, ensure the initial operator accounts have already registered or can
-register via the appropriate explicit admission list. Remove `Operator:Unlimited` and per-product
-`OperatorSubjects` after migrating authorized access to explicit grants. Startup rejects residual bypasses.
+register via the appropriate explicit admission list. Remove per-product `OperatorSubjects` after migrating
+authorized access to explicit grants. Startup rejects any that are left. `Operator:Unlimited` stays with the
+deployment, because it is about the operators' own workspaces. It may name people of `Administration:Grants`.
 `Operator:Subjects` still covers the legacy moderation and marketplace surfaces. It does not bypass
 registration in delegated mode. The old `/api/operator` access routes disappear and the Accounts SPA hides
 their link. The signed-in user routes for requesting membership remain available.
@@ -266,10 +267,42 @@ Keep the endpoints private, restrict ingress to the relevant service and protect
 When enabled, profile and agent submissions to `/v1/reports` go to Administration after Accounts verifies
 the reporter, live target, product binding for an agent and independence from the target workspace. Supply
 `requestId` as a fresh UUID and reuse it when retrying. The response ID is the Administration case UUID.
-Accounts forwards a short summary and the submitted reason, omitting images, context and links. Personal
+Accounts forwards a short summary, the submitted reason and the copy of what the person saw: address, text,
+context and pictures. Administration shows the copy to reviewers only and removes it with the case. Personal
 owners use their sign-in subjects. Team and agent owners use `workspace/<id>` so current authority can be
 resolved on each read. If Administration cannot confirm the report, Accounts returns an error. It does not
 store a second complaint locally. Legacy cases and other kinds of reports keep their original handlers.
+
+### Emails about cases
+
+Administration knows people by their subject and has no addresses. Accounts can send its notices as emails, so that no
+separate relay is needed. Point `Support.DispatchUrl` of the private Administration service at
+`/internal/support/v1/<InstanceId>/notices` of Accounts, turn on `Support.DispatchRecipients`, and give both the same key:
+
+```yaml
+config:
+  extraAppSettings:
+    ProfileSupport:
+      ConsoleOrigin: https://admin.example.com
+      PublicOrigin: https://support.example.com
+backend:
+  extraEnv:
+    - name: ProfileSupport__DispatchKey
+      valueFrom:
+        secretKeyRef: { name: accounts-support, key: dispatch }
+```
+
+The key is another base64-encoded 32–64 byte random key. It works without `ProfileSupport:Enabled`. `ConsoleOrigin` and
+`PublicOrigin` are the addresses that the emails link to, without a path or trailing slash.
+
+* **Reviewers** get an email at once about an urgent case, one that nobody has taken, and one that is overdue. About
+  everything else they get at most one an hour. These emails can't be turned off.
+* **Whoever published an item** gets one about a decision or a message, for a Team its Owners and Admins. It can't be turned off.
+* **Whoever reported or asked something** gets one about the answer, unless they turned off messages about themselves. A guest
+  has no account and reads the answer in Support.
+
+No email says what a case is about. A notice for reviewers of whom none has an account is refused with 422. It stays open in
+Administration, where `GET /api/cases/health` counts it. The same notice again sends nothing.
 
 At least one replica must run `Worker:Enabled`. The `profile-restrictions` worker reads consecutive decisions
 and checkpoints each page before acknowledging it. A failed acknowledgement is retried. Missing positions
@@ -294,13 +327,11 @@ Installations using the original report service alone retain their existing feed
 
 Existing installations keep their Accounts inbox by default. Profile forwarding alone leaves item cases,
 appeals and bug mail in Accounts. To move them, run the following procedure during a maintenance window.
-The Administration [migration guide](https://github.com/jagveerllc/administration/blob/feature/administration-platform/docs/migration.md)
+The Administration [migration guide](https://github.com/jagveerllc/administration/blob/main/docs/migration.md)
 covers the supported source schemas, evidence inventory, import, consumer replay and approval steps.
 
-1. Use matched [platform preview packages](https://github.com/jagveerllc/packages/blob/feature/administration-platform/docs/consumers.md#preview-a-matched-build-before-publication)
-   for this branch. Registry builds require the matching release and refreshed consumer hashes. Upgrade every
-   app API, worker and browser to Support-aware versions. Configure each product queue for all its content
-   kinds and text-only bug intake. Keep Accounts' dedicated profile and agent queue, ownership keys and
+1. Upgrade every app API, worker and browser to a version that can report to Support. Configure each product
+   queue for all its content kinds and for bug reports. Keep Accounts' dedicated profile and agent queue, ownership keys and
    visibility worker enabled. Configure the public Support member portal for history and appeals, including
    current workspace ownership checks. Test each surface and publish a fallback contact.
 2. Review active reports, appeal deadlines and unresolved user notices. Legacy profiles and agents are outside the
@@ -309,7 +340,7 @@ covers the supported source schemas, evidence inventory, import, consumer replay
    Never clear a restriction simply to pass startup. Resolve pending local hide or restore requests.
    Drain all pending bug mail and moderation notifications. Take restorable backups. Stop public submissions
    and every prior writer, including workers, across all replicas. Do not roll old and new writers together.
-3. Delegate access and identity through the private provider. Remove `Operator:Subjects`, `Operator:Unlimited`
+3. Delegate access and identity through the private provider. Remove `Operator:Subjects`
    and the provider permissions `profiles.hide` and `profiles.restore`. Delegate any enabled marketplace first.
    A marketplace that cannot be safely delegated must remain on the existing deployment.
    Replace the `identity` module with `identity-support` when generating and inspecting the manifest,
@@ -362,7 +393,8 @@ API stops serving profile moderation routes and refuses profile decisions throug
 Until the [full Support cutover](#retire-local-moderation-and-bug-reports), legacy moderators can still
 read existing cases and handle other types. Existing owner appeals and notices remain in Accounts during
 that period. External restrictions stay independent and must be resolved through the support queue
-that issued them. Configure two distinct operator accounts before cutover. For example, the following
+that issued them. Configure two distinct operator accounts before cutover, or see
+[one operator](#one-operator). For example, the following
 grants permit profile field removal and invitation review only.
 
 ```yaml
@@ -401,6 +433,14 @@ removed profile text or pictures.
   Withdrawal, expiration or another unsubscribe invalidates consent. A fresh opt-in is then required.
   Allowing invitations preserves the existing rate counters and unsubscribe link. The account export
   includes the person's requests and outcomes without reviewer identities or private notes.
+
+### One operator
+
+An installation that one person runs has nobody to approve their requests. Set `Administration:SoleOperator` there, with exactly
+one entry in `Administration:Grants` that also has the `approve` and `reject` permissions. That person then submits a request and
+approves it in a second step. Both steps are in the journal under their name. A profile, Team or preference of their own stays out
+of their reach. The setting can't be combined with the catalog review or `ManageMarketplace`: prices and other people's money
+always need a second person. Remove it when a second operator joins.
 
 ## Delegated marketplace review
 

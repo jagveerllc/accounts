@@ -73,6 +73,49 @@ public sealed class IdentityProviderTests
     }
 
     [Fact]
+    public async Task A_sole_operator_approves_their_own_request_but_not_about_themselves()
+    {
+        var settings = ProviderRequests.Settings(new AdministrationGrant
+        {
+            Subject = "sub-lead", Permissions = ["profiles.read", "profiles.hide", "profiles.approve", "profiles.reject"]
+        });
+        settings["Administration:ManageIdentity"] = settings["Administration:SoleOperator"] = "true";
+        await using var factory = new AccountsApiFactory(settings);
+        var owner = new TestUser(factory, "owner");
+        var lead = new TestUser(factory, "lead");
+        var (id, own) = (await owner.PersonalIdAsync(), await lead.PersonalIdAsync());
+        var api = new ProviderRequests(factory);
+        await api.ManifestAsync(lead.Sub);
+        async Task<AdminItem> Find(string target, string key) =>
+            (await api.ListAsync(lead.Sub, "profiles", target)).Items.Single(i => i.Id == key);
+
+        var request = Change(await Find(id, id));
+        (await api.SendAsync(lead.Sub, "profiles.hide", request)).EnsureSuccessStatusCode();
+        Assert.Equal("Visible", (await Find(id, id)).Values["state"]);
+        var waiting = await Find(id, request.RequestId.ToString("N"));
+        Assert.Equal(["approve", "reject"], waiting.Actions);
+        (await api.SendAsync(lead.Sub, "profiles.approve", Change(waiting))).EnsureSuccessStatusCode();
+        Assert.NotEqual("Visible", (await Find(id, id)).Values["state"]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(lead.Sub, "profiles.hide", Change(await Find(own, own)))).StatusCode);
+
+        AdministrationOptions Options(Action<AdministrationOptions> change)
+        {
+            var options = new AdministrationOptions
+            {
+                Enabled = true, ManageIdentity = true, SoleOperator = true, SigningKey = settings["Administration:SigningKey"]!,
+                Grants = [new() { Subject = "sub-lead", Permissions = ["profiles.read"] }]
+            };
+            change(options);
+            return options;
+        }
+        Assert.True(Options(_ => { }).Valid());
+        Assert.False(Options(o => o.Grants = [.. o.Grants, new() { Subject = "sub-clerk", Permissions = ["profiles.read"] }]).Valid());
+        Assert.False(Options(o => o.ManageMarketplace = true).Valid());
+        Assert.False(Options(o => o.Catalog.Environment = "production").Valid());
+        Assert.False(new AdministrationOptions { SoleOperator = true }.Valid());
+    }
+
+    [Fact]
     public async Task Independent_approvals_use_current_identity_and_only_clear_requested_fields()
     {
         await using var factory = new AccountsApiFactory(Settings());

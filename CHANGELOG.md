@@ -9,6 +9,15 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - Accounts reads [app-owned product descriptors](docs/configuration.md#product-descriptors) for catalog validation,
   quota bounds, add-ons, paid features and serving rights. The installer includes only the selected contracts.
   Existing catalogs for the six original products continue to load without an explicit registry.
+- **Administration can run this installation** ([guide](docs/administration.md)): admissions and access, profiles and handles, invitations,
+  prices and the marketplace, each delegated by its own setting and approved by a second person. All of it is off by default.
+- **Reports, appeals and bug reports can move to Support**, Administration's public site. Accounts forwards reports about profiles and agents
+  with a copy of what the person saw, and emails reviewers and everybody concerned about their cases.
+- One person who runs an installation alone can approve their own requests with `Administration:SoleOperator`, except about themselves, prices
+  and the marketplace.
+- `Operator:Unlimited` may also name operators of `Administration:Grants`.
+- New for apps: `POST /v1/workspaces/independence` says whether a person has nothing to do with a workspace.
+- The shared packages are 0.1.7.
 
 ## 0.34.0 (2026-12-28)
 

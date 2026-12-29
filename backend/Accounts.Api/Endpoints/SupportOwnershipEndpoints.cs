@@ -26,6 +26,7 @@ public static class SupportOwnershipEndpoints
             Map("owned", settings.OwnerKey);
         }
         if (settings.ReviewerKey != null) Map("independent", settings.ReviewerKey);
+        if (settings.DispatchKey is { } dispatch) SupportNoticeEndpoint.Map(app, settings.InstanceId, dispatch);
 
         void Map(string operation, string key)
         {

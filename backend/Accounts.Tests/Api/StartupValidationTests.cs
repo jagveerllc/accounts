@@ -1,4 +1,5 @@
 using System.Net;
+using Accounts.Application.Administration;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
@@ -65,6 +66,15 @@ public class StartupValidationTests
         StartError(new() { ["Operator:Subjects:0"] = "someone", ["Operator:Unlimited:0"] = "someone-else" })
             .Should().BeOfType<OptionsValidationException>().Which.Message.Should().Contain("Operator:Unlimited");
         StartError(new() { ["Operator:Subjects:0"] = "someone", ["Operator:Unlimited:0"] = "someone" }).Should().BeNull();
+
+        // An operator of Administration counts too, also with access delegated to it.
+        var delegated = ProviderRequests.Settings(new AdministrationGrant
+        {
+            Subject = "someone", Permissions = ["entitlements.read"], GrantInstances = ["ayrport"]
+        });
+        delegated["Administration:ManageAccess"] = "true";
+        delegated["Operator:Unlimited:0"] = "someone";
+        StartError(delegated).Should().BeNull();
     }
 
     [Theory]

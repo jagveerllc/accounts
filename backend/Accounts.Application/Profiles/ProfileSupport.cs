@@ -24,6 +24,10 @@ public sealed class ProfileSupportOptions
     public string? ServiceKey { get; set; }
     public string? OwnerKey { get; set; }
     public string? DeletionReceiptKey { get; set; }
+    /// <summary>Lets Administration have reviewers, owners and people who asked something told by email.</summary>
+    public string? DispatchKey { get; set; }
+    /// <summary>Where reviewers open the case desk, for those emails.</summary>
+    public string? ConsoleOrigin { get; set; }
     public string? ReviewerKey { get; set; }
     /// <summary>Explicit legacy interoperability permission for direct consumers of personal subjects.</summary>
     public string[] SubjectProducts { get; set; } = [];
@@ -42,12 +46,16 @@ public sealed class ProfileSupportOptions
             ReviewerKey == providerKey)) return false;
         if (DeletionReceiptKey is { } proof && (!Key(proof) || proof == providerKey || proof == OwnerKey ||
             proof == ReviewerKey || proof == ServiceKey)) return false;
+        if (DispatchKey is { } dispatch && (!Key(dispatch) || dispatch == providerKey || dispatch == OwnerKey ||
+            dispatch == ReviewerKey || dispatch == ServiceKey || dispatch == DeletionReceiptKey)) return false;
+        if (DispatchKey == null ? ConsoleOrigin != null : !Site(ConsoleOrigin) || !Site(PublicOrigin)) return false;
+        static bool Site(string? origin) => Uri.TryCreate(origin, UriKind.Absolute, out var site) && site.UserInfo == "" &&
+            origin == site.GetLeftPart(UriPartial.Authority) && (site.Scheme == "https" || site.IsLoopback);
         static bool ValidDigest(string digest) => digest.Length == 64 && digest.All(char.IsAsciiHexDigitLower);
         if (LegacyDisabled && (!Enabled || FreezeLegacy && RetireLegacy || OwnerKey == null || ReviewerKey == null ||
-            !Uri.TryCreate(PublicOrigin, UriKind.Absolute, out var portal) || !string.IsNullOrEmpty(portal.UserInfo) ||
-            PublicOrigin != portal.GetLeftPart(UriPartial.Authority) || portal.Scheme != "https" ||
+            !Site(PublicOrigin) || !PublicOrigin!.StartsWith("https:", StringComparison.Ordinal) ||
             string.Equals(PublicOrigin, Origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))) return false;
-        if (!LegacyDisabled && PublicOrigin != null || !RetireLegacy && LegacyReceipts.Length > 0 ||
+        if (!LegacyDisabled && DispatchKey == null && PublicOrigin != null || !RetireLegacy && LegacyReceipts.Length > 0 ||
             LegacyReceipts.Any(r => !Regex.IsMatch(r.Product, @"\A[a-z][a-z0-9_-]{0,63}\z") ||
                 !Regex.IsMatch(r.Instance, @"\A[a-z][a-z0-9-]{0,62}\z") || r.Product == ReportCase.EveryProduct ||
                 r.Instance == InstanceId || !ValidDigest(r.Digest) || !ValidDigest(r.SourceRevision)) ||
@@ -63,7 +71,9 @@ public sealed class ProfileSupportOptions
 }
 
 public sealed record ProfileNotice(Guid RequestId, string Reporter, string Category, string? Reason,
-    string Kind, string ItemId, string Version, string Author, bool MembershipChecked, string? Summary);
+    string Kind, string ItemId, string Version, string Author, bool MembershipChecked, string? Summary, ProfileCopy Copy);
+/// <summary>What the person who reports it saw, for the reviewer alone.</summary>
+public sealed record ProfileCopy(string Url, string? Text, string? Context, IReadOnlyList<ReportedImage>? Images);
 public sealed record VisibilityDecision(long Position, string ItemId, string Kind, string Version, bool Hidden, DateTime At);
 public sealed record VisibilityPage(Guid Epoch, long Position, VisibilityDecision[] Events);
 public sealed class ProfileSupportUnavailable : Exception;

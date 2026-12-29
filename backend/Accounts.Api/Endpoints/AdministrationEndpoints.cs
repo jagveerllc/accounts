@@ -134,9 +134,8 @@ internal static class AdministrationEndpoints
         if (options.ManageAccess)
         {
             var catalog = app.Services.GetRequiredService<ProductCatalog>();
-            if (app.Services.GetRequiredService<IOptions<OperatorOptions>>().Value.Unlimited.Length > 0 ||
-                app.Services.GetRequiredService<IOptions<CatalogOptions>>().Value.Products.Values.Any(p => p.OperatorSubjects.Length > 0))
-                throw new InvalidOperationException("Replace unlimited and instance operator bypasses with explicit access before cutover.");
+            if (app.Services.GetRequiredService<IOptions<CatalogOptions>>().Value.Products.Values.Any(p => p.OperatorSubjects.Length > 0))
+                throw new InvalidOperationException("Replace the products' OperatorSubjects with explicit grants first.");
             foreach (var grant in options.Grants)
             {
                 Check("members", grant.MemberInstances);
