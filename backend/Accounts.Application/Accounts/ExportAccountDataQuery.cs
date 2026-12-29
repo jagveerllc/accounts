@@ -512,6 +512,18 @@ public sealed class ExportAccountDataQueryHandler : IRequestHandler<ExportAccoun
             WriteNullable(json, "tax", order.Tax);
             WriteNullable(json, "refunded", order.Refunded);
             WriteNullable(json, "disputed", order.Disputed);
+            if (order.TermsVersion != null)
+            {
+                WriteNullable(json, "revision", order.Revision);
+                json.WriteString("version", order.Version);
+                json.WriteString("license", order.License);
+                json.WriteString("termsVersion", order.TermsVersion);
+                if (order.Bought && order.Adult is { } adult)
+                {
+                    json.WriteBoolean("adult", adult);
+                    json.WriteString("buyerCountry", order.BuyerCountry);
+                }
+            }
             if (order.Bought)
             {
                 WriteNullable(json, "refundRequestedAt", order.RefundRequestedAt is { } asked ? Time(asked) : null);
@@ -526,6 +538,26 @@ public sealed class ExportAccountDataQueryHandler : IRequestHandler<ExportAccoun
                 await json.FlushAsync(cancellationToken);
         }
         json.WriteEndArray();
+
+        json.WritePropertyName("application");
+        // WriteTo buffers one record without synchronously flushing the HTTP response.
+        JsonSerializer.SerializeToElement(await _marketplace.ApplicationAsync(accountId, cancellationToken),
+            JsonSerializerOptions.Web).WriteTo(json);
+        await WriteRows("consents", _marketplace.ConsentsAsync(accountId));
+        await WriteRows("listingRevisions", _marketplace.RevisionsAsync(accountId));
+        await WriteRows("quotes", _marketplace.QuotesAsync(accountId));
+
+        async Task WriteRows<T>(string name, IAsyncEnumerable<T> rows)
+        {
+            json.WriteStartArray(name);
+            await foreach (var row in rows.WithCancellation(cancellationToken))
+            {
+                JsonSerializer.SerializeToElement(row, JsonSerializerOptions.Web).WriteTo(json);
+                if (++written % FlushEvery == 0)
+                    await json.FlushAsync(cancellationToken);
+            }
+            json.WriteEndArray();
+        }
 
         json.WriteStartArray("payouts");
         await foreach (var payout in _marketplace.PayoutsAsync(accountId).WithCancellation(cancellationToken))

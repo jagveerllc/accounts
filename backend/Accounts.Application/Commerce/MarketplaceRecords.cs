@@ -8,7 +8,8 @@ namespace Accounts.Application.Commerce;
 public sealed record MarketplaceOrderRecord(
     Guid Id, bool Bought, string Product, string Resource, string Kind, string Label, DateTime CreatedAt, bool Closed,
     DateTime? PaidAt, string? Currency, long? Gross, long? Tax, long? Refunded, long? Disputed,
-    long? CreatorShare, long? Transferred, DateTime? RefundRequestedAt);
+    long? CreatorShare, long? Transferred, DateTime? RefundRequestedAt,
+    int? Revision, string? Version, string? License, string? TermsVersion, bool? Adult, string? BuyerCountry);
 
 /// <summary>A person's creator enrollment.</summary>
 public sealed record MarketplaceCreatorRecord(string Country, string? StripeAccount, bool Suspended, DateTime CreatedAt);
@@ -16,6 +17,19 @@ public sealed record MarketplaceCreatorRecord(string Country, string? StripeAcco
 /// <summary>A payout from a creator's Stripe balance to their bank.</summary>
 public sealed record MarketplacePayoutRecord(
     string Id, long Amount, string Currency, string Status, DateTime Arrival, string? Failure);
+
+public sealed record MarketplaceApplicationRecord(string Status, int Revision, string Terms, string TermsUrl,
+    string Description, string Country, DateTime SubmittedAt, DateTime UpdatedAt, string? Reason);
+
+public sealed record MarketplaceConsentRecord(int Revision, string Terms, string TermsUrl, string Country,
+    bool Adult, bool OwnsRights, bool AcceptsTerms, DateTime AcceptedAt);
+
+public sealed record MarketplaceRevisionRecord(Guid Listing, string Product, string Resource, string WorkspaceId,
+    string ArtifactType, string Kind, string Version, string Label, long AmountUsdCents,
+    int Revision, string Action, DateTime CreatedAt, string? CurrentState, string? Reason);
+
+public sealed record MarketplaceQuoteRecord(Guid Listing, string Product, string Resource, int Revision,
+    int PolicyRevision, DateTime ExpiresAt);
 
 /// <summary>
 /// What the rest of the control plane reads from the marketplace's own tables, which aren't part of the entity model:
@@ -33,4 +47,9 @@ public interface IMarketplaceRecords
 
     /// <summary>The creator's payouts seen so far, oldest first.</summary>
     IAsyncEnumerable<MarketplacePayoutRecord> PayoutsAsync(string accountId);
+
+    Task<MarketplaceApplicationRecord?> ApplicationAsync(string accountId, CancellationToken cancellationToken);
+    IAsyncEnumerable<MarketplaceConsentRecord> ConsentsAsync(string accountId);
+    IAsyncEnumerable<MarketplaceRevisionRecord> RevisionsAsync(string accountId);
+    IAsyncEnumerable<MarketplaceQuoteRecord> QuotesAsync(string accountId);
 }

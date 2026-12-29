@@ -1,0 +1,66 @@
+# Creator listings and purchase authorization
+
+Use this guide when connecting a product backend to an Accounts test marketplace. Start with [creator enrollment and policy](creator-marketplace.md) and [marketplace operation](marketplace.md). All examples use synthetic identifiers. No production checkout is authorized by this feature.
+
+## Product responsibilities
+
+Only a private product service can write a listing or issue a quote. Use the existing `accounts-api` service token for the named product instance, as for `POST /v1/commerce/access`. Configure that exact instance in `Marketplace:CreatorProducts`. Keep `/v1` behind the internal gateway. A browser must never receive the service credential or choose the seller, workspace, artifact type, release or product. Resolve all of them on the server from the authenticated owner and an authorized title lookup.
+
+The product must verify distribution rights, audience, moderation, release eligibility, publication rights and availability. Establish the paid binding durably before making the offer active. A paid work stays protected even when the store is unavailable or the offer disappears. Keep a public preview separate from the full content. A free sample and an optional tip each confer no paid rights. Enforce the license on every delivery path, including file and asset retrieval.
+
+A resource is a permanent opaque key scoped to the product instance. Use up to 63 lowercase ASCII letters, digits, underscores and hyphens, starting with a letter or digit. Never reuse a sold key, including a legacy offer or pass. The work's first submission pins its beneficiary, workspace and type for both kinds of offer. A change of owner closes eligibility. It does not reassign money. Release identifiers are case-sensitive ASCII letters, digits, underscores, periods or hyphens, up to 128 characters. Use the same canonical form on every request.
+
+## Listing protocol
+
+Send this JSON to `POST /v1/commerce/listings`. A successful request returns HTTP 200 with a fresh listing view.
+
+```json
+{
+  "product": "example-studio",
+  "resource": "title-6f650196fd384410bbde0a277a426dc6",
+  "kind": "sale",
+  "accountSub": "example-owner",
+  "workspaceId": "ws_example",
+  "artifactType": "story",
+  "version": "cd9a4969-4aa1-4c9a-a0f5-9fab36b883d9",
+  "label": "A winter tale",
+  "action": "submit",
+  "amount": 499,
+  "revision": 0
+}
+```
+
+The artifact types are `game`, `image`, `track`, `story` and `poem`. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Submit the product's title, trimmed to 1–120 characters. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
+
+Use `POST /v1/commerce/listings/status` with `product`, `resource`, `kind`, `accountSub`, `workspaceId` and `version` to inspect an offer. Both routes return `id`, `product`, `resource`, `kind`, `state`, `label`, `amount`, `currency`, `revision`, `version`, `reason`, `fee` and `policy`. A new listing has state `new`, an empty ID and revision 0. For existing listings compare the returned label and version to the current product record. A fresh title or release needs another review.
+
+| Action | Precondition | Outcome |
+| --- | --- | --- |
+| `submit` | New work, returned application or changed title or release | Creates a pending revision. Administration must review it before it can go on sale. |
+| `publish` | Approved revision, matching title and release, enrolled seller | Activates the approved amount. |
+| `price` | Approved, active or paused, matching title and release | Changes the amount and keeps the prior state. |
+| `pause` | Active | Stops new purchases. |
+| `resume` | Paused, matching title and release | Reopens sales at the saved price. |
+
+Only submit and price accept a new amount. Other actions use the stored amount. Each successful creator change advances the revision and records the exact price and evidence. Administration may approve, reject or suspend independently. The creator cannot self-reinstate a suspended offer. On a 409 response or an uncertain write, fetch status before retrying. A 403 response indicates an authorization or eligibility problem. A 400 response indicates invalid input.
+
+When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource` and old `version`. This operation is idempotent and pauses both active kinds for that exact release. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
+
+## Purchase and delivery
+
+1. After checking the product's own audience and delivery requirements, call `POST /v1/commerce/quote` with `product`, `resource`, `version` and optionally the signed-in buyer's `accountSub`. Omit the subject on a public preview. The response contains `granted` and an array named `offers`. Each price includes `id`, `product`, `resource`, `kind`, `label`, `amount`, `currency`, `fee`, `revision`, `license` and `termsVersion`.
+2. A signed quote creates a purchase opportunity for that subject, listing revision and policy for up to 15 minutes. A public quote, a raw URL and a delivery check create none. After guest sign-in, return to the product for a signed quote. The legacy offers feed is unchanged.
+3. Link to the Accounts page at `/marketplace?product=…&resource=…&offer=…` with the URL-encoded values from the quote. The account center reads `GET /api/marketplace`, displays the current price, tax treatment and license, and obtains consent. After the buyer confirms adult US payment authority, submit `offer`, `revision`, `termsVersion`, `adult: true`, `country: "US"` and a fresh UUID `attempt` to `POST /api/marketplace/checkout`. Keep the same attempt on retries. These declarations record self-attestation only. Live sales need separate age and location controls. A stale or missing quote or agreement produces `409 offer-changed`. Refresh from the product.
+4. Accounts revalidates the parties, seller agreement, workspace, route and current Stripe payout eligibility. It locks the listing and policy during order reservation, freezes the seller, release, terms and amounts, then opens Checkout. The redirect is no proof of payment. Only a verified payment grants access. Reconciliation closes stale sessions and honors valid captures that won a race with withdrawal.
+5. Check delivery via `POST /v1/commerce/access` with `product`, `resource` and authenticated `accountSub`. Existing grants follow paid orders by resource through repricing, withdrawal and approved updates. A tip never grants access. A denial or transport failure cannot turn a paid work into free content.
+6. The signed buyer can retrieve receipts from `GET /api/marketplace/library` in descending payment order, 50 one-time purchases per page. Pass `?after=<last-order-uuid>` for the next page. Use the existing order refund route with the receipt reference. A request does not itself confirm the provider outcome.
+
+Personal exports include the seller's current application, consent history and listing revisions, and the requesting buyer's purchase opportunities and order history. They omit the other party's identity. The database remains scoped to one installation, provider account and mode.
+
+## Local verification
+
+Run the PostgreSQL marketplace tests with the project's isolated `ACCOUNTS_TEST_POSTGRES` configuration. They use a closed provider stub. No Stripe credentials are needed.
+
+```sh
+dotnet test backend/Accounts.Tests -c Release --filter 'FullyQualifiedName~PostgresMarketplaceTests|FullyQualifiedName~CreatorApplicationTests'
+```

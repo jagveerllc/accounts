@@ -46,6 +46,10 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
                 o.kind AS "Kind",coalesce(o.terms->'offer'->>'label',o.offer) AS "Label",o.created_at AS "CreatedAt",
                 o.closed AS "Closed",p.paid_at AS "PaidAt",p.currency AS "Currency",p.gross AS "Gross",p.tax AS "Tax",
                 p.refunded AS "Refunded",p.disputed AS "Disputed",
+                (o.terms->'offer'->>'revision')::int AS "Revision",o.terms->'creator'->>'version' AS "Version",
+                o.terms->'creator'->>'license' AS "License",o.terms->'creator'->>'termsVersion' AS "TermsVersion",
+                CASE WHEN o.buyer={accountId} THEN (o.terms->'creator'->>'adult')::boolean END AS "Adult",
+                CASE WHEN o.buyer={accountId} THEN o.terms->'creator'->>'buyerCountry' END AS "BuyerCountry",
                 CASE WHEN o.seller={accountId} THEN p.payable END AS "CreatorShare",
                 CASE WHEN o.seller={accountId} THEN p.transferred END AS "Transferred",
                 CASE WHEN o.buyer={accountId} THEN (SELECT min(created_at) FROM market_audit
@@ -72,5 +76,42 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
                 p.arrival AS "Arrival",p.failure AS "Failure"
             FROM market_payouts p JOIN market_sellers s ON s.stripe_id=p.seller
             WHERE s.owner_id={accountId} ORDER BY p.arrival,p.provider_id
+            """).AsAsyncEnumerable();
+
+    public Task<MarketplaceApplicationRecord?> ApplicationAsync(string accountId, CancellationToken cancellationToken) =>
+        !db.Database.IsNpgsql() ? Task.FromResult<MarketplaceApplicationRecord?>(null) :
+        db.Database.SqlQuery<MarketplaceApplicationRecord>($"""
+            SELECT status AS "Status",revision AS "Revision",terms AS "Terms",terms_url AS "TermsUrl",
+                description AS "Description",country AS "Country",submitted_at AS "SubmittedAt",updated_at AS "UpdatedAt",
+                reason AS "Reason" FROM market_seller_applications WHERE account_id={accountId}
+            """).SingleOrDefaultAsync(cancellationToken);
+
+    public IAsyncEnumerable<MarketplaceConsentRecord> ConsentsAsync(string accountId) =>
+        !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceConsentRecord>() :
+        db.Database.SqlQuery<MarketplaceConsentRecord>($"""
+            SELECT revision AS "Revision",terms AS "Terms",terms_url AS "TermsUrl",country AS "Country",adult AS "Adult",
+                owns_rights AS "OwnsRights",accepts_terms AS "AcceptsTerms",accepted_at AS "AcceptedAt"
+            FROM market_seller_consents WHERE account_id={accountId} ORDER BY revision
+            """).AsAsyncEnumerable();
+
+    public IAsyncEnumerable<MarketplaceRevisionRecord> RevisionsAsync(string accountId) =>
+        !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceRevisionRecord>() :
+        db.Database.SqlQuery<MarketplaceRevisionRecord>($"""
+            SELECT l.id AS "Listing",l.product AS "Product",l.resource AS "Resource",l.workspace_id AS "WorkspaceId",
+                l.artifact_type AS "ArtifactType",l.kind AS "Kind",r.evidence->>'version' AS "Version",r.label AS "Label",
+                r.amount AS "AmountUsdCents",r.revision AS "Revision",r.evidence->>'action' AS "Action",r.created_at AS "CreatedAt",
+                CASE WHEN r.revision=l.revision THEN l.state END AS "CurrentState",
+                CASE WHEN r.revision=l.revision THEN l.reason END AS "Reason"
+            FROM market_listings l JOIN market_revisions r ON r.listing=l.id
+            WHERE l.owner_id={accountId} ORDER BY r.created_at,l.id,r.revision
+            """).AsAsyncEnumerable();
+
+    public IAsyncEnumerable<MarketplaceQuoteRecord> QuotesAsync(string accountId) =>
+        !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceQuoteRecord>() :
+        db.Database.SqlQuery<MarketplaceQuoteRecord>($"""
+            SELECT l.id AS "Listing",l.product AS "Product",l.resource AS "Resource",q.revision AS "Revision",
+                q.policy_revision AS "PolicyRevision",q.expires_at AS "ExpiresAt"
+            FROM market_quotes q JOIN market_listings l ON l.id=q.listing
+            JOIN "Accounts" a ON q.subject=a."Sub" WHERE a."Id"={accountId} ORDER BY q.expires_at,q.listing
             """).AsAsyncEnumerable();
 }

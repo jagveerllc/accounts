@@ -337,11 +337,13 @@ public partial class PostgresMarketplaceTests
         var other = (await new TestUser(setup.Factory, "Other").Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
         other.GetProperty("orders").GetArrayLength().Should().Be(0);
 
+        // Resource ownership is included with every listing revision.
         // Permits last 15 minutes, and the audit log's requests are the orders' refundRequestedAt; the rest is an operator's.
         (await db.ScalarAsync("""
             SELECT count(DISTINCT table_name) FROM information_schema.columns WHERE table_name LIKE 'market\_%'
               AND column_name IN ('owner_id','buyer','seller','subject','actor','account_id','email')
-              AND table_name NOT IN ('market_sellers','market_orders','market_payouts','market_permits','market_audit','market_journal')
+              AND table_name NOT IN ('market_sellers','market_orders','market_payouts','market_permits','market_audit','market_journal',
+                'market_seller_applications','market_seller_consents','market_resources','market_listings','market_quotes')
             """)).Should().Be(0, "a new marketplace table about a person belongs in the export");
     }
 }

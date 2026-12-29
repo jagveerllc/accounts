@@ -1,0 +1,210 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Accounts.Application.Commerce;
+using Accounts.Infrastructure.Commerce;
+using Accounts.Infrastructure.Persistence;
+using Accounts.Tests.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Accounts.Tests.Database;
+
+public partial class PostgresMarketplaceTests
+{
+    private const string Listings = "/v1/commerce/listings";
+    private const string Quote = "/v1/commerce/quote";
+    private static ListingRequest Work(string workspace, string subject, string kind = "sale", string type = "story") =>
+        new("ayrport", $"title-{Guid.NewGuid():N}", kind, subject, workspace, Guid.NewGuid().ToString(),
+            "submit", "A winter tale", type, 2000);
+
+    private static async Task<ListingRequest> PublishWork(BillingSetup setup, HttpClient client, ListingRequest work)
+    {
+        var submitted = await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
+        Assert.Equal("pending", submitted.Str("state"));
+        await CreatorTest.Review(setup, "accept", work.Resource);
+        var approved = await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK);
+        Assert.Equal("approved", approved.Str("state"));
+        var publish = work with { Action = "publish", Revision = approved.GetProperty("revision").GetInt32(), Amount = null };
+        var live = await client.PostJsonAsync(Listings, publish, HttpStatusCode.OK);
+        Assert.Equal("active", live.Str("state"));
+        return publish with { Revision = live.GetProperty("revision").GetInt32() };
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_requires_a_current_owner_and_approval_for_each_new_work_or_release()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
+        await using var setup = stub.Start(db);
+        using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var creator = new TestUser(setup.Factory, "Applicant");
+        var other = new TestUser(setup.Factory, "Other");
+        var work = Work(await creator.PersonalIdAsync(), creator.Sub);
+        await service.PostJsonAsync(Listings, work, HttpStatusCode.Forbidden);
+        await CreatorTest.Enroll(setup, creator);
+        await creator.Client.PostJsonAsync(Listings, work, HttpStatusCode.Unauthorized);
+        await service.PostJsonAsync(Listings, work with { Product = "chaox" }, HttpStatusCode.Forbidden);
+        await service.PostJsonAsync(Listings, work with { WorkspaceId = await other.PersonalIdAsync() }, HttpStatusCode.Forbidden);
+        await service.PostJsonAsync(Listings, work with { Resource = "story_one" }, HttpStatusCode.Conflict);
+        foreach (var invalid in new[] { work with { Amount = 98 }, work with { Amount = 20000 },
+            work with { Kind = "monthly" }, work with { ArtifactType = "unrecognized" } })
+            await service.PostJsonAsync(Listings, invalid, HttpStatusCode.BadRequest);
+        foreach (var type in new[] { "game", "track", "image", "poem" })
+        {
+            var item = Work(work.WorkspaceId, creator.Sub, type: type) with { Amount = 99 };
+            var result = await service.PostJsonAsync(Listings, item, HttpStatusCode.OK);
+            Assert.Equal(10, result.GetProperty("fee").GetInt64());
+            await service.PostJsonAsync(Listings, item with { Action = "publish", Revision = 1 }, HttpStatusCode.Conflict);
+        }
+
+        var live = await PublishWork(setup, service, work);
+        await setup.Factory.WithScopeAsync(async sp =>
+        {
+            var conflicting = new MarketplaceOptions();
+            conflicting.Offers["configured"] = new SaleOffer { Product = live.Product, Resource = live.Resource };
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MarketStore.CheckLegacyResourcesAsync(
+                sp.GetRequiredService<AccountsDbContext>(), conflicting, default));
+            return true;
+        });
+        var edited = live with { Label = "A summer tale", Amount = 1200 };
+        await service.PostJsonAsync(Listings, edited with { Action = "price" }, HttpStatusCode.Conflict);
+        var submitted = await service.PostJsonAsync(Listings, edited with { Action = "submit" }, HttpStatusCode.OK);
+        Assert.Equal("pending", submitted.Str("state"));
+        await CreatorTest.Review(setup, "return", work.Resource, "Please clarify the license.");
+        var rejected = await service.PostJsonAsync(Listings + "/status", edited, HttpStatusCode.OK);
+        Assert.Equal("rejected", rejected.Str("state"));
+        Assert.Equal("Please clarify the license.", rejected.Str("reason"));
+        await service.PostJsonAsync(Listings, edited with
+        {
+            Action = "submit", Revision = 3, Version = Guid.NewGuid().ToString()
+        }, HttpStatusCode.OK);
+        Assert.Equal(4, await db.ScalarAsync("SELECT max(revision) FROM market_revisions"));
+        Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_stale_quotes_fail_and_paid_access_survives_repricing_withdrawal_and_new_releases()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
+        await using var setup = stub.Start(db);
+        using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var creator = new TestUser(setup.Factory, "Applicant");
+        await CreatorTest.Enroll(setup, creator);
+        var work = Work(await creator.PersonalIdAsync(), creator.Sub) with { Amount = 1900 };
+        var live = await PublishWork(setup, service, work);
+        var buyer = new TestUser(setup.Factory, "Reader");
+        await buyer.MeAsync();
+        var request = new QuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
+        async Task<JsonElement> Read(QuoteRequest body) => await service.PostJsonAsync(Quote, body, HttpStatusCode.OK);
+        object Body(JsonElement price) => new
+        {
+            offer = price.Str("id"), revision = price.GetProperty("revision").GetInt32(),
+            termsVersion = price.Str("termsVersion"), adult = true, country = "US", attempt = stub.Order
+        };
+        var preview = (await Read(request with { AccountSub = null })).GetProperty("offers").EnumerateArray().Single();
+        await service.PostJsonAsync(Access, request, HttpStatusCode.OK);
+        Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM market_quotes"));
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(preview), HttpStatusCode.Conflict);
+        Assert.Empty((await Read(request with { Version = "other" })).GetProperty("offers").EnumerateArray());
+        var stale = (await Read(request)).GetProperty("offers").EnumerateArray().Single();
+        var change = live with { Action = "price", Amount = 2000 };
+        var responses = await Task.WhenAll(service.PostAsJsonAsync(Listings, change), service.PostAsJsonAsync(Listings, change));
+        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.Conflict);
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(stale), HttpStatusCode.Conflict);
+        var latest = (await Read(request)).GetProperty("offers").EnumerateArray().Single();
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(stale), HttpStatusCode.Conflict);
+        await buyer.Client.PostJsonAsync(Market + "/checkout", new
+        {
+            offer = latest.Str("id"), revision = 3, attempt = stub.Order
+        }, HttpStatusCode.Conflict);
+        await db.ScalarAsync("UPDATE market_quotes SET expires_at=now()-interval '1 minute'");
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
+        await Read(request);
+        await CreatorTest.Review(setup, "commission", "policy", "1100");
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
+        await Read(request);
+        await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
+        var price = (await buyer.Client.GetJsonAsync(Market)).GetProperty("offers").EnumerateArray()
+            .Single(p => p.Str("resource") == work.Resource);
+        Assert.Equal(220, price.GetProperty("fee").GetInt64());
+        foreach (var (adult, country) in new[] { (false, "US"), (true, "CA") })
+            await buyer.Client.PostJsonAsync(Market + "/checkout", new
+            {
+                offer = price.Str("id"), revision = 3, attempt = stub.Order,
+                termsVersion = price.Str("termsVersion"), adult, country
+            }, HttpStatusCode.BadRequest);
+        Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+        for (var i = 0; i < 2; i++) await buyer.Client.PostJsonAsync(Market + "/checkout", Body(price), HttpStatusCode.OK);
+        Assert.Single(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders"));
+
+        // A payment captured just before the pause must be honored even if its webhook arrives later.
+        var pause = live with { Revision = 3, Action = "pause" };
+        await service.PostJsonAsync(Listings, pause, HttpStatusCode.OK);
+        stub.Open = false;
+        await Pay(setup, stub);
+        var owned = await Read(request);
+        Assert.True(owned.GetProperty("granted").GetBoolean());
+        Assert.Empty(owned.GetProperty("offers").EnumerateArray());
+        await service.PostJsonAsync(Listings, live with { Revision = 4, Action = "resume" }, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings, change with { Revision = 5, Amount = 2700 }, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings + "/withdraw", request, HttpStatusCode.OK);
+        await service.PostJsonAsync(Listings + "/withdraw", request, HttpStatusCode.OK);
+        Assert.Equal(7, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
+        Assert.True((await Read(request with { Version = "replacement" })).GetProperty("granted").GetBoolean());
+        Assert.True((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
+        var receipt = (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single();
+        Assert.Equal(2000, receipt.GetProperty("gross").GetInt64());
+        Assert.Equal(14, receipt.GetProperty("refund_days").GetInt32());
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM market_orders WHERE terms->'creator'->>'adult'='true'
+              AND terms->'creator'->>'buyerCountry'='US' AND terms->'creator'->'policy'->>'basisPoints'='1100'
+            """));
+        Assert.Equal(3, receipt.GetProperty("revision").GetInt32());
+        Assert.Equal(work.Version, receipt.Str("version"));
+        Assert.Equal(price.Str("termsVersion"), receipt.Str("terms_version"));
+        Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library?after=" + stub.Order)).EnumerateArray());
+        var statement = (await creator.Client.GetJsonAsync(Market)).GetProperty("orders").EnumerateArray().Single();
+        Assert.Equal(220, statement.GetProperty("platform_fee").GetInt64());
+        Assert.Equal(JsonValueKind.Null, receipt.GetProperty("platform_fee").ValueKind);
+        var sold = (await creator.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
+        Assert.Equal(7, sold.GetProperty("listingRevisions").GetArrayLength());
+        Assert.Single(sold.GetProperty("consents").EnumerateArray());
+        Assert.Equal("approved", sold.GetProperty("application").Str("status"));
+        Assert.DoesNotContain(buyer.Sub, sold.GetRawText());
+        Assert.DoesNotContain("buyerCountry", sold.GetRawText());
+        var bought = (await buyer.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
+        Assert.Single(bought.GetProperty("quotes").EnumerateArray());
+        Assert.Equal("US", bought.GetProperty("orders")[0].Str("buyerCountry"));
+        Assert.Empty(bought.GetProperty("listingRevisions").EnumerateArray());
+        Assert.DoesNotContain(creator.Sub, bought.GetRawText());
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_tip_is_optional_and_never_unlocks_the_work()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
+        await using var setup = stub.Start(db);
+        using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var creator = new TestUser(setup.Factory, "Applicant");
+        await CreatorTest.Enroll(setup, creator);
+        var tip = await PublishWork(setup, service, Work(await creator.PersonalIdAsync(), creator.Sub, "tip", "track"));
+        var buyer = new TestUser(setup.Factory, "Listener");
+        await buyer.MeAsync();
+        var request = new QuoteRequest(tip.Product, tip.Resource, tip.Version, buyer.Sub);
+        var price = (await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray().Single();
+        Assert.Equal("tip", price.Str("kind"));
+        await buyer.Client.PostJsonAsync(Market + "/checkout", new
+        {
+            offer = price.Str("id"), revision = tip.Revision, termsVersion = price.Str("termsVersion"), adult = true, country = "US", attempt = stub.Order
+        }, HttpStatusCode.OK);
+        await Pay(setup, stub);
+        Assert.Contains("tip", Assert.Single(stub.Calls, c => c.Path == "/v1/checkout/sessions")
+            .Field("line_items[0][price_data][product_data][description]"));
+        Assert.False((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
+        Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray());
+    }
+}
