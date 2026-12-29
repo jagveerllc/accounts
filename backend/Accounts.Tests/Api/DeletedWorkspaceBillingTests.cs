@@ -50,20 +50,24 @@ public class DeletedWorkspaceBillingTests
             new { product = "chaox", tier = "team", interval = "monthly" }, HttpStatusCode.NotFound)).Code().Should().Be("workspace-not-found");
     }
 
-    [Fact]
-    public async Task ACheckoutPaidJustBefore_StopsTheDeletion_SoThePersonSeesTheirNewPlan()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    public async Task ACheckoutPaidJustBefore_StopsTheDeletion_SoThePersonSeesTheirNewPlan(int minutes)
     {
         await using var s = BillingSetup.Create();
         var owner = new TestUser(s.Factory, "Owner");
         var team = (await owner.CreateTeamAsync("Acme", "acme")).Str("id");
         var session = await CheckoutAsync(owner, team, "team");
         var subscription = s.Stripe.CompleteSubscriptionCheckout(session); // paid; the webhook hasn't arrived yet
+        s.Factory.Time.Advance(TimeSpan.FromMinutes(minutes));
+        using var signedIn = owner.SignedInAt(s.Factory.Time.GetUtcNow());
 
-        (await owner.Client.DeleteAsync($"/api/workspaces/{team}", HttpStatusCode.Conflict)).Code().Should().Be("checkout-completed");
+        (await signedIn.DeleteAsync($"/api/workspaces/{team}", HttpStatusCode.Conflict)).Code().Should().Be("checkout-completed");
         (await owner.MeAsync()).GetProperty("workspaces").EnumerateArray().Select(w => w.Str("id")).Should().Contain(team);
 
         (await s.SendEventAsync("customer.subscription.created", BillingSetup.SubscriptionObject(subscription))).Should().Be("applied");
-        (await owner.Client.DeleteAsync($"/api/workspaces/{team}", HttpStatusCode.Conflict)).Code().Should().Be("subscription-active");
+        (await signedIn.DeleteAsync($"/api/workspaces/{team}", HttpStatusCode.Conflict)).Code().Should().Be("subscription-active");
     }
 
     [Fact]

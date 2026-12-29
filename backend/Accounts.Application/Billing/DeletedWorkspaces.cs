@@ -19,14 +19,12 @@ public sealed class OpenCheckouts
     private readonly IAccountsDbContext _db;
     private readonly IBillingGateway _gateway;
     private readonly BillingOptions _options;
-    private readonly TimeProvider _time;
 
-    public OpenCheckouts(IAccountsDbContext db, IBillingGateway gateway, IOptions<BillingOptions> options, TimeProvider time)
+    public OpenCheckouts(IAccountsDbContext db, IBillingGateway gateway, IOptions<BillingOptions> options)
     {
         _db = db;
         _gateway = gateway;
         _options = options.Value;
-        _time = time;
     }
 
     /// <summary>Closes the sessions of the locked billing row <paramref name="billing"/>; the caller saves.</summary>
@@ -34,9 +32,10 @@ public sealed class OpenCheckouts
     {
         if (!_options.Enabled)
             return;
-        var now = _time.GetUtcNow().UtcDateTime;
         var sessions = new List<string>();
-        if (billing.CheckoutSessionId is { } recorded && billing.CheckoutExpiresAt > now)
+        // A local deadline cannot certify that the session went unpaid. Completed sessions
+        // are absent from the provider's open list even while their webhooks are in flight.
+        if (billing.CheckoutSessionId is { } recorded)
             sessions.Add(recorded);
         if (billing.StripeCustomerId is { } customer)
             sessions.AddRange(await _gateway.ListOpenCheckoutSessionsAsync(customer, cancellationToken));
