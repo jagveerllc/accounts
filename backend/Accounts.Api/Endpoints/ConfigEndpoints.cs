@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Accounts.Api.Auth;
 using Accounts.Application.Profiles;
+using Accounts.Application.Administration;
 using System.Text.Json.Serialization;
 using Accounts.Application.Billing;
 using Accounts.Application.BugReports;
@@ -24,6 +25,7 @@ public static class ConfigEndpoints
 
     public static void MapConfigEndpoints(this IEndpointRouteBuilder app)
     {
+        var administration = app.ServiceProvider.GetRequiredService<IOptions<AdministrationOptions>>().Value;
         var support = app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value;
         var instance = InstanceConfigurationReader.ReadAccounts(app.ServiceProvider.GetRequiredService<IConfiguration>());
         instance = instance with { Links = instance.Links.ToDictionary(link => link.Key, link => link.Value.Replace("{ref}", GitRef(AppVersion))) };
@@ -36,7 +38,12 @@ public static class ConfigEndpoints
                 Customization = instance,
                 BugReports = bugReports.Value.Open,
                 Settings = PublicSettings.Create(options.Value, signIn.Value, billing.Value, marketplace.Value, catalog, connectors)
-                    with { SupportOrigin = support.LegacyDisabled ? support.PublicOrigin : null }
+                    with
+                    {
+                        SupportOrigin = support.LegacyDisabled ? support.PublicOrigin : null,
+                        AccessDelegated = administration.ManageAccess,
+                        MarketplaceDelegated = administration.ManageMarketplace
+                    }
             })
             .AllowAnonymous()
             .WithTags("Config");
@@ -72,6 +79,12 @@ public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SupportOrigin { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AccessDelegated { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MarketplaceDelegated { get; init; }
 
     public static PublicSettings Create(AppOptions app, SignInOptions signIn, BillingOptions billing,
         MarketplaceOptions marketplace, ProductCatalog catalog, ConnectorRegistry connectors)

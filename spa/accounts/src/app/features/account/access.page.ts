@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { APP_CONFIG } from '@/core/config/app-config';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { InstanceDirectory } from '@/core/navigation/instance-directory';
@@ -126,7 +127,12 @@ export class AccessPage {
   readonly store = inject(WorkspaceStore);
   readonly directory = inject(InstanceDirectory);
   readonly apps = signal<InstanceAccess[]>([]);
-  readonly managed = computed(() => this.apps().filter((app) => app.operator));
+  private readonly settings = inject(APP_CONFIG).settings;
+  readonly managed = computed(() =>
+    this.settings.accessDelegated || this.settings.supportOrigin
+      ? []
+      : this.apps().filter((app) => app.operator)
+  );
   readonly busy = this.requests.busy;
   readonly message = this.requests.message;
   workspace = this.store.personal()?.id ?? this.store.workspaces()[0]?.id ?? '';

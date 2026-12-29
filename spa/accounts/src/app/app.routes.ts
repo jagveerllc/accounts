@@ -14,7 +14,12 @@ import { workspaceAddress } from '@/features/workspace/workspace.guard';
 const operatorGuard: CanActivateFn = async (route) => {
   const store = inject(WorkspaceStore);
   const router = inject(Router);
-  if (inject(APP_CONFIG).settings.supportOrigin) return router.parseUrl('/');
+  const settings = inject(APP_CONFIG).settings;
+  if (
+    settings.supportOrigin ||
+    (route.routeConfig?.path === 'operator' && settings.accessDelegated)
+  )
+    return router.parseUrl('/');
   try {
     const me = await store.load();
     if (me.operator === true && !(route.routeConfig?.path === 'operator' && me.accessDelegated))

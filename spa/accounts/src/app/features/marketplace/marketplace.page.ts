@@ -347,7 +347,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             </div>
           }
         </section>
-        @if (data.admin) {
+        @if (data.admin && !operatorDelegated) {
           <app-marketplace-operator (reauthenticate)="signIn()" />
         }
       }
@@ -370,6 +370,7 @@ export class MarketplacePage implements OnDestroy {
   private session?: StripeSession;
   private destroyed = false;
   private readonly config = inject(APP_CONFIG).settings;
+  readonly operatorDelegated = !!this.config.marketplaceDelegated || !!this.config.supportOrigin;
   readonly enabled = this.config.marketplace;
   readonly reopen = signal<string | null>(null);
   readonly store = signal<MarketplaceStore | null>(null);

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Text.Json;
 using Accounts.Application.Commerce;
+using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Stripe;
@@ -12,7 +13,7 @@ namespace Accounts.Infrastructure.Commerce;
 
 // A database connection is scoped to one query or short transaction, never the provider request.
 public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOptions<MarketplaceOptions> options,
-    ProductCatalog? catalog = null)
+    ProductCatalog? catalog = null, IOptions<AdministrationOptions>? administration = null)
 {
     private readonly MarketplaceOptions _policy = options.Value;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -22,7 +23,12 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
 
     private bool Suspended(string product) => catalog != null && catalog.FindProduct(product) is not { Suspended: false };
 
-    private async Task<NpgsqlConnection> Open(CancellationToken ct)
+    public async Task VerifyExistingAsync(CancellationToken ct)
+    {
+        await using var connection = await Open(ct, requireExisting: true);
+    }
+
+    private async Task<NpgsqlConnection> Open(CancellationToken ct, bool requireExisting = false)
     {
         var db = new NpgsqlConnection(database.Value.ConnectionString);
         try
@@ -33,7 +39,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 SELECT installation=$1 AND platform=$2 AND live=$3 FROM market_binding
                 """,_policy.InstallationId,_policy.PlatformAccount,_policy.Live);
             var bound = await check.ExecuteScalarAsync(ct);
-            if (bound == null)
+            if (bound == null && !requireExisting && !(_policy.Live && administration?.Value.ManageMarketplace == true))
             {
                 await using var claim = Sql(db,"""
                     INSERT INTO market_binding(singleton,installation,platform,live) VALUES(true,$1,$2,$3)

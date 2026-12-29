@@ -327,14 +327,72 @@ removed profile text or pictures.
   Allowing invitations preserves the existing rate counters and unsubscribe link. The account export
   includes the person's requests and outcomes without reviewer identities or private notes.
 
-## Test marketplace review
+## Delegated marketplace review
 
-The optional `Administration:ManageMarketplace` switch requires an enabled marketplace with `Live: false`.
-Use it only for a test installation with isolated credentials and a test database. Live delegation is unavailable.
+For an enabled test marketplace, set `Administration:ManageMarketplace` and leave
+`Administration:LiveMarketplace` absent. Use isolated credentials and a test database.
 Add `marketplace` to the comma-separated manifest modules, for example
 `scripts/catalog-review manifest accounts access,catalog,marketplace`. Review the manifest, pin it and
-configure the same explicit permissions in each service. This removes the original Accounts marketplace
-operator routes and controls. Buyer and creator features keep their existing checks.
+configure the same explicit permissions in each service. Delegation removes the original Accounts
+marketplace operator routes and controls. Buyer and creator features keep their existing checks.
+The bootstrap settings `marketplaceDelegated` and `accessDelegated` suppress legacy controls even
+when a cached response still claims operator access.
+
+### Existing production marketplace
+
+Live review is a separate opt-in for an already bound installation. Neither this setting nor a
+Support cutover activates a marketplace, accepts orders, enables transfers or provisions Stripe.
+Before migrating, rehearse every action with simulated provider responses, check pending operations,
+and independently approve the exact installation, account, allowed actions and finance staff.
+Record that decision in your change-control system. `ApprovalId` references that external record.
+Accounts verifies the configuration and separate grants, not the record in an external system.
+
+For example, to permit only closing existing refund requests after separate verification, use the
+following server configuration with your approved IDs. A closure makes no refund. Keep all other
+required provider settings, including the signing key, and grant the corresponding permissions in
+Administration. Never copy production credentials into the manifest tool or test environment.
+
+```yaml
+Administration:
+  ManageMarketplace: true
+  LiveMarketplace:
+    InstallationId: studio
+    PlatformAccount: acct_platform
+    ApprovalId: CHG-82
+    Actions: [resolve]
+  Grants:
+    - Subject: clerk-subject
+      Permissions: [marketplace.read, marketplace.resolve]
+    - Subject: finance-subject
+      Permissions: [marketplace.read, marketplace.resolve, marketplace.approve, marketplace.reject]
+```
+
+Generate the matching manifest with
+`scripts/catalog-review manifest accounts marketplace-live:studio:acct_platform:CHG-82:resolve`.
+For multiple approved operations join their names with `+`. Include all other enabled modules.
+Inspect the **LIVE marketplace** label, installation, platform account, approval ID and actions
+before changing the digest trusted by Administration. Any of those changes requires a new pin.
+Choose a unique approval reference for each release and finish or reject outstanding requests first.
+
+* Production requires `App:Environment=Production`, a non-loopback HTTPS account center, a
+  non-development host, restricted live credentials and an existing PostgreSQL `market_binding`
+  matching the approved installation, account and mode. Configured catalog review must use the same
+  production context. Missing, mismatched or test bindings block startup before Support retirement.
+  A newly provisioned or unbound marketplace cannot use this path. Never create a binding manually
+  to bypass the check.
+* For each live action grant its permission to a proposer without `marketplace.approve` and a separate
+  approver with it. Approvers cannot propose. Both must remain active, independent of the order and
+  authorized when approving. Live events without a linked order are informational only. Reconcile
+  those directly through the existing protected payment incident process.
+* A real approval can move money. In particular, refund submits a provider request and release can
+  allow settlement. Recovery and retry can resume pending work. Use only the necessary permissions.
+  The deployment approval and the per-operation second review are separate. An unresolved dispatch
+  remains blocked even if a later change alters the approval reference.
+* If these prerequisites are unavailable, leave live delegation and full legacy retirement off.
+  Preserve the existing operator service until obligations can be safely transitioned. Do not switch
+  a live database into test mode or turn off outstanding payment processing to force a cutover.
+
+### Review workflow
 
 Grant `marketplace.read` only to finance staff. It includes the same recent orders, audit and queue as the
 previous finance view, including charge references. Grant only the required operations from

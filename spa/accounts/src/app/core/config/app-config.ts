@@ -17,6 +17,8 @@ export interface Settings {
   devCredit: boolean;
   /** The public Support portal replaces local reports and appeals after cutover. */
   supportOrigin?: string;
+  accessDelegated?: boolean;
+  marketplaceDelegated?: boolean;
 }
 
 export interface ProductInfo {

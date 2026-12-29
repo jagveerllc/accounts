@@ -17,6 +17,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected IAccountsDbContext Database => db;
     protected DateTime Now => time.GetUtcNow().UtcDateTime;
     protected virtual bool External => false;
+    protected virtual bool CanPropose(AdministrationGrant grant) => true;
 
     /// <summary>Only known rejections before dispatch. Do not use for unknown provider outcomes.</summary>
     protected sealed class NotDispatched(DomainException failure) : Exception(failure.Message, failure)
@@ -90,7 +91,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 review.Length > 2000 ? review[..1999] + "…" : review,
                 actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId });
         }
-        rows.AddRange(targets.Select(t => t with { Actions = t.Actions.Where(a => Can(grant, a)).ToArray() }));
+        rows.AddRange(targets.Select(t => t with { Actions = CanPropose(grant) ? t.Actions.Where(a => Can(grant, a)).ToArray() : [] }));
         var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
             .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
         rows.AddRange(audit.Select(d => Row(ReviewId(d), d.Fingerprint, "Audit", d.Target, d.Stage,
@@ -105,7 +106,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
 
     public async Task<AdminReceipt> ExecuteAsync(AdministrationGrant grant, string action, AdminChange change, CancellationToken ct)
     {
-        if (!Can(grant, "read") || !Can(grant, action)) throw Denied();
+        if (!Can(grant, "read") || !Can(grant, action) ||
+            action is not ("approve" or "reject") && !CanPropose(grant)) throw Denied();
         if (Description.Actions.SingleOrDefault(a => a.Id == action)?.Accepts(change.Values) != true ||
             change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) || change.Reason.Length > 500)
             throw Invalid();
@@ -151,7 +153,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                     if (source.RecordedAt.AddHours(24) <= Now) throw Stale();
                     var author = await db.Accounts.AsNoTracking().Where(a => a.Id == source.ActorId && a.DeletedAt == null)
                         .Select(a => a.Sub).SingleOrDefaultAsync(token);
-                    if (author == null || settings.Value.For(author) is not { } prior || !Can(prior, operation))
+                    if (author == null || settings.Value.For(author) is not { } prior || !Can(prior, operation) || !CanPropose(prior))
                         throw Denied();
                 }
                 if (!External) await db.LockProfilesAsync(token);

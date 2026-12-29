@@ -11,10 +11,10 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
-/// <summary>Only the existing, test-mode marketplace operations. No arbitrary provider request or amount.</summary>
+/// <summary>Only the existing marketplace operations under the pinned deployment policy. No arbitrary provider request or amount.</summary>
 public sealed class MarketplaceResource(AccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
     IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe)
-    : ReviewedResource(db, options, time, Definition)
+    : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
     public static AdminResource Definition { get; } = Define("marketplace", "Marketplace review",
         "Test mode only. Propose repairs or payment decisions for independent approval. Search the queue, orders and audit by reference.",
@@ -28,10 +28,28 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         new("confirm", "Confirm transfer", "Verify evidence for the original transfer or reversal.",
             Fields: [new("providerId", "Verified movement ID", "text", true, 255)]));
 
+    private readonly LiveMarketplaceApproval? _approval = options.Value.LiveMarketplace;
     protected override bool External => true;
-    private void RequireTest()
+    protected override bool CanPropose(AdministrationGrant grant) =>
+        !policy.Value.Live || !grant.Allows("marketplace.approve");
+
+    public static AdminResource Describe(LiveMarketplaceApproval? live)
     {
-        if (policy.Value is not { Live: false, Enabled: true }) throw Denied();
+        if (live == null) return Definition;
+        if (!live.Valid()) throw new InvalidDataException("Invalid live marketplace approval.");
+        return Definition with
+        {
+            Label = "LIVE marketplace",
+            Description = $"LIVE · {live.InstallationId} · {live.PlatformAccount} · {live.ApprovalId}. Approving can move real funds. Verify amounts and references.",
+            Actions = Definition.Actions.Where(a => a.Id is "approve" or "reject" || live.Actions.Contains(a.Id)).ToArray()
+        };
+    }
+
+    private void RequireBound()
+    {
+        var market = policy.Value;
+        var live = _approval;
+        if (!market.Enabled || market.Live != (live != null) || live != null && !live.Matches(market)) throw Denied();
     }
 
     private static string Id(JsonElement item) =>
@@ -54,6 +72,13 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         };
         var scope = policy.Value;
         var revision = CatalogProposal.Digest(new { item, scope.PlatformAccount, scope.InstallationId, scope.Live, aborted });
+        if (_approval is { } live)
+        {
+            // Live decisions must have a traceable order so neither side can review its own money.
+            operations = item.GetProperty("order_id").ValueKind == JsonValueKind.String
+                ? operations.Where(live.Actions.Contains).ToArray() : [];
+            revision = CatalogProposal.Digest(new { revision, live.ApprovalId, actions = live.Actions.Order(StringComparer.Ordinal) });
+        }
         return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!,
             operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations)
             with { ScopeId = item.GetProperty("order_id").GetString() ?? "event-" + Id(item) };
@@ -67,7 +92,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
 
     protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
     {
-        RequireTest();
+        RequireBound();
         var queue = (await store.Queue(ct, readiness: true)).EnumerateArray().ToArray();
         var ids = queue.Select(Id).ToArray();
         var aborted = await Database.StaffDecisions.Where(d => d.Resource == "marketplace" &&
@@ -97,11 +122,11 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == scopeId[6..]);
             if (row.ValueKind != JsonValueKind.Object || row.GetProperty("kind").GetString() != "event") return false;
             scopeId = row.GetProperty("order_id").GetString();
-            if (scopeId == null) return true;
+            if (scopeId == null) return !policy.Value.Live;
         }
         if (!Guid.TryParse(scopeId, out var id)) return false;
         var order = await store.OrderAsync(id, ct);
-        return order != null && !order.Terms.Live && order.Terms.Installation == policy.Value.InstallationId &&
+        return order != null && order.Terms.Live == policy.Value.Live && order.Terms.Installation == policy.Value.InstallationId &&
                order.Buyer != actor && order.Seller != actor;
     }
 
@@ -115,13 +140,13 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
 
     private async Task<JsonElement> Target(string target, string[] staff, CancellationToken ct)
     {
-        RequireTest();
+        RequireBound();
         var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == target);
         if (row.ValueKind != JsonValueKind.Object) throw Stale();
         if (row.GetProperty("order_id") is { ValueKind: JsonValueKind.String } id)
         {
             var order = await store.OrderAsync(id.GetGuid(), ct) ?? throw Stale();
-            if (order.Terms.Live || order.Terms.Installation != policy.Value.InstallationId ||
+            if (order.Terms.Live != policy.Value.Live || order.Terms.Installation != policy.Value.InstallationId ||
                 staff.Contains(order.Buyer) || staff.Contains(order.Seller)) throw Denied();
         }
         return row;
@@ -145,6 +170,10 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             _ => throw Invalid()
         };
         await ((AccountsDbContext)Database).Database.ExecuteSqlAsync(sql, ct);
+        if (policy.Value.Live && await Database.StaffDecisions.AnyAsync(d =>
+            d.Resource == "marketplace" && d.Target == target && d.Stage == "dispatch" &&
+            !Database.StaffDecisions.Any(done => done.Previous == d.Id), ct))
+            throw Stale();
         return await Current(await Target(target, staffIds, ct), ct);
     }
 

@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideTestApi } from '@jagveerllc/platform/testing';
+import { APP_CONFIG } from '@/core/config/app-config';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { InstanceDirectory } from '@/core/navigation/instance-directory';
 import { WorkspaceStore } from '@/core/services/workspace.store';
@@ -44,6 +45,18 @@ beforeEach(() => {
   });
 });
 afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+it('does not restore delegated instance review from a stale access response', async () => {
+  TestBed.inject(APP_CONFIG).settings.accessDelegated = true;
+  const fixture = TestBed.createComponent(AccessPage);
+  TestBed.inject(HttpTestingController)
+    .expectOne(access + 'ws_personal')
+    .flush([{ ...gallery, operator: true }]);
+  await fixture.whenStable();
+  fixture.detectChanges();
+  expect(fixture.componentInstance.managed()).toEqual([]);
+  expect(fixture.nativeElement.textContent).not.toContain('Review app access');
+});
 
 it('sends a request for the selected team only and hides the queue from ordinary members', async () => {
   const http = TestBed.inject(HttpTestingController);

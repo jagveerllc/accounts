@@ -12,6 +12,7 @@ public sealed class AdministrationOptions
     public bool ManageAccess { get; set; }
     public bool ManageIdentity { get; set; }
     public bool ManageMarketplace { get; set; }
+    public LiveMarketplaceApproval? LiveMarketplace { get; set; }
     public bool ReviewCatalog => !string.IsNullOrEmpty(Catalog.Environment);
     public string InstanceId { get; set; } = "accounts";
     public string SigningKey { get; set; } = "";
@@ -22,6 +23,7 @@ public sealed class AdministrationOptions
 
     public bool Valid()
     {
+        if (LiveMarketplace != null && (!ManageMarketplace || !LiveMarketplace.Valid())) return false;
         if (!Enabled) return !ManageIdentity && !ManageAccess && !ManageMarketplace;
         if (!ReviewCatalog && (!ManageIdentity && !ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];

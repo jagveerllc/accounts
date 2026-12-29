@@ -6,6 +6,7 @@ using Accounts.Application.Abstractions;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
+using Accounts.Application.Common;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Application.Accounts;
 using Accounts.Domain.Common;
@@ -56,8 +57,23 @@ internal static class AdministrationEndpoints
             services.AddScoped<IAdministrationResource, InvitationResource>();
         }
         if (settings is { Enabled: true, ManageMarketplace: true })
+        {
             services.AddScoped<IAdministrationResource, MarketplaceResource>();
+            if (settings.LiveMarketplace != null) services.AddHostedService<ExistingMarketplace>();
+        }
         return services;
+    }
+
+    // Verify before the retirement marker and before any worker can create a first marketplace binding.
+    private sealed class ExistingMarketplace(IServiceScopeFactory scopes) : IHostedService
+    {
+        public async Task StartAsync(CancellationToken ct)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<MarketStore>().VerifyExistingAsync(ct);
+        }
+
+        public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class Baseline(IOptions<AdministrationOptions> settings, IServiceScopeFactory scopes) : IHostedService
@@ -75,9 +91,16 @@ internal static class AdministrationEndpoints
     {
         var options = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value;
         if (!options.Enabled) return;
-        if (options.ManageMarketplace && app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value
-            is not { Enabled: true, Live: false })
-            throw new InvalidOperationException("Administration marketplace operations require an enabled test marketplace.");
+        if (options.ManageMarketplace)
+        {
+            var market = app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value;
+            var application = app.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+            if (!market.Enabled || market.Live != (options.LiveMarketplace != null) ||
+                market.Live && (!options.LiveMarketplace!.Permitted(options, market, application) ||
+                    app.Environment.IsDevelopment() ||
+                    !app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey.StartsWith("rk_live_", StringComparison.Ordinal)))
+                throw new InvalidOperationException("Marketplace delegation requires a matching installation, environment and explicit live approval.");
+        }
         using var scope = app.Services.CreateScope();
         var resources = scope.ServiceProvider.GetServices<IAdministrationResource>()
             .Select(r => r.Description).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();

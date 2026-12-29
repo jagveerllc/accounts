@@ -53,7 +53,11 @@ export class ShellLayout {
         link: '/operator',
         label: 'Instance access',
         icon: 'operator',
-        hidden: !!this.config.settings.supportOrigin || !me?.operator || !!me.accessDelegated,
+        hidden:
+          !!this.config.settings.supportOrigin ||
+          !!this.config.settings.accessDelegated ||
+          !me?.operator ||
+          !!me.accessDelegated,
       },
       {
         link: '/moderation',

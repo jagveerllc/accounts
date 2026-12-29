@@ -45,7 +45,7 @@ const data = {
   refundDays: 10,
 };
 
-function setup(params: Params = {}, enabled = true) {
+function setup(params: Params = {}, enabled = true, marketplaceDelegated = false) {
   const query = new BehaviorSubject(convertToParamMap(params));
   const redirect = vi.fn();
   const auth = new StubAuthProvider().signIn();
@@ -57,6 +57,7 @@ function setup(params: Params = {}, enabled = true) {
       provideRouter([]),
       provideTestAppConfig({
         marketplace: enabled,
+        marketplaceDelegated,
         products: [testProduct('ayrport', 'Ayrport', { appUrl: 'https://read.example.org/' })],
       }),
       {
@@ -329,6 +330,14 @@ it('treats a return URL as untrusted and formats zero-decimal amounts', async ()
   expect(page.money(1200, 'usd')).toBe(
     new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(12)
   );
+});
+
+it('keeps commerce available but drops a stale operator flag on delegated installations', async () => {
+  const { el, ready, http } = setup({}, true, true);
+  await ready({ admin: true });
+  expect(el.querySelector('app-marketplace-operator')).toBeNull();
+  expect(el.textContent).toContain('A short story');
+  http.expectNone(base + '/operator');
 });
 
 it('never exposes operator records to buyers and asks operators for a fresh login on demand', async () => {

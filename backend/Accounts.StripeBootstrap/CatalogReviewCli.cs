@@ -35,7 +35,20 @@ internal static class CatalogReviewCli
                 {
                     var definitions = new List<AdminResource>();
                     var enabled = modules == "all" ? ["catalog", "access"] : modules.Split(',');
-                    if (enabled.Distinct().Count() != enabled.Length ||
+                    var live = enabled.Where(m => m.StartsWith("marketplace-live:", StringComparison.Ordinal)).ToArray();
+                    if (live.Length > 0)
+                    {
+                        if (live.Length != 1 || enabled.Contains("marketplace") ||
+                            live[0].Split(':') is not [_, var installation, var account, var approval, var actions])
+                            throw new InvalidDataException("Use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action.");
+                        definitions.Add(MarketplaceResource.Describe(new LiveMarketplaceApproval
+                        {
+                            InstallationId = installation, PlatformAccount = account, ApprovalId = approval,
+                            Actions = actions.Split('+')
+                        }));
+                        enabled = enabled.Except(live).ToArray();
+                    }
+                    if (modules.Split(',').Distinct().Count() != modules.Split(',').Length ||
                         enabled.Any(m => m is not ("access" or "catalog" or "marketplace" or "identity" or "identity-support")))
                         throw new InvalidDataException("Choose registered modules.");
                     if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
@@ -93,7 +106,7 @@ internal static class CatalogReviewCli
                 }
                 default:
                     Console.Error.WriteLine("""
-                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace,identity or identity-support)
+                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace,identity or identity-support; for live use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action)
                         scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
                         scripts/catalog-review inspect CURRENT PROPOSAL
                         scripts/catalog-review snapshot PROPOSAL
