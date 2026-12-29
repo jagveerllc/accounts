@@ -50,6 +50,7 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
     private readonly IBillingGateway _gateway;
     private readonly PriceBook _prices;
     private readonly ProductCatalog _catalog;
+    private readonly CatalogRuntime _runtime;
     private readonly SubscriptionSync _sync;
     private readonly BillingOptions _options;
     private readonly StripeCheckoutOptions _checkout;
@@ -58,12 +59,13 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
 
     public StartCheckoutCommandHandler(
         IAccountsDbContext db, IBillingGateway gateway, PriceBook prices, ProductCatalog catalog, SubscriptionSync sync,
-        IOptions<BillingOptions> options, IOptions<StripeCheckoutOptions> checkout, IOptions<AppOptions> app, TimeProvider time)
+        IOptions<BillingOptions> options, IOptions<StripeCheckoutOptions> checkout, IOptions<AppOptions> app, TimeProvider time, CatalogRuntime runtime)
     {
         _db = db;
         _gateway = gateway;
         _prices = prices;
         _catalog = catalog;
+        _runtime = runtime;
         _sync = sync;
         _options = options.Value;
         _checkout = checkout.Value;
@@ -76,6 +78,10 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
         BillingRules.EnsureEnabled(_options);
         const string action = "choose this workspace's plan";
         var workspace = await _db.RequireManageAsync(request.WorkspaceRef, request.AccountId, action, cancellationToken);
+        // A legacy tuple can resolve to a different price after an approved replacement.
+        // Reject the old page before checking a price or touching a provider session.
+        if (_runtime.Revision != null || request.CatalogRevision != null)
+            OfferSelection.CheckRevision(_catalog, request.CatalogRevision);
         var billable = workspace.BillableMemberCount;
         BillingItem item;
         IReadOnlyList<PlanItem> selected = [];
@@ -136,10 +142,11 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
             // two sessions can't both turn into subscriptions.
             var key = $"{item.Key}x{seats}";
             var previous = billing.CheckoutSessionId;
-            if (billing is { CheckoutSessionId: { } open, CheckoutSessionUrl: { } openUrl } && billing.CheckoutExpiresAt > now)
+            if (previous is { } open)
             {
-                if (billing.CheckoutKey == key)
+                if (billing.CheckoutSessionUrl is { } openUrl && billing.CheckoutExpiresAt > now && billing.CheckoutKey == key)
                     return new RedirectDto(openUrl);
+                // Only the provider knows whether payment beat expiration.
                 if (!await _gateway.ExpireCheckoutSessionAsync(open, cancellationToken))
                     throw DomainException.Conflict("checkout-completed",
                         "A checkout for this workspace has just been paid. Wait a moment and reload the Billing page.");

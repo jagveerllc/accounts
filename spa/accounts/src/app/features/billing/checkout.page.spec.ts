@@ -238,9 +238,8 @@ describe('CheckoutPage', () => {
     await settle();
 
     expect(api.checkout).toHaveBeenCalledWith('ws_personal', {
-      product: 'chaox',
-      tier: 'pro',
-      interval: 'monthly',
+      lookupKey: 'chaox_pro_monthly',
+      catalogRevision: 'r1',
       seats: undefined,
     });
     expect(location.hash).toBe('#stripe-checkout');
@@ -266,7 +265,7 @@ describe('CheckoutPage', () => {
     testId('checkout-continue')!.click();
     expect(api.checkout).toHaveBeenCalledWith(
       'ws_globex',
-      expect.objectContaining({ tier: 'team', seats: 5 })
+      expect.objectContaining({ lookupKey: 'chaox_team_monthly', catalogRevision: 'r1', seats: 5 })
     );
   });
 
@@ -340,7 +339,7 @@ describe('CheckoutPage', () => {
       testId('checkout-continue')!.click();
       expect(api.checkout).toHaveBeenCalledWith(
         globex.id,
-        expect.objectContaining({ tier: 'team' })
+        expect.objectContaining({ lookupKey: 'chaox_team_monthly', catalogRevision: 'r1' })
       );
     }
   );

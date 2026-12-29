@@ -167,6 +167,24 @@ public class BillingReviewTests
     }
 
     [Fact]
+    public async Task Checkout_RequiresCurrentTermsAfterActivation_EvenForALegacyPlan()
+    {
+        await using var s = BillingSetup.Create();
+        var user = new TestUser(s.Factory, "Buyer");
+        var url = $"/api/workspaces/{await PersonalAsync(user)}/billing/checkout";
+        var pricing = await user.Client.GetJsonAsync("/api/billing/pricing");
+        var revision = pricing.Str("catalogRevision");
+        var legacy = new { product = "chaox", tier = "pro", interval = "monthly" };
+        var stale = new { legacy.product, legacy.tier, legacy.interval, catalogRevision = "stale" };
+        (await user.Client.PostJsonAsync(url, stale, HttpStatusCode.Conflict)).Code().Should().Be("stale-catalog");
+        s.Factory.Services.GetRequiredService<CatalogRuntime>().Activate(revision, new("test", null, new()));
+        foreach (var request in new object[] { stale, legacy, new { lookupKey = "chaox_pro_monthly" },
+                     new { lookupKey = "chaox_pro_monthly", catalogRevision = "previous" } })
+            (await user.Client.PostJsonAsync(url, request, HttpStatusCode.Conflict)).Code().Should().Be("stale-catalog");
+        s.Stripe.SubscriptionCheckouts.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Checkout_ReusesOrReplacesTheOpenSession_SoTwoCantBothBePaid()
     {
         await using var s = BillingSetup.Create();
@@ -189,6 +207,8 @@ public class BillingReviewTests
 
         // The open session was paid but its webhook hasn't arrived: a different checkout is refused.
         s.Stripe.CompleteSubscriptionCheckout(FakeStripe.SessionIdFrom(second));
+        // A delayed completion event remains possible beyond the locally cached expiration.
+        s.Factory.Time.Advance(TimeSpan.FromMinutes(45));
         (await ada.Client.PostJsonAsync(url, new { product = "chaox", tier = "pro", interval = "yearly" }, HttpStatusCode.Conflict))
             .Code().Should().Be("checkout-completed");
     }

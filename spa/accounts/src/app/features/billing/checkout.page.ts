@@ -22,7 +22,6 @@ import {
   coverage,
   formatPrice,
   offerName,
-  partialBundle,
   priceUnit,
   usesOfferPicker,
   resolveCheckout,
@@ -463,9 +462,8 @@ export class CheckoutPage {
     const pricing = this.prices()!;
     await this.stripe.open(
       this.api.checkout(workspace.id, {
-        ...(choice.custom || query.has('lookupKey') || partialBundle(pricing, choice)
-          ? { lookupKey: choice.lookupKey, catalogRevision: pricing.catalogRevision }
-          : { product: choice.product, tier: choice.tier, interval: choice.interval }),
+        lookupKey: choice.lookupKey,
+        catalogRevision: pricing.catalogRevision,
         seats: choice.perSeat ? this.seats() : undefined,
       }),
       () => query === this.params() && workspace.id === this.workspace()?.id
