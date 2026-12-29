@@ -7,7 +7,7 @@ issue. For a larger change, open an issue before you build it. [CLAUDE.md](CLAUD
 
 ## Development setup
 
-You need the .NET 10 SDK, Node.js 22.22.3 or later in the 22.x series and Docker with Compose v2.
+You need the .NET 10 SDK, Node.js 22.22.3+ (22.x) or 24.15+ (24.x) and Docker with Compose v2.
 
 Start PostgreSQL, Keycloak and stripe-mock, then the API and the account center in two more terminals:
 

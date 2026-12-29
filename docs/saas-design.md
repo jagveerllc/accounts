@@ -227,8 +227,8 @@ Stripe, through the control plane only (billing.md has the details):
 - credit packs are one-time Checkout payments; refunds and disputes take credit back;
 - the apps get the result as entitlements (12.6, 12.13), never Stripe data.
 
-With `Billing:Provider=none` (self-hosted or development without Stripe) every workspace is on Free, and Free has no
-limits: it gives what the catalog's Enterprise tier gives, unless `Billing:FreeLimits` is on.
+With `Billing:Provider=none`, the [base Free tier](configuration.md#catalog) uses Enterprise's product limits and
+features except `paid_badge`, with unlimited included usage. `Billing:FreeLimits` keeps Free's own allowances instead.
 
 ## 12.12 Identity
 

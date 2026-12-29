@@ -12,7 +12,13 @@ are ready in the same environment. Apply the Accounts migrations through the usu
 The initial schema includes the optional desktop callback port. `ConnectorAccessOverlap` adds a short overlap
 for Gemini servers that renew the same connection concurrently. The preceding access token keeps its own
 permissions for at most one minute and never past its original expiry. Revoking the grant invalidates both.
-For an installation with existing product links, enable authorization in the Accounts chart.
+With the [installer](self-hosting.md), set `connectors` to `true` in `installation.json` and render again.
+Set an instance's `config.features.connectors` to `false` to exclude it. At least one eligible instance must
+allow connections. The installer updates both the app settings and the Accounts catalog.
+
+If you manage Helm values yourself, enable authorization in the Accounts chart and set
+`config.features.connectors` to `true` in the participating app charts. In an instance catalog,
+at least one product must allow connectors and be neither suspended nor retired.
 
 ```yaml
 config:

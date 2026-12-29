@@ -181,7 +181,7 @@ webhooks and the on-demand meter. [billing.md](billing.md) describes the Stripe 
 | Key | Default | Notes |
 |---|---|---|
 | `Billing:Provider` | `none` | `stripe` needs `Stripe:ApiKey`, `Stripe:WebhookSecret` and catalog `Billing:Items`; startup stops otherwise. |
-| `Billing:FreeLimits` | `false` | Without billing every workspace has no limits ([Catalog](#catalog)). `true` keeps the limits and the included usage that the catalog gives Free, for a server you share with people you don't know. With Stripe they always apply. |
+| `Billing:FreeLimits` | `false` | Without billing, Free uses Enterprise's product limits and unlimited included usage by default. Set `true` to keep Free's own limits and included usage ([Catalog](#catalog)). Stripe installations already use the catalog's limits. |
 | `Billing:PastDueGracePeriod` | `7.00:00:00` | How long a past-due subscription keeps its features and limits (while the period is unpaid, its included usage is cut to what's used and on-demand usage is off); then the workspace has Free's features until the invoice is paid. Stripe's retries should last at least this long. |
 | `Billing:PendingChangeLead` | `01:00:00` | How long before the period end a decrease (fewer seats, a product removed, leaving All Apps, Yearly to Monthly) is applied to Stripe without proration. Products, features and included usage stay at the higher values until the period ends; seats follow Stripe at once. Up to a day. |
 | `Billing:WorkerInterval` | `00:01:00` | How often the billing worker runs: pending changes, seats raised to the billable members at renewal, entitlement changes over time (grace periods), on-demand meter events and their reconciliation, and retries of duplicate-subscription refunds and cancellations. |
@@ -374,7 +374,7 @@ time left, decreases never taken back (docs/billing.md, "Usage pool").
 Seats (the Team items' quantity) cap billable members (Owner, Admin, Member); Viewers don't take a seat there, but on
 Free they count toward the member cap. A team's member cap is the smallest `members` limit among the products its
 subscription covers (among all its products on Free), so a Free product next to a paid one doesn't shrink the team.
-Without billing (`Billing:Provider=none`) nobody can choose a plan, so Free has no limits: it gives the features and
+Without billing (`Billing:Provider=none`) nobody can choose a plan. By default Free gives the features and
 limits of the catalog's Enterprise tier, without `paid_badge`, and usage is recorded but never runs out. Set limits in
 Enterprise's `Limits`, or keep Free as the catalog has it with `Billing:FreeLimits`.
 

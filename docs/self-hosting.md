@@ -29,7 +29,7 @@ as seven different catalogs.
 | `images`, `releases` | The registry, and the digest of every image. Tags aren't enough. |
 | `smtp`, `mail` | How Accounts and Keycloak send email. The apps send theirs through Accounts. |
 | `bugReports` | The address that gets what people write in "Report a bug", from every app. Without it nobody sees that. |
-| `billing` | `none`: no plans and no limits, unless you set some ([configuration.md](configuration.md#catalog)). `stripe` sells plans ([billing.md](billing.md)). |
+| `billing` | `none` uses [Enterprise product limits and unlimited included usage](configuration.md#catalog) by default. `stripe` sells plans ([billing.md](billing.md)). |
 | `connectors` | Lets people connect assistants ([connectors.md](connectors.md)). |
 | `admission`, `invited`, `approved` | Who gets an account: `open`, `invite`, `approval` or `closed`. |
 | `operators` | The people who run the installation, by their Keycloak user ID. Everything but `open` needs one. |
@@ -78,6 +78,16 @@ node scripts/installation.mjs render ../operator/installation.json ../operator/r
 Read the plans, limits and prices in `catalog.json` before you sell anything. Changes to it belong in
 `accounts.values.json` too (`catalog.json`), and have to be made again after the next render.
 
+To keep Free's own limits without billing, set `config.billing.freeLimits: true` in a Helm override or
+`Billing__FreeLimits=true` in `secrets/accounts.env` for Compose. Listing someone in `operators` gives them
+administrative access. To grant unlimited usage to workspaces they created and still own, add their Keycloak
+ID to `config.operator.unlimited` in Helm or set `Operator__Unlimited__0` in `secrets/accounts.env`.
+Only listed operators qualify. Existing paid subscriptions continue to bill.
+
+With billing off, the default included usage allowance never runs out. Apps still enforce their
+hourly or daily AI limits. Only the explicit `Operator:Unlimited` grant adds `usage` to the
+workspace's `unlimited` list and lifts those limits. The AI provider's quotas and charges still apply.
+
 ## Secrets
 
 Use random letters, digits, `-` and `_`, and a different value for each.
@@ -89,7 +99,7 @@ On Kubernetes, create these Secrets:
 | `identity-postgres` | `database-password` |
 | `identity-bootstrap` | `client-id`, `client-secret` of the client that sets up the realm |
 | `identity-realm` | `accounts-admin-client-secret`, `smtp-password`, and `<instance>-service-client-secret` for each app |
-| `accounts-runtime` | `database-password`, `keycloak-client-secret` (the same as `accounts-admin-client-secret`), `smtp-password`, and with Stripe `stripe-api-key` and `stripe-webhook-secret` |
+| `accounts-runtime` | `database-password`, `keycloak-client-secret` (the same as `accounts-admin-client-secret`), `privacy-hash-secret`, `smtp-password`, and with Stripe `stripe-api-key` and `stripe-webhook-secret` |
 | the `secret` in `deployment.json` | What the app's own guide lists: at least its database password and its service client's secret |
 
 On a single server, put them in `secrets/` next to `compose.json`, one `NAME=value` per line without quotes:
@@ -99,13 +109,14 @@ On a single server, put them in `secrets/` next to `compose.json`, one `NAME=val
 | `identity.env` | `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` |
 | `bootstrap.env` | `KEYCLOAK_CLIENTSECRET` (the bootstrap client's secret) |
 | `clients.env` | `ACCOUNTS_ADMIN_CLIENT_SECRET`, and `<INSTANCE>_SERVICE_CLIENT_SECRET` for each app (`-` becomes `_`) |
-| `accounts.env` | `Database__Password`, `Keycloak__ClientSecret`, `Email__Smtp__Password`, and with Stripe `Stripe__ApiKey` and `Stripe__WebhookSecret` |
+| `accounts.env` | `Database__Password`, `Keycloak__ClientSecret`, `Privacy__HashSecret`, `Email__Smtp__Password`, and with Stripe `Stripe__ApiKey` and `Stripe__WebhookSecret` |
 | `jagveer_smtp-password` | The SMTP password alone, readable by user 1000 |
 | `<release>-runtime.env` | `Database__Password`, `Accounts__ClientSecret` (the app's `<INSTANCE>_SERVICE_CLIENT_SECRET`), and for every app but Ayrport `App__SigningSecret`: 32 characters or more, and the same after every update, because it signs links and encrypts connected accounts |
 | `<release>-collab.env` | Arxtic: the collab service's database password and secrets |
 | `<release>-store.env`, `<release>-bucket.env` | Chaox with its own storage: MinIO's and the bucket's credentials |
 
-`operations.json` lists the files your installation needs.
+`operations.json` lists the files your installation needs. Use at least 32 random characters for the privacy key and
+keep it across upgrades. See [privacy keys](configuration.md#privacy-keys) for existing installations and rotation.
 
 ## Kubernetes
 
@@ -115,8 +126,10 @@ helm upgrade --install accounts charts/accounts -n accounts -f ../operator/relea
 ```
 
 Install identity first and wait for its realm job. Then install Accounts, and then each app's chart with its values, using
-the release name and namespace in `deployment.json`. Add your own values for the gateway and TLS. Route only the sign-in
-pages (see the identity chart) and Accounts' `frontend` and `/api`. Never route `/v1`, Keycloak's admin pages or a database.
+the release name and namespace in `deployment.json`. Add your own values for the gateway and TLS. Expose the sign-in
+pages listed in the identity chart. On the Accounts host, route `/api` and the exact path
+`/.well-known/oauth-authorization-server` to the backend and all other public pages to the frontend.
+See [assistant connections](connectors.md#operator-setup) for discovery. Keep `/v1`, Keycloak's admin pages and databases private.
 
 By default every pod in the cluster can reach Accounts' internal API, where only the service clients' tokens protect it. To
 let in just your gateway and your apps, set `networkPolicy.enabled: true` and `networkPolicy.ingressFrom` (your gateway's

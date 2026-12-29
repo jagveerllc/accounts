@@ -21,7 +21,7 @@ research and connected delivery are off in this stack.
 else stays in containers. `DEV_APP=accounts` does the same for the account center and its API.
 `make up APPS="arxtic ayrport"` runs only those apps, and needs only their checkouts.
 
-You need Docker Desktop, GNU Make, Node 22.22.3+ in the 22.x series, the .NET 10 SDK, and the checkouts of the apps
+You need Docker Desktop, GNU Make, Node.js 22.22.3+ (22.x) or 24.15+ (24.x), the .NET 10 SDK, and the checkouts of the apps
 next to this repository (`make clone-siblings` clones whatever is missing with `gh`). From a git worktree or another
 layout, set `REPOS_DIR` to the folder that holds them (or `<APP>_DIR` for each).
 
@@ -220,10 +220,9 @@ included, to the terminal only). Real usage is metered like the stub's.
 - **Docker Desktop memory.** The stack takes about 2 GB when idle (Keycloak and the control plane are the largest)
   and more while Chaox's cloudrunner runs a simulation. 8 GB for Docker Desktop is enough for it, the host app and a
   browser, and also for the end-to-end stack running next to it (about 4 GB for both).
-- **First start.** The first `make up` builds about sixteen images and the websites (Chaox's frontend downloads Pyodide and
-  its wheels, and its cloudrunner installs the simulations' Python packages), which takes a long while on this
-  hardware. Later starts reuse the build cache: about 1 to 2 minutes, most of it waiting for Keycloak and the .NET
-  services to be healthy.
+- **First start.** The first `make up` builds the selected apps and the websites if you have the marketing checkout.
+  Chaox's frontend downloads Pyodide and its wheels, and its cloudrunner installs the simulations' Python packages.
+  Later starts reuse the build cache and take about 1 to 2 minutes, mostly waiting for Keycloak and the .NET services.
 - **Chaox server runs.** Simulations are Python and need no build. The cloudrunner runs one server run at a time
   (`PROCESS_MAX_CONCURRENCY=1`) and two checks; Chaox's player runs simulations in the browser.
 - **Tools.** Install Node, .NET and command-line tools from their official installers or release binaries rather

@@ -5,10 +5,13 @@ center. An app's menu links to it.
 
 - [Join a team](#join-a-team)
 - [Get into an app](#get-into-an-app)
+- [Connect or disconnect an assistant](#connect-or-disconnect-an-assistant)
 - [Change or cancel a plan](#change-or-cancel-a-plan)
 - [Fix a failed payment](#fix-a-failed-payment)
 - [Set a spend limit and usage alerts](#set-a-spend-limit-and-usage-alerts)
+- [Manage Marketplace purchases](#manage-marketplace-purchases)
 - [Choose your email](#choose-your-email)
+- [Report a bug](#report-a-bug)
 - [Download your data or delete your account](#download-your-data-or-delete-your-account)
 
 Your **Personal workspace** is yours alone. A **Team** has members with roles, and its own plan and usage. Check which
@@ -22,14 +25,19 @@ Open the link you were sent. It says which team it is for, your role there, and 
    with a verified email address.
 2. Choose **Join**, then **Open workspace** or the way back to the app you came from.
 
-If you signed in with another address, choose **Use another account**. An expired, revoked or used link can't be repaired: ask
-for a new one. Teams that let in everyone from your email domain are under **Teams you can join**.
+If you signed in with another address, choose **Use another account**. A shared link can admit several people.
+Ask for a new link if yours has expired, was revoked or has reached its limit. Teams that let in everyone from your
+email domain are under **Teams you can join**.
+
+To invite or make someone an Owner, transfer ownership or delete a Team, you need to have signed in within
+the last 15 minutes. Sign in again if prompted.
 
 ## Get into an app
 
 Where the operator decides who gets into each app, the account menu has **App access**. Choose a workspace and look for the app.
 
 - **Request access** asks the operator, for this workspace and this app.
+- For an unlisted app, open **Have a private app ID?**, enter the ID from your operator and choose **Request private access**.
 - **Waiting for approval** means that nobody has decided yet. **Refresh** looks again.
 - **Access declined** or **Contact the operator** means that asking here won't help. Contact the people who run the
   installation.
@@ -37,9 +45,20 @@ Where the operator decides who gets into each app, the account menu has **App ac
 Two entries can be the same app under different names. They share your account and your teams, but not their content or
 permissions, and a plan covers the ones it names.
 
+## Connect or disconnect an assistant
+
+If your installation allows connections, start one in your assistant. Sign in, choose the workspace and review
+the requested permissions and how long access will last. Choose **Connect** only for a request you started on
+this device. The assistant uses your membership in that workspace.
+
+Open **Your account → Connected apps** to review access. A paused permission becomes available again if your
+role or plan allows it. To stop access, choose **Disconnect** for the right app and workspace and confirm.
+The assistant may keep data you already shared.
+
 ## Change or cancel a plan
 
-One subscription holds everything a workspace pays for. It renews each month or each year until an Owner cancels it.
+If your installation offers paid plans, one subscription covers the workspace's apps and seats.
+It renews each month or each year until an Owner cancels it.
 
 1. Open the workspace's **Billing** page. It shows the plan and when it renews.
 2. To drop one app or some seats, change the plan. What you add starts at once and is charged for the rest of the period. What
@@ -55,7 +74,7 @@ an editor has to publish it again. Leaving a team doesn't change its plan.
 The **Billing** page says that a payment failed and how long the plan stays. An Owner chooses **Manage payment methods**, corrects
 the card and pays the open invoice.
 
-**Games and stories that Ayrport publishes with a paid plan go offline as soon as a renewal fails.** The days of grace don't keep
+**Ayrport titles that require a paid plan go offline as soon as a renewal fails.** The days of grace don't keep
 them online. After the payment, an editor publishes them again.
 
 ## Set a spend limit and usage alerts
@@ -71,6 +90,13 @@ Usage takes the plan's included usage first, then prepaid credit. After that it 
   and of the spend limit they hear about it. At first that is 80% and 100%. An alert never changes the limit.
 
 The **Usage** page shows what was used, by app, person and day. Members see their own.
+
+## Manage Marketplace purchases
+
+If your installation offers **Marketplace**, purchases there are separate from the workspace plan. Look under
+**Purchases and earnings** to check a purchase or request a refund where available. To stop a recurring purchase, choose
+**Manage memberships**, find the membership, choose **Cancel at period end** and confirm.
+Use **Recent orders** to return to the list of purchases.
 
 ## Choose your email
 
