@@ -2,6 +2,7 @@ using System.Globalization;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
+using Accounts.Application.Common;
 using Accounts.Domain.Entitlements;
 using Accounts.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Administration's generic review protocol: a request, then an approval of exactly that decision.</summary>
 public sealed class CreatorResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
-    IOptions<MarketplaceOptions> market, MarketplaceNotices notices)
+    IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
     private static AdminAction Response(string id, string label) =>
@@ -37,9 +38,9 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         Number("hold","Change hold","Days before transfer, up to 90"),
         Number("window","Change refund window","Days, no longer than the hold"));
 
-    private sealed record Applicant(string Account, string Status, string Terms, string Url, string Description,
+    private sealed record Applicant(string Account, string? Handle, string Status, string Terms, string Url, string Description,
         int Revision, DateTime Submitted, bool Verified, string? Reason);
-    private sealed record Listing(Guid Id, string Owner, string Workspace, string Product, string Resource, string Artifact,
+    private sealed record Listing(Guid Id, string Owner, string Workspace, string? Handle, string Product, string Resource, string Artifact,
         string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
         string? Reason);
 
@@ -76,7 +77,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 ["commission","minimum","maximum","threshold","hold","window"]) with { ScopeId = "policy" });
         }
         var applications = await db.Database.SqlQuery<Applicant>($"""
-            SELECT a.account_id AS "Account",a.status AS "Status",CASE WHEN EXISTS (
+            SELECT a.account_id AS "Account",(SELECT w."Slug" FROM "WorkspaceMembers" m JOIN "Workspaces" w ON w."Id"=m."WorkspaceId"
+                WHERE m."AccountId"=a.account_id AND w."Kind"='Personal') AS "Handle",a.status AS "Status",CASE WHEN EXISTS (
                 SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
                 WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
                     AND c.policy->>'revision'=p.revision::text) THEN a.terms ELSE '' END AS "Terms",a.terms_url AS "Url",
@@ -98,12 +100,13 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 _ => []
             };
             rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller",a.Account,a.Status,
-                $"{a.Submitted:O} · US adult and rights attested · Agreement {a.Terms}" +
+                $"@{a.Handle} · {a.Submitted:O} · US adult and rights attested · Agreement {a.Terms}" +
                 (current ? "" : " · Verification or terms out of date") + $" · {a.Description} {a.Reason}",
                 actions) with { ScopeId = a.Account });
         }
         var listings = await db.Database.SqlQuery<Listing>($"""
-            SELECT l.id AS "Id",l.owner_id AS "Owner",l.workspace_id AS "Workspace",l.product AS "Product",
+            SELECT l.id AS "Id",l.owner_id AS "Owner",l.workspace_id AS "Workspace",
+                (SELECT w."Slug" FROM "Workspaces" w WHERE w."Id"=l.workspace_id) AS "Handle",l.product AS "Product",
                 l.resource AS "Resource",l.artifact_type AS "Artifact",l.version AS "Version",l.kind AS "Kind",
                 l.revision AS "Revision",l.state AS "State",r.label AS "Label",r.amount AS "Amount",
                 l.updated_at AS "Updated",l.reason AS "Reason",s.stripe_id IS NULL AS "Enrolling",
@@ -132,12 +135,26 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 _ => []
             };
             rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",l.Resource,l.State,
-                $"{l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · " +
+                $"@{l.Handle} · {l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · " +
+                (Page(l) is { } page ? page + " · " : "") +
                 $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}" +
-                (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to start enrollment in Accounts before approval." : ""),
+                (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to set up payouts in Accounts before approval." : ""),
                 actions) with { ScopeId = l.Owner+"|"+l.Workspace });
         }
         return rows;
+    }
+
+    /// <summary>Where the reviewer sees the title: once the creator has published it, with what is free of it.</summary>
+    private string? Page(Listing listing)
+    {
+        var path = listing.Artifact switch
+        {
+            "game" => "games", "story" => "stories", "track" => "music", "image" => "graphics", "poem" => "poetry", _ => null
+        };
+        return path != null && listing.Resource.StartsWith("title-",StringComparison.Ordinal) &&
+            Guid.TryParseExact(listing.Resource.AsSpan(6),"N",out var title) &&
+            AppOptions.Link(app.Value.ProductLinks.GetValueOrDefault(listing.Product)?.AppUrl) is { } origin
+            ? new Uri(new Uri(origin),$"/{path}/{title:D}").AbsoluteUri : null;
     }
 
     private CreatorPolicy Edit(CreatorPolicy policy, string action, string? value)

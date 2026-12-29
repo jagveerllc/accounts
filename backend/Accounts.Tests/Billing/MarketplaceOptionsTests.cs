@@ -49,6 +49,14 @@ public sealed class MarketplaceOptionsTests
         { "Marketplace:MinimumPurchase:usd", o => o.MinimumPurchase["usd"] = 5000 }
     };
 
+    [Theory]
+    [InlineData("https://ayrport.example.org/api/commerce/delivery-check", false, true)]
+    [InlineData("http://ayrport.internal:8080/api/commerce/delivery-check", false, false)]
+    [InlineData("http://ayrport.internal:8080/api/commerce/delivery-check", true, true)]
+    [InlineData("ftp://ayrport.internal/check", true, false)]
+    public void A_delivery_check_needs_https_unless_the_private_network_is_allowed(string url, bool allowed, bool valid) =>
+        new DeliveryCheckOptions { Url = url, Secret = new string('k', 32), AllowPrivateHttp = allowed }.Valid.Should().Be(valid);
+
     [Theory, MemberData(nameof(Mistakes))]
     public void A_mistake_is_one_message_naming_its_key(string expected, Action<MarketplaceOptions> mistake)
     {

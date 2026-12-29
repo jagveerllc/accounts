@@ -31,12 +31,20 @@ import { MarketplaceOperator } from './marketplace-operator';
 import { canViewSupport, OrderSupport, supportAction } from './order-support';
 import { SellerStatement } from './seller-statement';
 
+interface StripeAppearance {
+  variables: Record<string, string>;
+}
 interface StripeSession {
   create(name: string): HTMLElement;
+  update(options: { appearance: StripeAppearance }): void;
   logout(): Promise<void>;
 }
 interface StripeConnect {
-  init(options: { publishableKey: string; fetchClientSecret(): Promise<string> }): StripeSession;
+  init(options: {
+    publishableKey: string;
+    appearance: StripeAppearance;
+    fetchClientSecret(): Promise<string>;
+  }): StripeSession;
 }
 
 function orderId(input: string | null): string | null {
@@ -61,6 +69,53 @@ async function loadConnect(): Promise<StripeConnect> {
   }
   if (!win.StripeConnect) throw new Error('Stripe Connect unavailable.');
   return win.StripeConnect;
+}
+
+/** Stripe's views are frames that don't see this page's styles, so they are told the colors of the theme in use. */
+function stripeAppearance(host: HTMLElement): StripeAppearance {
+  const probe = host.ownerDocument.createElement('span');
+  host.after(probe);
+  const style = (classes: string) => {
+    probe.className = classes;
+    const { color, backgroundColor } = getComputedStyle(probe);
+    return { color, backgroundColor };
+  };
+  const primary = style('btn btn-primary');
+  const text = style('text-fg').color;
+  const accent = style('text-accent-fg').color;
+  const line = style('text-line-strong').color;
+  const raised = style('bg-surface-2').backgroundColor;
+  const neutral = style('bg-surface-3').backgroundColor;
+  const appearance = {
+    variables: {
+      fontFamily: 'system-ui, sans-serif',
+      borderRadius: '8px',
+      colorBackground: style('bg-surface').backgroundColor,
+      colorText: text,
+      colorSecondaryText: style('text-fg-2').color,
+      colorBorder: line,
+      colorDanger: style('text-danger-fg').color,
+      colorPrimary: accent,
+      actionPrimaryColorText: accent,
+      actionSecondaryColorText: text,
+      buttonPrimaryColorBackground: primary.backgroundColor,
+      buttonPrimaryColorBorder: primary.backgroundColor,
+      buttonPrimaryColorText: primary.color,
+      buttonSecondaryColorBackground: raised,
+      buttonSecondaryColorBorder: line,
+      buttonSecondaryColorText: text,
+      offsetBackgroundColor: raised,
+      formBackgroundColor: raised,
+      formHighlightColorBorder: accent,
+      formAccentColor: accent,
+      formPlaceholderTextColor: style('text-fg-3').color,
+      badgeNeutralColorBackground: neutral,
+      badgeNeutralColorBorder: line,
+      badgeNeutralColorText: text,
+    },
+  };
+  probe.remove();
+  return appearance;
 }
 
 export const MARKETPLACE_REDIRECT = new InjectionToken<(url: string) => void>(
@@ -531,7 +586,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
             <h2 id="creator" class="section-title">Creator payouts</h2>
             @switch (data.payoutStatus) {
               @case ('not-started') {
-                <p class="hint">Start enrollment so reviewers can approve your pending listings.</p>
+                <p class="hint">
+                  Set up payouts with Stripe. Your listings can be approved once you have started.
+                </p>
               }
               @case ('needs-attention') {
                 <p role="status">
@@ -568,7 +625,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
               >
                 <option value="">Choose a country</option>
                 @for (value of data.countries; track value) {
-                  <option [value]="value">{{ value }}</option>
+                  <option [value]="value" [selected]="value === chosen()">
+                    {{ countries.of(value) }}
+                  </option>
                 }
               </select>
               <p class="hint">
@@ -581,7 +640,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
                 [disabled]="busy() || !chosen()"
                 (click)="enroll(country.value)"
               >
-                Start enrollment
+                Set up payouts
               </button>
             } @else {
               <div class="page-actions mt-4">
@@ -620,15 +679,19 @@ export function stripeDestination(link: string, checkout: boolean): string {
               }
             }
           </section>
-          @if (data.creator && data.creatorProgram) {
-            <app-seller-statement />
-          }
         }
         @if (data.admin && !operatorDelegated) {
           <app-marketplace-operator (reauthenticate)="signIn()" />
         }
       }
-      <div #embedded class="mt-4" [hidden]="!!store()?.creatorProgram && !selling()"></div>
+      <div
+        #embedded
+        class="card mt-4 empty:hidden"
+        [hidden]="!!store()?.creatorProgram && !selling()"
+      ></div>
+      @if (selling() && store()?.creator) {
+        <app-seller-statement class="mt-8 block" />
+      }
     </div>
   `,
 })
@@ -645,6 +708,7 @@ export class MarketplacePage implements OnDestroy {
   });
   private readonly embedded = viewChild.required<ElementRef<HTMLElement>>('embedded');
   private session?: StripeSession;
+  private theme?: MutationObserver;
   private destroyed = false;
   private readonly config = inject(APP_CONFIG).settings;
   protected readonly terms = inject(APP_CONFIG).customization.links.find((l) => l.key === 'terms')
@@ -744,8 +808,10 @@ export class MarketplacePage implements OnDestroy {
     this.accepted.set(null);
     this.licensed.set(null);
     this.store.set(null);
-    this.store.set(await firstValueFrom(this.api.store()));
-    if (!this.store()?.creator) this.closeSession();
+    const store = await firstValueFrom(this.api.store());
+    if (store.countries.length === 1) this.chosen.set(store.countries[0]);
+    this.store.set(store);
+    if (!store.creator) this.closeSession();
   }
 
   refresh(): Promise<void> {
@@ -917,6 +983,7 @@ export class MarketplacePage implements OnDestroy {
   }
 
   readonly money = formatMoney;
+  readonly countries = new Intl.DisplayNames(undefined, { type: 'region' });
   readonly date = formatDate;
 
   checkout(offer: MarketplaceOffer): Promise<void> {
@@ -1058,8 +1125,10 @@ export class MarketplacePage implements OnDestroy {
     return this.run(async () => {
       const stripe = await loadConnect();
       if (this.destroyed) return;
+      const host = this.embedded().nativeElement;
       this.session ??= stripe.init({
         publishableKey: data.publishableKey,
+        appearance: stripeAppearance(host),
         fetchClientSecret: async () => {
           try {
             return (await firstValueFrom(this.api.accountSession())).clientSecret;
@@ -1074,7 +1143,11 @@ export class MarketplacePage implements OnDestroy {
         view === 'documents'
           ? ['documents']
           : ['notification-banner', 'account-onboarding', 'account-management', 'payouts'];
-      this.embedded().nativeElement.replaceChildren(...parts.map((name) => session.create(name)));
+      host.replaceChildren(...parts.map((name) => session.create(name)));
+      this.theme ??= new MutationObserver(() =>
+        this.session?.update({ appearance: stripeAppearance(host) })
+      );
+      this.theme.observe(host.ownerDocument.documentElement, { attributeFilter: ['data-theme'] });
     });
   }
 
@@ -1087,6 +1160,7 @@ export class MarketplacePage implements OnDestroy {
   }
 
   private closeSession(): void {
+    this.theme?.disconnect();
     if (!this.session) return;
     if (!this.destroyed) this.embedded().nativeElement.replaceChildren();
     void this.session.logout().catch(() => {});

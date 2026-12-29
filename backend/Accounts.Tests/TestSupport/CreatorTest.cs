@@ -38,6 +38,7 @@ internal static class CreatorTest
         settings["Marketplace:DeliveryChecks:ayrport:Secret"] = new string('k', 32);
         settings["Marketplace:CreatorTerms"] = "seller-v1";
         settings["Marketplace:CreatorTermsUrl"] = "https://example.org/seller-v1";
+        settings["App:ProductLinks:ayrport:AppUrl"] = "https://app.ayrport.test/";
         return settings;
     }
 

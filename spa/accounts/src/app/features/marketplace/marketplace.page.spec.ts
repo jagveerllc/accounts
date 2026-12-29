@@ -302,10 +302,14 @@ it('requires an eligible country and fresh sign-in, then opens the creator dashb
 it('only requests an embedded session for an enrolled creator and signs it out on destroy', async () => {
   const logout = vi.fn(() => Promise.resolve());
   const create = vi.fn(() => document.createElement('div'));
-  const init = vi.fn((_options: { fetchClientSecret: () => Promise<string> }) => ({
-    create,
-    logout,
-  }));
+  const update = vi.fn();
+  const init = vi.fn(
+    (_options: { fetchClientSecret: () => Promise<string>; appearance: object }) => ({
+      create,
+      update,
+      logout,
+    })
+  );
   vi.stubGlobal('StripeConnect', { init });
   const { page, ready, http, fixture } = setup();
   await ready({ creator: true, publishableKey: 'pk_test_example' });
@@ -315,6 +319,10 @@ it('only requests an embedded session for an enrolled creator and signs it out o
   expect(await read).toBe('test-only');
   expect(create).toHaveBeenCalledWith('account-onboarding');
   expect(create).toHaveBeenCalledWith('payouts');
+  expect(init.mock.calls[0][0].appearance).toHaveProperty('variables.colorText');
+  document.documentElement.dataset['theme'] = 'light';
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  delete document.documentElement.dataset['theme'];
   fixture.destroy();
   expect(logout).toHaveBeenCalledTimes(1);
 });
@@ -622,7 +630,7 @@ it('accepts a US seller application without an invitation and waits for operator
   expect(el.textContent).toContain('$0.99 to $199.99 USD');
   expect(el.textContent).toContain('10% platform fee');
   expect(el.textContent).toContain('$25.00');
-  expect(el.textContent).not.toContain('Start enrollment');
+  expect(el.textContent).not.toContain('Set up payouts');
   const apply = el.querySelector<HTMLButtonElement>('[data-testid=apply]')!;
   expect(apply.disabled).toBe(true);
   const details = el.querySelector('textarea')!;
@@ -655,7 +663,7 @@ it('accepts a US seller application without an invitation and waits for operator
   await ready({ creatorProgram: { ...program, application: pending }, countries: [] });
   expect(el.textContent).toContain('Awaiting operator review');
   expect(el.querySelector('textarea')).toBeNull();
-  expect(el.textContent).not.toContain('Start enrollment');
+  expect(el.textContent).not.toContain('Set up payouts');
 });
 
 it('says that no real money moves only in test mode', async () => {
@@ -748,7 +756,7 @@ it('offers revised applications after a decline or stale terms, never after a su
   void page.refresh();
   await answer('approved');
   expect(el.querySelector('textarea')).toBeNull();
-  expect(el.textContent).toContain('Start enrollment');
+  expect(el.textContent).toContain('Set up payouts');
 });
 
 it('returns expired creator tips and changed sales to a trusted title for a fresh quote', async () => {
@@ -1191,5 +1199,5 @@ it('shows payout recovery steps for an approved creator and refreshes readiness'
     countries: [],
   });
   expect(el.textContent).toContain('Payouts are suspended. Contact the operator for help.');
-  expect(el.textContent).not.toContain('Start enrollment');
+  expect(el.textContent).not.toContain('Set up payouts');
 });

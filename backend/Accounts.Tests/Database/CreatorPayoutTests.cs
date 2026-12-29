@@ -67,6 +67,10 @@ public partial class PostgresMarketplaceTests
         var pending = Assert.Single((await service.ListAsync("sub-operator","creators",work.Resource)).Items);
         Assert.Equal("pending",pending.Values["state"]);
         Assert.Contains("Awaiting payout enrollment",pending.Values["details"]);
+        // Who asks and where the title is, so that the reviewer can look at it.
+        var handle = (await seller.Client.GetJsonAsync("/api/workspaces")).EnumerateArray().First().Str("slug");
+        Assert.StartsWith($"@{handle} · ",pending.Values["details"]);
+        Assert.Contains($"https://app.ayrport.test/stories/{Guid.ParseExact(work.Resource[6..],"N"):D} · ",pending.Values["details"]);
         Assert.Equal("return",Assert.Single(pending.Actions));
         await seller.Client.PostJsonAsync(Market+"/enroll",new { country="US" },HttpStatusCode.OK);
         var resumed = Assert.Single((await service.ListAsync("sub-operator","creators",work.Resource)).Items);

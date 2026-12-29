@@ -11,7 +11,10 @@ public sealed class DeliveryCheckOptions
 {
     public string Url { get; init; } = "";
     public string Secret { get; init; } = "";
-    public bool Valid => Uri.TryCreate(Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+    /// <summary>Accepts an http address, for a product on the same protected private network.</summary>
+    public bool AllowPrivateHttp { get; init; }
+    public bool Valid => Uri.TryCreate(Url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || AllowPrivateHttp && uri.Scheme == Uri.UriSchemeHttp) &&
         uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
         Secret is { Length: >= 32 and <= 256 } && Secret.All(c => c is >= '!' and <= '~');
 }
@@ -96,7 +99,7 @@ public sealed class MarketplaceOptions
         if (CreatorMarketplace)
         {
             if (AcceptOrders && CreatorProducts.Any(p => !DeliveryChecks.TryGetValue(p, out var check) || !check.Valid))
-                yield return "Configure an HTTPS DeliveryChecks URL and a private key for each creator product before accepting orders.";
+                yield return "Configure an HTTPS DeliveryChecks URL (or AllowPrivateHttp) and a private key for each creator product before accepting orders.";
             if (OperatorCountry != "US" || !Permits("US", "usd", 14) ||
                 !Routes.Any(r => r.CreatorCountry == "US" && r.Currency == "usd" && r.SettlementCurrency == "usd"))
                 yield return "Creator sales require an approved US dollar settlement route for at least 14 days.";
