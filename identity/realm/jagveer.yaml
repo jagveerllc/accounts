@@ -268,6 +268,7 @@ identityProviders:
     storeToken: false
     linkOnly: false
     firstBrokerLoginFlowAlias: first broker login
+    postBrokerLoginFlowAlias: after google
     config:
       clientId: "$(env:GOOGLE_CLIENT_ID)"
       # From the vault file jagveer_google-client-secret.
@@ -984,6 +985,7 @@ authenticationFlows:
         priority: 10
         authenticatorFlow: false
       - authenticator: reset-credential-email
+        authenticatorConfig: forgot password email
         requirement: REQUIRED
         priority: 20
         authenticatorFlow: false
@@ -991,11 +993,44 @@ authenticationFlows:
         requirement: REQUIRED
         priority: 30
         authenticatorFlow: false
+  # As after a password: whoever has an authenticator app gives its code.
+  - alias: after google
+    description: The code of an authenticator app, if the account has one
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      # Without it, a sign-in fails when the condition below doesn't hold.
+      - authenticator: allow-access-authenticator
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - flowAlias: after google authenticator app
+        requirement: CONDITIONAL
+        priority: 20
+        authenticatorFlow: true
+  - alias: after google authenticator app
+    description: Only for an account that has one
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+        authenticatorFlow: false
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 20
+        authenticatorFlow: false
 authenticatorConfig:
   - alias: administrator level 1
     config: { loa-condition-level: "1", loa-max-age: "0" }
   - alias: administrator level 2
     config: { loa-condition-level: "2", loa-max-age: "0" }
+  # The new password is then used to sign in.
+  - alias: forgot password email
+    config: { force-login: "true" }
 
 # --- Roles -------------------------------------------------------------------
 # No client has roles of its own: what a person may do is in Accounts and the
