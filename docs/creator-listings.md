@@ -57,6 +57,14 @@ When an active release becomes unavailable, send `POST /v1/commerce/listings/wit
 
 Personal exports include the seller's current application, consent history and listing revisions, and the requesting buyer's purchase opportunities and order history. They omit the other party's identity. The database remains scoped to one installation, provider account and mode.
 
+## Checkout interruptions
+
+Accounts verifies the seller's effective Owner role in the title workspace and the signed buyer's current instance admission before quoting, while reserving the order, and before returning a provider URL. Both accounts must remain active with verified email. A public preview verifies only the seller. These checks apply to new sales. Existing licenses continue to use the ordinary product delivery checks.
+
+Keep the marketplace worker running. It rechecks open creator sessions locally in batches of five, with at least one minute between completed checks for a session. A busy queue can delay checks. If eligibility changes, the worker asks Stripe to expire an open session and honors an already captured payment against its original terms.
+
+When an order has no saved session ID after five minutes, the worker can retry the exact frozen Checkout request under the original idempotency key. It verifies the platform, mode, session identity, installation and order metadata before recording a recovered session. The existing inbox limits attempts. At 20 hours, automatic creation retries stop. Use the operator recovery queue to verify and link the original session, even if the listing changed. Never create a replacement manually while the original outcome is unknown.
+
 ## Local verification
 
 Run the PostgreSQL marketplace tests with the project's isolated `ACCOUNTS_TEST_POSTGRES` configuration. They use a closed provider stub. No Stripe credentials are needed.

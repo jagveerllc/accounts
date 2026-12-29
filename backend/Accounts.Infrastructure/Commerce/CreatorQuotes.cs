@@ -1,4 +1,6 @@
 using Accounts.Application.Commerce;
+using Accounts.Application.Entitlements;
+using Accounts.Domain.Workspaces;
 using Accounts.Infrastructure.Stripe;
 using Npgsql;
 
@@ -99,7 +101,54 @@ public sealed partial class MarketStore
                 offer.Amount, offer.Currency, offer.Revision, policy.Commission(offer.Amount), license, terms.TermsVersion);
             offers.Add(new(price, offer, terms, row.GetString(11)));
         }
+        await row.DisposeAsync();
+        if (offers.Count != 0)
+        {
+            var admissions = await CurrentAdmissions(db, offers.Select(o => o.Offer.CreatorSub)
+                .Concat(subject == null ? [] : [subject]), offers.Select(o => o.Offer.Product), ct);
+            offers.RemoveAll(o => !admissions.Owners.Contains((o.Offer.Product, o.Offer.CreatorSub, o.Terms.WorkspaceId)) ||
+                subject != null && !admissions.Members.Contains((o.Offer.Product, subject)));
+        }
         return offers;
+    }
+
+    private sealed class Admissions
+    {
+        public HashSet<(string Product, string Subject)> Members { get; } = [];
+        public HashSet<(string Product, string Subject, string Workspace)> Owners { get; } = [];
+    }
+
+    // Read the current role in the same transaction as reservation, after provider eligibility checks.
+    // A seller must still own this exact workspace. A buyer needs admission in at least one live workspace.
+    private async Task<Admissions> CurrentAdmissions(NpgsqlConnection db, IEnumerable<string> subjects,
+        IEnumerable<string> products, CancellationToken ct)
+    {
+        var result = new Admissions();
+        await using var cmd = Sql(db, """
+            SELECT p.product,u."Sub",w."Id",m."Role",m."JoinedAt",d."Action",d."Profile",d."CreatedAt"
+            FROM "Accounts" u JOIN "WorkspaceMembers" m ON m."AccountId"=u."Id"
+            JOIN "Workspaces" w ON w."Id"=m."WorkspaceId" AND w."DeletedAt" IS NULL
+            CROSS JOIN unnest($2::text[]) AS p(product)
+            LEFT JOIN LATERAL (
+              SELECT x."Action",x."Profile",x."CreatedAt" FROM "OperatorDecisions" x
+              WHERE x."Target"=w."Id" AND x."Scope"=$3||p.product||':'||u."Id" AND x."ReplacedAt" IS NULL
+              FOR SHARE
+            ) d ON true
+            WHERE u."Sub"=ANY($1) AND u."DeletedAt" IS NULL AND u."EmailVerified"
+            FOR SHARE OF u,m,w
+            """, subjects.Distinct().ToArray(), products.Distinct().ToArray(), InstanceMembership.Prefix);
+        await using var rows = await cmd.ExecuteReaderAsync(ct);
+        while (await rows.ReadAsync(ct))
+        {
+            if (catalog?.FindProduct(rows.GetString(0)) is not { AcceptsSales: true } product) continue;
+            var sub = rows.GetString(1);
+            var role = InstanceMembership.EffectiveRole(product, sub, Enum.Parse<WorkspaceRole>(rows.GetString(3)),
+                rows.GetDateTime(4), rows.IsDBNull(5) ? null : rows.GetString(5),
+                rows.IsDBNull(6) ? null : rows.GetString(6), rows.IsDBNull(7) ? null : rows.GetDateTime(7));
+            if (role != null) result.Members.Add((product.Key, sub));
+            if (role == WorkspaceRole.Owner) result.Owners.Add((product.Key, sub, rows.GetString(2)));
+        }
+        return result;
     }
 
     private async Task VerifyQuotedOrder(NpgsqlConnection db, string buyer, OrderTerms terms, CancellationToken ct)
@@ -119,15 +168,23 @@ public sealed partial class MarketStore
     {
         var creator = order.Terms.Creator!;
         if (!CreatorProduct(order.Terms.Offer.Product) || !CanSell(order.Terms.Offer)) return false;
-        return await Query("""
-            SELECT EXISTS (SELECT FROM market_listings l
+        await using var db = await Open(ct);
+        await using var check = Sql(db, """
+            SELECT b."Sub" FROM market_listings l
+              JOIN "Accounts" b ON b."Id"=$6 AND b."DeletedAt" IS NULL AND b."EmailVerified"
               JOIN market_seller_applications a ON a.account_id=l.owner_id AND a.status='approved'
               JOIN market_sellers s ON s.owner_id=l.owner_id AND NOT s.suspended
               JOIN "Accounts" u ON u."Id"=l.owner_id AND u."DeletedAt" IS NULL AND u."EmailVerified"
               JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
               JOIN "WorkspaceMembers" m ON m."WorkspaceId"=w."Id" AND m."AccountId"=u."Id" AND m."Role"='Owner'
-              WHERE l.id=$1 AND l.revision=$2 AND l.state='active' AND s.stripe_id=$3 AND a.terms=$4 AND a.terms_url=$5)
-            """, ct, creator.Listing, order.Terms.Offer.Revision, order.Terms.CreatorAccount,
-            _policy.CreatorTerms, _policy.CreatorTermsUrl) is true;
+              WHERE l.id=$1 AND l.revision=$2 AND l.state='active' AND s.stripe_id=$3 AND a.terms=$4 AND a.terms_url=$5
+                AND l.owner_id=$7 AND u."Sub"=$8
+            """, creator.Listing, order.Terms.Offer.Revision, order.Terms.CreatorAccount,
+            _policy.CreatorTerms, _policy.CreatorTermsUrl, order.Buyer, order.Seller, order.Terms.Offer.CreatorSub);
+        if (await check.ExecuteScalarAsync(ct) is not string buyer) return false;
+        var offer = order.Terms.Offer;
+        var admissions = await CurrentAdmissions(db, [buyer, offer.CreatorSub], [offer.Product], ct);
+        return admissions.Owners.Contains((offer.Product, offer.CreatorSub, creator.WorkspaceId)) &&
+            admissions.Members.Contains((offer.Product, buyer));
     }
 }

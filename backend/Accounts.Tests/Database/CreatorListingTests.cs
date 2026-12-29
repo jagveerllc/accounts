@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Accounts.Application.Commerce;
+using Accounts.Application.Entitlements;
+using Accounts.Domain.Entitlements;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Persistence;
 using Accounts.Tests.TestSupport;
@@ -206,5 +208,130 @@ public partial class PostgresMarketplaceTests
             .Field("line_items[0][price_data][product_data][description]"));
         Assert.False((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
         Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray());
+    }
+    private static Task InspectCreatorOrders(BillingSetup setup) => setup.Factory.WithScopeAsync(async sp =>
+    {
+        await sp.GetRequiredService<MarketStore>().ScheduleRechecks(default);
+        return true;
+    });
+
+    private static async Task<object> SelectCreatorOffer(HttpClient service, ListingRequest work, TestUser buyer, Guid attempt)
+    {
+        var request = new QuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
+        var quote = await service.PostJsonAsync(Quote, request, HttpStatusCode.OK);
+        var price = Assert.Single(quote.GetProperty("offers").EnumerateArray());
+        return new
+        {
+            offer = price.Str("id"), revision = price.GetProperty("revision").GetInt32(),
+            termsVersion = price.Str("termsVersion"), adult = true, country = "US", attempt
+        };
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_rechecks_current_roles_during_checkout_and_after_a_processed_check()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
+        await using var setup = stub.Start(db);
+        using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var creator = new TestUser(setup.Factory, "Applicant");
+        await CreatorTest.Enroll(setup, creator);
+        var team = (await creator.CreateTeamAsync("Publishers")).Str("id");
+        var live = await PublishWork(setup, service, Work(team, creator.Sub));
+        var buyer = new TestUser(setup.Factory, "Reader");
+        var personal = await buyer.PersonalIdAsync();
+        var sellerId = await creator.AccountIdAsync();
+        var buyerId = await buyer.AccountIdAsync();
+        var request = new QuoteRequest(live.Product, live.Resource, live.Version, buyer.Sub);
+        var checkout = await SelectCreatorOffer(service, live, buyer, stub.Order);
+        int revision = 0;
+        Task Limit(string account, string workspace, string? role = null) => setup.Factory.WithScopeAsync(async sp =>
+        {
+            var database = sp.GetRequiredService<AccountsDbContext>();
+            database.OperatorDecisions.Add(new OperatorDecision
+            {
+                Id = Guid.NewGuid(), Target = workspace, Scope = InstanceMembership.Scope(live.Product, account),
+                Action = role == null ? "deny" : "allow", Profile = role, Actor = "operator", Reason = "Role changed",
+                Revision = ++revision, CreatedAt = setup.Factory.Time.GetUtcNow().UtcDateTime.AddMinutes(1)
+            });
+            return await database.SaveChangesAsync();
+        });
+
+        // The operator limits the seller after the initial API check, while the payout provider answers.
+        stub.BeforeResponse = call => call.Path.EndsWith("/external_accounts", StringComparison.Ordinal)
+            ? Limit(sellerId, team, "member") : Task.CompletedTask;
+        await buyer.Client.PostJsonAsync(Market + "/checkout", checkout, HttpStatusCode.Conflict);
+        Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM market_orders"));
+        Assert.Empty((await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray());
+        await db.ScalarAsync("""UPDATE "OperatorDecisions" SET "ReplacedAt"=now() WHERE "ReplacedAt" IS NULL""");
+
+        // A buyer loses admission while Checkout itself opens. Keep the mapping but withhold the URL.
+        stub.BeforeResponse = call => call.Path == "/v1/checkout/sessions" ? Limit(buyerId, personal) : Task.CompletedTask;
+        await buyer.Client.PostJsonAsync(Market + "/checkout", checkout, HttpStatusCode.Conflict);
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders WHERE session_id='cs_story'"));
+        Assert.Empty((await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray());
+        stub.BeforeResponse = null;
+        await db.ScalarAsync("""UPDATE "OperatorDecisions" SET "ReplacedAt"=now() WHERE "ReplacedAt" IS NULL""");
+        await InspectCreatorOrders(setup);
+        Assert.True(await Process(setup));
+        Assert.False(stub.Expired);
+
+        await db.ScalarAsync("""UPDATE "Accounts" SET "EmailVerified"=false WHERE "Sub"='sub-applicant'""");
+        Assert.Empty((await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray());
+        await db.ScalarAsync("""UPDATE "Accounts" SET "EmailVerified"=true WHERE "Sub"='sub-applicant'""");
+        await Limit(sellerId, team, "viewer");
+        await db.ScalarAsync("UPDATE market_inbox SET processed_at=now()-interval '2 minutes' WHERE event_id LIKE 'close-listing-%'");
+        await InspectCreatorOrders(setup);
+        Assert.True(await Process(setup));
+        Assert.True(stub.Expired);
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders WHERE closed"));
+    }
+
+    [PostgresFact]
+    public async Task CreatorListing_recovers_only_the_frozen_checkout_inside_the_idempotency_window()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
+        await using var setup = stub.Start(db);
+        using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var creator = new TestUser(setup.Factory, "Applicant");
+        await CreatorTest.Enroll(setup, creator);
+        var live = await PublishWork(setup, service, Work(await creator.PersonalIdAsync(), creator.Sub));
+        var buyer = new TestUser(setup.Factory, "Reader");
+        await buyer.MeAsync();
+        var checkout = await SelectCreatorOffer(service, live, buyer, stub.Order);
+        stub.BeforeResponse = call => call.Path == "/v1/checkout/sessions"
+            ? throw new HttpRequestException("Checkout response lost") : Task.CompletedTask;
+        await buyer.Client.PostJsonAsync(Market + "/checkout", checkout, HttpStatusCode.BadGateway);
+        stub.BeforeResponse = null;
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders WHERE session_id IS NULL"));
+        await service.PostJsonAsync(Listings, live with { Action = "price", Amount = 2499 }, HttpStatusCode.OK);
+        await InspectCreatorOrders(setup);
+        Assert.False(await Process(setup));
+        await db.ScalarAsync("UPDATE market_orders SET created_at=now()-interval '6 minutes'");
+        await InspectCreatorOrders(setup);
+        await InspectCreatorOrders(setup);
+        Assert.True(await Process(setup));
+        Assert.True(stub.Expired);
+        var calls = stub.Calls.Where(c => c.Path == "/v1/checkout/sessions").ToList();
+        Assert.Equal(2, calls.Count);
+        Assert.Equal(calls[0], calls[1]);
+        Assert.Equal("2000", calls[1].Field("line_items[0][price_data][unit_amount]"));
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders WHERE session_id='cs_story' AND closed"));
+        Assert.False(await Process(setup));
+
+        // A second recovery waited in the inbox until the safe retry deadline had passed.
+        await db.ScalarAsync("""
+            INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms,created_at)
+            SELECT gen_random_uuid(),buyer,seller,product,resource,kind,offer,terms,now()-interval '19 hours'
+            FROM market_orders
+            """);
+        await InspectCreatorOrders(setup);
+        await db.ScalarAsync("UPDATE market_orders SET created_at=now()-interval '21 hours' WHERE session_id IS NULL");
+        Assert.True(await Process(setup));
+        await InspectCreatorOrders(setup);
+        Assert.False(await Process(setup));
+        Assert.Equal(2, stub.Calls.Count(c => c.Path == "/v1/checkout/sessions"));
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='resolve-session'"));
     }
 }

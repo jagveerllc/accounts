@@ -10,24 +10,29 @@ public sealed partial class MarketStore
     {
         await Query("DELETE FROM market_permits WHERE expires_at<=now()",ct);
         await Query("DELETE FROM market_quotes WHERE expires_at<=now()",ct);
-        // Expire stale creator sessions through the existing worker. A racing paid session keeps its frozen terms.
+        // Watch a bounded set of unpaid creator sessions. Re-arm completed checks only, preserving
+        // the delay and attempt count of work already running, awaiting retry or held for review.
         await Query("""
             INSERT INTO market_inbox(event_id,order_id)
-            SELECT 'close-listing-' || o.id::text,o.id FROM market_orders o
-            JOIN market_listings l ON l.id=(o.terms->'creator'->>'listing')::uuid
-            LEFT JOIN market_seller_applications a ON a.account_id=l.owner_id
-            LEFT JOIN "WorkspaceMembers" m ON m."AccountId"=l.owner_id AND m."WorkspaceId"=l.workspace_id
-            LEFT JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
-            LEFT JOIN market_sellers s ON s.owner_id=l.owner_id AND NOT s.suspended
-            WHERE NOT o.closed AND o.session_id IS NOT NULL
-              AND (l.state<>'active' OR l.revision<>(o.terms->'offer'->>'revision')::int
-                OR a.status IS DISTINCT FROM 'approved' OR NOT $1 OR NOT (l.product=ANY($2))
-                OR a.terms<>$3 OR a.terms_url<>$4 OR m."Role" IS DISTINCT FROM 'Owner'
-                OR w."Id" IS NULL OR s.stripe_id IS DISTINCT FROM o.terms->>'creatorAccount')
+            SELECT 'close-listing-'||o.id::text,o.id FROM market_orders o
+            LEFT JOIN market_inbox i ON i.event_id='close-listing-'||o.id::text
+            WHERE NOT o.closed AND o.terms ? 'creator' AND o.session_id IS NOT NULL
+              AND (i.event_id IS NULL OR i.processed_at<=now()-interval '1 minute')
               AND NOT EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id)
-            ON CONFLICT DO NOTHING
-            """, ct, _policy.CreatorMarketplace && _policy.AcceptOrders, _policy.CreatorProducts,
-            _policy.CreatorTerms, _policy.CreatorTermsUrl);
+            ORDER BY i.processed_at NULLS FIRST,o.created_at LIMIT 5
+            ON CONFLICT(event_id) DO UPDATE SET processed_at=NULL,retry_at=now(),attempts=0,received_at=now()
+              WHERE market_inbox.processed_at<=now()-interval '1 minute'
+            """, ct);
+        // A lost response must not strand a sales reservation after the seller reprices it.
+        // The event ID, the inbox retry ceiling and the dispatch-time deadline all bound replay.
+        await Query("""
+            INSERT INTO market_inbox(event_id,order_id)
+            SELECT 'recover-creator-'||o.id::text,o.id FROM market_orders o
+            WHERE NOT o.closed AND o.terms ? 'creator' AND o.session_id IS NULL
+              AND o.created_at<=now()-interval '5 minutes' AND o.created_at>now()-interval '20 hours'
+              AND NOT EXISTS (SELECT FROM market_inbox WHERE event_id='recover-creator-'||o.id::text)
+            ORDER BY o.created_at LIMIT 5 ON CONFLICT DO NOTHING
+            """, ct);
         // Unmatched reversals may belong to ordinary workspace billing. A later first
         // receipt still reads the full Stripe charge including all historical adjustments.
         await Query("""
@@ -171,6 +176,34 @@ public sealed partial class MarketStore
               AND attempts>=20 AND retry_at<=now() RETURNING event_id)
             INSERT INTO market_audit(actor,action,reference) SELECT $2,'retry-event',event_id FROM retry RETURNING seq
             """,ct,eventId,actor) is long;
+
+    // Stripe retains idempotency keys for at least 24 hours. Leave a four-hour margin, including
+    // for jobs that waited in the inbox. Beyond it, only an operator can correlate an existing ID.
+    private async Task<string?> ReplayCreatorCheckout(Order order, MarketplaceStripe stripe, CancellationToken ct)
+    {
+        if (_policy.Live || order.Terms.Creator == null || order.Terms.Offer.Recurring || await Query("""
+            SELECT id FROM market_orders WHERE id=$1 AND NOT closed AND session_id IS NULL
+              AND created_at<=now()-interval '5 minutes' AND created_at>now()-interval '20 hours'
+              AND NOT EXISTS (SELECT FROM market_payments WHERE order_id=$1)
+            """, ct, order.Id) == null) return null;
+
+        // Rebuild exactly the frozen provider request, even after a repricing. Never expose its URL.
+        var response = await stripe.Checkout(order.Id, order.Terms, ct);
+        return MarketplaceStripe.Text(response, "id") ?? throw new InvalidDataException("Missing recovered session ID.");
+    }
+
+    private async Task BindReplayedSession(Guid order, string session, CancellationToken ct)
+    {
+        if (await Query("""
+            WITH mapped AS (
+              UPDATE market_orders SET session_id=$2,inspect_at=now()+interval '1 hour'
+              WHERE id=$1 AND NOT closed AND session_id IS NULL RETURNING id)
+            INSERT INTO market_audit(actor,action,reference)
+              SELECT 'system','confirm-session',id::text FROM mapped RETURNING seq
+            """, ct, order, session) == null &&
+            await Query("SELECT id FROM market_orders WHERE id=$1 AND session_id=$2", ct, order, session) == null)
+            throw new InvalidDataException("Recovered checkout identity changed.");
+    }
 
     public async Task<bool> RecoverCheckout(string actor, Guid orderId, string sessionId,
         MarketplaceStripe stripe, CancellationToken ct)

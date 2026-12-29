@@ -110,13 +110,18 @@ public sealed class InstanceMembership
             _decisions.GetValueOrDefault((workspaceId, Scope(instance.Key, _accountId))));
 
     internal static WorkspaceRole? EffectiveRole(CatalogProduct instance, string subject, WorkspaceRole shared,
-        DateTime joinedAt, OperatorDecision? decision)
+        DateTime joinedAt, OperatorDecision? decision) =>
+        EffectiveRole(instance, subject, shared, joinedAt, decision?.Action, decision?.Profile, decision?.CreatedAt);
+
+    /// <summary>Apply the same rule to a projection read under the commerce transaction's row locks.</summary>
+    public static WorkspaceRole? EffectiveRole(CatalogProduct instance, string subject, WorkspaceRole shared,
+        DateTime joinedAt, string? action, string? profile, DateTime? decidedAt)
     {
         if (subject.Length == 0 || instance.CommerceState == "retired") return null;
-        if (decision?.Action == "deny") return null;
-        if (decision?.Action == "allow" && decision.CreatedAt >= joinedAt)
+        if (action == "deny") return null;
+        if (action == "allow" && decidedAt >= joinedAt)
         {
-            var limited = decision.Profile switch
+            var limited = profile switch
             {
                 "viewer" => WorkspaceRole.Viewer,
                 "member" => WorkspaceRole.Member,
