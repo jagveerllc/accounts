@@ -66,6 +66,8 @@ public sealed class ProfileSupportTests
         Assert.Equal("{\"owner\":true}", (await client.PostJsonAsync(path, request, HttpStatusCode.OK)).GetRawText());
         Assert.Equal("{\"owner\":false}", (await client.PostJsonAsync(path, request with { subject = other.Sub }, HttpStatusCode.OK)).GetRawText());
         Assert.False((await client.PostJsonAsync(path,
+            request with { workspaceId = await other.PersonalIdAsync() }, HttpStatusCode.OK)).GetProperty("owner").GetBoolean());
+        Assert.True((await client.PostJsonAsync(path,
             request with { workspaceId = await owner.PersonalIdAsync() }, HttpStatusCode.OK)).GetProperty("owner").GetBoolean());
         const string check = "/internal/support/v1/accounts/independent";
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(check, request)).StatusCode);

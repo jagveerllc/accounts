@@ -45,7 +45,7 @@ public static class SupportOwnershipEndpoints
                     await (from w in db.Workspaces.AsNoTracking()
                            join m in db.Members on w.Id equals m.WorkspaceId
                            join a in db.Accounts on m.AccountId equals a.Id
-                           where w.Id == request.WorkspaceId && w.Kind == WorkspaceKind.Team && w.DeletedAt == null &&
+                           where w.Id == request.WorkspaceId && w.DeletedAt == null &&
                                  m.Role == WorkspaceRole.Owner && a.Sub == request.Subject && a.DeletedAt == null
                            select w.Id).AnyAsync(ct);
                 return Results.Ok(new { owner });

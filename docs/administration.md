@@ -175,7 +175,7 @@ without forwarding or synchronization. Each endpoint is absent unless its own ke
 Keep the endpoints private, restrict ingress to the relevant service and protect the link in transit. Use HTTPS.
 `ProfileSupport:AllowPrivateHttp` is only for an independently protected private network.
 
-* `POST /internal/support/v1/{instance}/owns` checks current Team ownership. It receives
+* `POST /internal/support/v1/{instance}/owns` checks current Personal or Team workspace ownership. It receives
   `{subject, workspaceId}` and returns only `{owner}`.
 * `POST /internal/support/v1/{instance}/independent` verifies a current signed-in account is outside
   the named live workspace. It receives the same shape and returns only `{independent}`.
