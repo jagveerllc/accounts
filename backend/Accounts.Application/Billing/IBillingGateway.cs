@@ -9,7 +9,12 @@ namespace Accounts.Application.Billing;
 /// <param name="CatalogItem">The <c>catalog_item</c> metadata the bootstrap sets (kept when a lookup key moves to a new price).</param>
 public sealed record StripePrice(
     string Id, string? LookupKey, string Currency, long? UnitAmountCents, decimal? UnitAmountDecimal, string? Interval,
-    bool Metered, bool Active, string? CatalogItem, string? ManagedBy = null);
+    bool Metered, bool Active, string? CatalogItem, string? ManagedBy = null,
+    string? ProductId = null, long? IntervalCount = null, string? MeterId = null)
+{
+    public static string ProductFor(string product, string? installationId = null) =>
+        installationId == null ? "jagveer_" + product.Replace('-', '_') : $"accounts.{installationId}.{product}";
+}
 
 public sealed record StripeSubscriptionItem(
     string Id, StripePrice Price, long Quantity, DateTime? CurrentPeriodStart, DateTime? CurrentPeriodEnd);

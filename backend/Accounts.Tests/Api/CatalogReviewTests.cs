@@ -194,6 +194,21 @@ public sealed class CatalogReviewTests
             db.WorkspaceBillings.Add(billing);
             await db.SaveChangesAsync();
             await Assert.ThrowsAsync<InvalidOperationException>(() => evidence.ReconcileAsync(db, release, now, now, "test", default));
+            var monthly = evidence.Prices.Single(p => p.LookupKey == "chaox_pro_monthly");
+            var meter = evidence.Prices.First(p => p.Metered);
+            foreach (var bad in new[]
+            {
+                monthly with { IntervalCount = 3 }, monthly with { ProductId = "wrong" },
+                monthly with { MeterId = source.MeterId }, meter with { MeterId = "mtr_other" },
+                meter with { MeterId = null }, meter with { ProductId = monthly.ProductId }
+            })
+            {
+                var invalid = evidence with
+                {
+                    Subscriptions = [occupied], Prices = evidence.Prices.Select(p => p.Id == bad.Id ? bad : p).ToArray()
+                };
+                await Assert.ThrowsAsync<InvalidOperationException>(() => invalid.ReconcileAsync(db, release, now, now, "test", default));
+            }
             var changed = evidence with { Subscriptions = [occupied with { Items = [new("price_new_chaox_price", 1)] }] };
             await Assert.ThrowsAsync<InvalidOperationException>(() => changed.ReconcileAsync(db, release, now, now, "test", default));
         });
@@ -219,6 +234,13 @@ public sealed class CatalogReviewTests
             Assert.Throws<InvalidOperationException>(() => blocked.Factory.CreateClient());
         }
         await Write(evidence);
+        settings["App:Environment"] = "Production";
+        await using (var production = Restart(2))
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => production.Factory.CreateClient());
+            Assert.Contains("Catalog activation mode", error.Message);
+        }
+        settings.Remove("App:Environment");
         await Blocked(0);
         await Blocked(16);
         await Write(evidence with { Prices = evidence.Prices.Skip(1).ToArray() });

@@ -38,11 +38,15 @@ public sealed class SubscriptionSync
     {
         var items = new List<PlanItem>();
         string? onDemandItem = null;
+        string? meterInterval = null;
         BillingInterval? interval = null;
         foreach (var item in subscription.Items)
         {
             if (_prices.IsOnDemand(item.Price))
             {
+                if (_prices.Pinned && onDemandItem != null)
+                    throw new BillingProviderException("A subscription has more than one metered line.");
+                meterInterval = item.Price.Interval;
                 onDemandItem = item.Id;
                 continue;
             }
@@ -56,6 +60,9 @@ public sealed class SubscriptionSync
             interval ??= definition.Interval;
         }
 
+        if (_prices.Pinned && onDemandItem != null && (interval == null ||
+            meterInterval != (interval == BillingInterval.Monthly ? "month" : "year")))
+            throw new BillingProviderException("The metered line does not match the purchased interval.");
         if (items.Count > 0)
         {
             try
@@ -85,16 +92,22 @@ public sealed class SubscriptionSync
     }
 
     /// <summary>The subscription's licensed items with their Stripe item IDs, for computing changes.</summary>
-    public IReadOnlyList<PlanChanges.CurrentItem> CurrentItems(StripeSubscription subscription) =>
-        subscription.Items
+    public IReadOnlyList<PlanChanges.CurrentItem> CurrentItems(StripeSubscription subscription)
+    {
+        if (_prices.Pinned) Map(subscription);
+        return subscription.Items
             .Where(i => !_prices.IsOnDemand(i.Price))
             .Select(i => (Item: i, Definition: _prices.ItemFor(i.Price)))
             .Where(x => x.Definition is not null)
             .Select(x => new PlanChanges.CurrentItem(x.Item.Id, x.Definition!, x.Item.Quantity))
             .ToList();
+    }
 
-    public (string ItemId, string PriceId)? OnDemandItem(StripeSubscription subscription) =>
-        subscription.Items.FirstOrDefault(i => _prices.IsOnDemand(i.Price)) is { } item ? (item.Id, item.Price.Id) : null;
+    public (string ItemId, string PriceId)? OnDemandItem(StripeSubscription subscription)
+    {
+        if (_prices.Pinned) Map(subscription);
+        return subscription.Items.FirstOrDefault(i => _prices.IsOnDemand(i.Price)) is { } item ? (item.Id, item.Price.Id) : null;
+    }
 
     /// <summary>
     /// Re-reads <paramref name="subscriptionId"/> and records it when it belongs on this row. Returns the outcome

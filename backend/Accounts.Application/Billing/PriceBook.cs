@@ -6,7 +6,7 @@ namespace Accounts.Application.Billing;
 
 /// <summary>
 /// The catalog's lookup keys resolved to Stripe prices (and the on-demand meter), cached for the process and
-/// refreshed periodically (<see cref="PriceBookRefreshWorker"/>). A failed refresh keeps the last good prices.
+/// refreshed periodically (<see cref="PriceBookRefreshWorker"/>). A failed refresh clears prices when activation pins are in force.
 /// Readiness fails outside Development while a key is missing (<c>BillingHealthCheck</c>).
 /// </summary>
 public sealed class PriceBook
@@ -30,6 +30,7 @@ public sealed class PriceBook
         IReadOnlyDictionary<string, StripePrice> Prices, string? MeterId, IReadOnlyList<string> Missing, DateTime LoadedAt);
 
     internal ProductCatalog Catalog => _catalog;
+    internal bool Pinned => _runtime?.Pins != null;
 
     /// <summary>When the prices were last loaded, or null before the first success.</summary>
     public DateTime? LoadedAt => _snapshot?.LoadedAt;
@@ -55,6 +56,13 @@ public sealed class PriceBook
         if (!Owned(price) || key != null && tag != null && key != tag)
             return null;
         var item = key ?? tag;
+        if (_runtime?.Pins is { } pins)
+        {
+            // Retired prices can lose their lookup key on Stripe. Only the exact approved ID and terms may survive.
+            if (item is { Retired: true } && price.LookupKey == null)
+                price = price with { LookupKey = item.Key };
+            return item != null && pins.Approves(_catalog, price) ? item : null;
+        }
         return item is { Custom: true } && !Matches(price, item) ? null : item;
     }
 
@@ -68,11 +76,15 @@ public sealed class PriceBook
         price.UnitAmountCents * 10_000 == item.UnitAmountMicros;
 
     /// <summary>True when <paramref name="price"/> is one of the catalog's on-demand prices.</summary>
-    public bool IsOnDemand(StripePrice price) =>
-        Owned(price) && _catalog.Billing.OnDemand is { } onDemand &&
-        (price.LookupKey is { } key && onDemand.PriceKeys.Values.Contains(key) ||
-         onDemand.PriceKeys.Values.Any(k => Find(k)?.Id == price.Id) ||
-         price.Metered && price.CatalogItem is { } item && onDemand.PriceKeys.Values.Contains(item));
+    public bool IsOnDemand(StripePrice price)
+    {
+        if (!Owned(price) || _catalog.Billing.OnDemand is not { } onDemand) return false;
+        if (_runtime?.Pins is { } pins)
+            return price.Metered && pins.Approves(_catalog, price);
+        return price.LookupKey is { } key && onDemand.PriceKeys.Values.Contains(key) ||
+            onDemand.PriceKeys.Values.Any(k => Find(k)?.Id == price.Id) ||
+            price.Metered && price.CatalogItem is { } item && onDemand.PriceKeys.Values.Contains(item);
+    }
 
     /// <summary>Loads the prices once if they never loaded (first use before the refresh worker ran).</summary>
     public async Task EnsureLoadedAsync(IBillingGateway gateway, CancellationToken cancellationToken)
@@ -81,7 +93,7 @@ public sealed class PriceBook
             await RefreshAsync(gateway, cancellationToken);
     }
 
-    /// <summary>Resolves every lookup key. Returns false (keeping the old prices) when Stripe can't be reached.</summary>
+    /// <summary>Resolves every lookup key. Returns false when Stripe can't be reached.</summary>
     public async Task<bool> RefreshAsync(IBillingGateway gateway, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -92,7 +104,7 @@ public sealed class PriceBook
             if (_runtime?.Pins is { } pins && (fetched.Count != keys.Count ||
                 fetched.Select(p => p.LookupKey).Distinct().Count() != keys.Count ||
                 fetched.Any(p => p.LookupKey == null || !keys.Contains(p.LookupKey) ||
-                    pins.PriceIds.GetValueOrDefault(p.LookupKey) != p.Id || !CatalogPins.Matches(_catalog, p, true))))
+                    !pins.Approves(_catalog, p))))
                 throw new InvalidOperationException("Live prices differ from the active catalog receipt.");
             var prices = fetched
                 .Where(p => p.LookupKey is not null && p.Active && Owned(p))
@@ -132,7 +144,7 @@ public sealed class PriceBook
         {
             if (_runtime?.Pins != null) _snapshot = null;
             LastError = ex.Message;
-            _logger.LogWarning(ex, "Could not load prices from Stripe; keeping the previous ones");
+            _logger.LogWarning(ex, "Could not load prices from Stripe");
             return false;
         }
         finally

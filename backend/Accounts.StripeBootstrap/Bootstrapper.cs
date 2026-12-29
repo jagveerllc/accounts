@@ -83,7 +83,7 @@ public sealed class Bootstrapper
     }
 
     public static string ProductId(string product, string? installationId = null) =>
-        installationId == null ? "jagveer_" + product.Replace('-', '_') : $"accounts.{installationId}.{product}";
+        StripePrice.ProductFor(product, installationId);
 
     private static string Manager(BootstrapOptions options) =>
         options.Catalog.InstallationId is { } id ? $"{ManagedBy}/{id}" : ManagedBy;

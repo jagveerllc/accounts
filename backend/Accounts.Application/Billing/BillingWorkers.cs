@@ -61,6 +61,7 @@ public sealed class PriceBookOptions
 public sealed class BillingWorker : LeasedWorker
 {
     private readonly BillingOptions _options;
+    private readonly ReconcileAbandonedCheckoutsCommand _abandoned = new();
 
     public BillingWorker(IServiceScopeFactory scopes, IOptions<BillingOptions> options, ILogger<BillingWorker> logger)
         : base(scopes, logger)
@@ -81,6 +82,7 @@ public sealed class BillingWorker : LeasedWorker
         IRequest<int>[] steps =
         [
             new CloseSalesCommand(),
+            _abandoned,
             new ApplyPendingChangesCommand(),
             new EnforcePaidSeatsCommand(),
             new ResolveDuplicateSubscriptionsCommand(),

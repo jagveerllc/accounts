@@ -41,7 +41,7 @@ public sealed record CatalogEvidence(int Version, CommercialScope Scope, DateTim
         Check(Prices.Length == expected.Count && Prices.All(p => p != null && p.LookupKey != null &&
             expected.Remove(p.LookupKey) && p.Id.StartsWith("price_", StringComparison.Ordinal) && p.Id.Length > 6 &&
             p.Id.Length <= 255 && p.Id.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') &&
-            CatalogPins.Matches(catalog, p, !billing.Items.TryGetValue(p.LookupKey, out var item) || !item.Retired)) &&
+            CatalogPins.Matches(catalog, p, MeterId, !billing.Items.TryGetValue(p.LookupKey, out var item) || !item.Retired)) &&
             Prices.Select(p => p.Id).Distinct().Count() == Prices.Length);
         Check(billing.OnDemand == null ? MeterId == null : MeterId is { Length: > 4 and <= 255 } &&
             MeterId.StartsWith("mtr_", StringComparison.Ordinal) && MeterId.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'));
@@ -91,20 +91,27 @@ public sealed record SubscriptionPrice(string PriceId, int Quantity);
 /// <summary>Runtime binding used for every subsequent Stripe price refresh, including legacy products.</summary>
 public sealed record CatalogPins(string EvidenceDigest, string? MeterId, Dictionary<string, string> PriceIds)
 {
-    public static bool Matches(ProductCatalog catalog, StripePrice price, bool active)
+    public bool Approves(ProductCatalog catalog, StripePrice price) =>
+        price.LookupKey is { } key && PriceIds.TryGetValue(key, out var id) && id == price.Id &&
+        Matches(catalog, price, MeterId, catalog.Billing.FindItem(key)?.Retired != true);
+
+    internal static bool Matches(ProductCatalog catalog, StripePrice price, string? meterId, bool active)
     {
         var key = price.LookupKey;
         var billing = catalog.Billing;
         var owner = catalog.InstallationId is { } id ? $"accounts-stripe-bootstrap/{id}" : "accounts-stripe-bootstrap";
         if (key == null || price.ManagedBy != owner || price.CatalogItem != key || price.Currency != billing.Currency ||
             active && !price.Active || price.UnitAmountCents is not > 0 ||
+            price.IntervalCount != (price.Interval == null ? (long?)null : 1) ||
+            (price.Metered ? meterId == null || price.MeterId != meterId : price.MeterId != null) ||
             price.UnitAmountDecimal != null && price.UnitAmountDecimal != price.UnitAmountCents) return false;
+        bool Product(string product) => price.ProductId == StripePrice.ProductFor(product, catalog.InstallationId);
         static string Term(BillingInterval interval) => interval == BillingInterval.Monthly ? "month" : "year";
         if (billing.FindItem(key) is { } plan)
-            return !price.Metered && price.Interval == Term(plan.Interval) && price.UnitAmountCents == plan.UnitAmountMicros / 10_000m;
+            return Product(plan.Product) && !price.Metered && price.Interval == Term(plan.Interval) && price.UnitAmountCents == plan.UnitAmountMicros / 10_000m;
         if (billing.CreditPacks.TryGetValue(key, out var pack))
-            return !price.Metered && price.Interval == null && price.UnitAmountCents == pack.PriceMicros / 10_000m;
-        return price.Metered && price.UnitAmountCents == 1 &&
+            return Product("credit") && !price.Metered && price.Interval == null && price.UnitAmountCents == pack.PriceMicros / 10_000m;
+        return Product("on-demand") && price.Metered && price.UnitAmountCents == 1 &&
             billing.OnDemand?.PriceKeys.Any(pair => pair.Value == key && price.Interval == Term(pair.Key)) == true;
     }
 }

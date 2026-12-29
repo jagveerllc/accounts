@@ -154,10 +154,12 @@ internal static class AdministrationEndpoints
         {
             var key = app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey;
             var mode = options.Catalog.Environment == "production" ? "live" : "test";
+            var environment = app.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+            if (options.Catalog.Activation != null && (mode == "live") != (environment.Environment == AppEnvironment.Production))
+                throw new InvalidOperationException("Catalog activation mode does not match the application environment.");
             if (options.Catalog.Activation != null && mode == "live")
             {
-                var environment = app.Services.GetRequiredService<IOptions<AppOptions>>().Value;
-                if (environment.Environment != AppEnvironment.Production || app.Environment.IsDevelopment() ||
+                if (app.Environment.IsDevelopment() ||
                     !Uri.TryCreate(environment.PublicUrl, UriKind.Absolute, out var url) || url.IsLoopback ||
                     url.Scheme != Uri.UriSchemeHttps || !key.StartsWith("rk_live_", StringComparison.Ordinal))
                     throw new InvalidOperationException("Live activation needs production HTTPS and a restricted live credential.");

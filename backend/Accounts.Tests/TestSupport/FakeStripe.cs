@@ -23,14 +23,17 @@ public sealed class FakeStripe : IBillingGateway
         _time = time;
         foreach (var item in catalog.Items.Values)
             Prices[item.Key] = new StripePrice($"price_{item.Key}", item.Key, "usd", item.UnitAmountMicros / 10_000, null,
-                item.Interval == Accounts.Domain.Billing.BillingInterval.Yearly ? "year" : "month", false, true, item.Key);
+                item.Interval == Accounts.Domain.Billing.BillingInterval.Yearly ? "year" : "month", false, true, item.Key,
+                ProductId: StripePrice.ProductFor(item.Product), IntervalCount: 1);
         foreach (var pack in catalog.CreditPacks.Values)
-            Prices[pack.Key] = new StripePrice($"price_{pack.Key}", pack.Key, "usd", pack.PriceMicros / 10_000, null, null, false, true, pack.Key);
+            Prices[pack.Key] = new StripePrice($"price_{pack.Key}", pack.Key, "usd", pack.PriceMicros / 10_000, null, null, false, true, pack.Key,
+                ProductId: StripePrice.ProductFor("credit"));
         if (catalog.OnDemand is { } onDemand)
         {
             foreach (var (interval, key) in onDemand.PriceKeys)
                 Prices[key] = new StripePrice($"price_{key}", key, "usd", 1, null,
-                    interval == Accounts.Domain.Billing.BillingInterval.Yearly ? "year" : "month", true, true, key);
+                    interval == Accounts.Domain.Billing.BillingInterval.Yearly ? "year" : "month", true, true, key,
+                    ProductId: StripePrice.ProductFor("on-demand"), IntervalCount: 1, MeterId: "mtr_on_demand");
             MeterId = "mtr_on_demand";
         }
     }

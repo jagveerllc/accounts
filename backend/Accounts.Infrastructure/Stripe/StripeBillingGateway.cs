@@ -134,11 +134,11 @@ public sealed class StripeBillingGateway : IBillingGateway
 
     public async Task<bool> ExpireCheckoutSessionAsync(string id, CancellationToken cancellationToken)
     {
-        if (await CallUnless(() => _client.V1.Checkout.Sessions.ExpireAsync(id, null, null, cancellationToken), DoneOrGone) is not null)
-            return true;
-        // Not open any more: expired already (fine) or completed (a subscription is on its way).
-        var session = await CallOrNull(() => _client.V1.Checkout.Sessions.GetAsync(id, null, null, cancellationToken));
-        return session is null || session.Status == "expired";
+        // A missing session or failed expiry request is not proof that the buyer abandoned Checkout.
+        var session = await CallUnless(() => _client.V1.Checkout.Sessions.ExpireAsync(id, null, null, cancellationToken), DoneOrGone)
+            ?? await CallOrNull(() => _client.V1.Checkout.Sessions.GetAsync(id, null, null, cancellationToken));
+        return session is { Status: "expired", PaymentStatus: "unpaid", SubscriptionId: null, PaymentIntentId: null }
+            && session.Id == id;
     }
 
     public async Task<IReadOnlyList<string>> ListOpenCheckoutSessionsAsync(string customerId, CancellationToken cancellationToken)
@@ -477,7 +477,8 @@ public sealed class StripeBillingGateway : IBillingGateway
     private static StripePrice Map(Price price) =>
         new(price.Id, price.LookupKey, price.Currency ?? "usd", price.UnitAmount, price.UnitAmountDecimal, price.Recurring?.Interval,
             price.Recurring?.UsageType == "metered", price.Active, price.Metadata?.GetValueOrDefault("catalog_item"),
-            price.Metadata?.GetValueOrDefault("managed_by"));
+            price.Metadata?.GetValueOrDefault("managed_by"), price.ProductId ?? price.Product?.Id,
+            price.Recurring?.IntervalCount, price.Recurring?.Meter);
 
     private static StripeSubscription Map(Subscription subscription)
     {

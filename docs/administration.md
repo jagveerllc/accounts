@@ -109,14 +109,19 @@ drain pending work and stop all old replicas first. Do not mix old and new proce
    nullable `meterId`, `prices` and `subscriptions`. Include the full [StripePrice](../backend/Accounts.Application/Billing/IBillingGateway.cs)
    for every licensed key, including retired keys, credit pack and metered price. Use decimal cents for
    `unitAmountDecimal` or null. Include the original `catalog_item` and `managed_by` metadata as
-   `catalogItem` and `managedBy`. Verify meter attachment separately. Each live subscription contains
+   `catalogItem` and `managedBy`. Include Stripe's `productId`, recurring `intervalCount` (1 or null for a
+   one-time purchase) and the price's own `meterId` (null for unmetered prices). The meter on each usage
+   price must match the verified top-level ID. Each live subscription contains
    `id`, `customerId`, `workspaceId`, provider `status`, `cancelAtPeriodEnd`, UTC period `start` and
    `end`, nullable `onDemandItemId` and `meterPriceId`, and licensed `items` with `priceId` and `quantity`.
    Omit customer names, addresses, payment methods and credentials. The input cap is 16 MiB.
 3. At or after the approved effective time run the following offline check against the pinned predecessor.
    Use a read-only database role with SELECT on `CatalogJournal`, `WorkspaceBillings` and
    `DuplicateSubscriptions`. The export must be at most 15 minutes old. Resolve pending checkout,
-   subscription changes, retained transitions and duplicate cleanup first.
+   subscription changes, retained transitions and duplicate cleanup first. A checkout deadline only schedules
+   verification. The expiry webhook and billing worker re-read Stripe and clear confirmed expired, unpaid
+   subscription sessions belonging to the workspace and customer. Missing sessions and delayed payments
+   remain pending. Reconcile completed sessions through the original completion event before release.
 
    ```sh
    scripts/catalog-review reconcile proposal.json provider.json
@@ -124,7 +129,9 @@ drain pending work and stop all old replicas first. Do not mix old and new proce
 
 4. Independently compare the returned digests with the approved proposal and the SHA-256 of the raw
    export. Mount the exact candidate as the new `Catalog:Path` and the export read-only. Keep the original
-   scope and grants. Add the following under `Administration:Catalog`, replacing all example values.
+   scope and grants. Production activation requires `App:Environment=Production`, a production catalog,
+   public HTTPS and a restricted live key. Test activation requires a nonproduction app and test key.
+   Add the following under `Administration:Catalog`, replacing all example values.
 
    ```yaml
    Activation:
@@ -137,7 +144,10 @@ drain pending work and stop all old replicas first. Do not mix old and new proce
 5. Start a single replica. Accounts repeats reconciliation under transaction locks and appends a new
    baseline sequence. Its receipt contains the digest, meter ID and price bindings without customer data.
    Confirm readiness and compare `GET /api/config` → `settings.catalogRevision` to the checked revision.
-   An active price or meter mismatch makes refreshed prices unavailable. Remove the export mount and
+   An active price or meter mismatch makes refreshed prices unavailable. Subscription synchronization
+   requires the pinned ID and exact terms for each licensed and metered line. An inactive retired price
+   remains valid only for its original ID and terms, with its original catalog metadata. Failed mappings
+   leave grants intact and the webhook pending for retry. Remove the export mount and
    `EvidenceFile` after success, retain the three pins on every restart, and apply the approved evidence
    disposal schedule. Redeploying the same release is idempotent. Removing review or reverting the catalog
    cannot bypass the active marker. A subsequent release requires a new review against this baseline.

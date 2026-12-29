@@ -111,6 +111,7 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
         {
             var outcome = e.Type switch
             {
+                "checkout.session.expired" => await ExpiredCheckoutAsync(e, cancellationToken),
                 "checkout.session.completed" or "checkout.session.async_payment_succeeded" => await CheckoutAsync(e, cancellationToken),
                 "customer.subscription.created" or "customer.subscription.updated" or "customer.subscription.deleted" =>
                     await SubscriptionAsync(e, e.ObjectId, null, cancellationToken),
@@ -151,6 +152,20 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
     {
         _logger.LogInformation("Trial of subscription {SubscriptionId} (workspace {WorkspaceId}) ends soon", e.ObjectId, e.WorkspaceId);
         return await RecordAsync(e, "logged", cancellationToken);
+    }
+
+    private async Task<string> ExpiredCheckoutAsync(StripeEventInfo e, CancellationToken ct)
+    {
+        var session = e.ObjectId == null ? null : await _gateway.GetCheckoutSessionAsync(e.ObjectId, ct);
+        if (session is not { Mode: "subscription", Status: "expired", ClientReferenceId: { } workspace } ||
+            session.Id != e.ObjectId || !await _db.WorkspaceBillings.AsNoTracking()
+                .AnyAsync(b => b.WorkspaceId == workspace && b.CheckoutSessionId == session.Id, ct))
+            return await RecordAsync(e, "ignored", ct);
+        return await _db.WithLockedBillingAsync(workspace, async billing =>
+        {
+            if (await IsProcessedAsync(e.Id, ct)) return "duplicate";
+            return await RecordAsync(e, AbandonedCheckout.Clear(billing, session) ? "checkout-expired" : "ignored", ct);
+        }, ct);
     }
 
     private async Task<string> CheckoutAsync(StripeEventInfo e, CancellationToken cancellationToken)
@@ -222,7 +237,8 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
                     (await _gateway.GetInvoiceAsync(paidInvoiceId, cancellationToken))?.PaidThrough(subscriptionId, billing.CurrentPeriodStart) is { } paid)
                     billing.MarkPaidThrough(paid);
             }
-            if (completedSessionId is not null && billing.CheckoutSessionId == completedSessionId)
+            if (completedSessionId is not null && billing.CheckoutSessionId == completedSessionId &&
+                result is "applied" or "duplicate-pending" or DeletedWorkspaceSubscriptions.Unwanted)
                 billing.ClearCheckout();
             _db.ProcessedStripeEvents.Add(ProcessedStripeEvent.Create(e.Id, e.Type, result, Now));
             await _db.SaveChangesAsync(cancellationToken);
