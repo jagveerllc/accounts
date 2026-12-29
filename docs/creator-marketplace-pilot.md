@@ -1,7 +1,6 @@
 # Creator marketplace pilot acceptance
 
-**Test installations only.** A pass covers the specific release and installation tested. Accounts rejects
-`CreatorMarketplace=true` with `Live=true`. Keep that guard in place. Use synthetic people, works and
+**Run this in Stripe test mode.** A pass covers the specific release and installation tested. Use synthetic people, works and
 bank details. Never attach a live key, account, webhook destination or database to this exercise.
 
 ## Prepare the installation
@@ -12,16 +11,16 @@ bank details. Never attach a live key, account, webhook destination or database 
    Administration, product databases and object versions together. Rehearse both clean install and upgrade.
 2. Run the [PostgreSQL suite](creator-listings.md#local-verification) and the marketplace options and
    gateway tests. Confirm the database tests actually ran. Run `node --test scripts/marketplace.test.mjs`
-   to check rejection of live creator configuration. Verify a mismatched platform or installation fails closed.
+   to check the configuration rules. Verify a mismatched platform or installation fails closed.
 3. Generate and pin the [review manifest](administration.md#creator-applications-listings-and-policy)
    for the deployed modules. Check creators, balances, marketplace and remedies against the reviewed
-   permissions in **both** services. Prepare two independent staff pairs for the appeal test. A mismatched pin, missing
+   permissions in **both** services. Prepare two independent staff pairs for the appeal test, or one [sole operator](administration.md#one-operator). A mismatched pin, missing
    grant, revoked reviewer, conflicted reviewer and self-approval must each prevent the affected action.
    Check legacy operator routes are disabled. Log approval and rejection references.
-4. For each eligible product, use a separate service identity and [private delivery callback](creator-marketplace.md#recheck-delivery-before-a-test-checkout).
+4. For each eligible product, use a separate service identity and [private delivery callback](creator-marketplace.md#recheck-delivery-before-a-checkout).
    Verify rotation with orders paused. The retired key must fail. Inspect sanitized proxy and application
-   logs for leaks. For Ayrport enable creator sales on a migrated API and use one replica for process-local
-   visitor limits. Read samples and full assets from the actual test storage. A stored inventory alone
+   logs for leaks. For Ayrport enable creator sales on a migrated API. Each replica counts a visitor's
+   downloads for itself, so use one to test the limits. Read samples and full assets from the actual test storage. A stored inventory alone
    cannot detect a missing bucket object.
 
 ## Exercise the buyer and seller paths
@@ -115,7 +114,6 @@ Recheck after draining test work. Keep a restricted record with UTC time, build 
 test method, expected and observed outcomes, evidence links, residual limitations and named engineering,
 finance, support and privacy sign-offs. Repeat affected checks after changes.
 
-**Live collection remains blocked even after a pass.** A separate release needs provider and legal review
-of the seller of record, rights, age and location verification beyond declarations, fraud controls,
+**A pass doesn't replace the review before [going live](creator-marketplace.md#go-live)** of the seller of record, rights, age and location verification beyond declarations, fraud controls,
 consumer disclosures, statutory refunds, appeals, tax registration, collection, remittance and reporting,
 unclaimed balances and privacy obligations in each jurisdiction.

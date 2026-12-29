@@ -7,7 +7,7 @@ public sealed partial class MarketStore
     public async Task RequestSupport(string buyer, Guid order, string? reason, string? message, int revision,
         CancellationToken ct)
     {
-        if (!_policy.CreatorMarketplace || _policy.Live)
+        if (!_policy.CreatorMarketplace)
             throw DomainException.NotFound("order-not-found","This creator order is unavailable.");
         if (reason is not ("delivery" or "purchase" or "appeal" or "details") ||
             message?.Trim() is not { Length: >= 10 and <= 500 } note || message.Length > 500 ||

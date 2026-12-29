@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Accounts.Application.Administration;
 using Accounts.Tests.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Accounts.Tests.Database;
@@ -95,6 +97,86 @@ public partial class PostgresMarketplaceTests
         Assert.Empty((await Cases("sub-finance")).Items);
         Assert.Single((await Cases("sub-support")).Items, i => i.Actions.Contains("respond"));
         Assert.DoesNotContain((await Cases("sub-support")).Items, i => i.Actions.Contains("resolve"));
+    }
+
+    [PostgresFact]
+    public async Task One_operator_runs_the_marketplace_alone_with_their_own_works_too()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(alone: true), Open = true };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var lead = new TestUser(setup.Factory, "operator");
+        await lead.MeAsync();
+        var service = new ProviderRequests(setup.Factory);
+        await service.ManifestAsync(lead.Sub);
+        async Task<AdminItem> Find(string resource, string target, string action) =>
+            (await service.ListAsync(lead.Sub, resource, target)).Items.Single(i => i.Actions.Contains(action));
+        async Task Decide(string resource, string target, string action, string? answer = null)
+        {
+            var row = await Find(resource, target, action);
+            (await service.SendAsync(lead.Sub, $"{resource}.{action}", new AdminChange(row.Id, row.Revision, "Checked", Guid.NewGuid(),
+                answer == null ? null : new() { ["response"] = answer }))).EnsureSuccessStatusCode();
+            var review = await Find(resource, target, "approve");
+            (await service.SendAsync(lead.Sub, resource + ".approve",
+                new AdminChange(review.Id, review.Revision, "Checked again", Guid.NewGuid()))).EnsureSuccessStatusCode();
+        }
+
+        foreach (var seller in new[] { new TestUser(setup.Factory, "Applicant"), lead })
+        {
+            stub.Seller = seller == lead ? "acct_lead" : "acct_creator";
+            await seller.Client.PostJsonAsync(Market + "/apply", CreatorTest.Application(), HttpStatusCode.OK);
+            await Decide("creators", await seller.AccountIdAsync(), "admit");
+            await seller.Client.PostJsonAsync(Market + "/enroll", new { country = "US" }, HttpStatusCode.OK);
+            var work = Work(await seller.PersonalIdAsync(), seller.Sub) with { Resource = "game-" + seller.Sub };
+            await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
+            await Decide("creators", work.Resource, "accept");
+            Assert.Equal("approved", (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("state"));
+        }
+
+        Assert.True(Options(alone: true, live: false).Valid());
+        Assert.True(Options(alone: false, live: true).Valid());
+        Assert.True(Options(alone: true, live: true).Valid());
+        AdministrationOptions Options(bool alone, bool live) => new()
+        {
+            Enabled = true, ManageMarketplace = true, SoleOperator = alone,
+            SigningKey = CreatorTest.Settings()["Administration:SigningKey"]!,
+            Grants = [new() { Subject = lead.Sub, Permissions = ["marketplace.read"] }],
+            LiveMarketplace = live ? new()
+            {
+                InstallationId = "example", PlatformAccount = "acct_example", ApprovalId = "approval-1", Actions = ["refund"]
+            } : null
+        };
+    }
+
+    [PostgresFact]
+    public async Task One_operator_answers_an_appeal_against_their_own_decision()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        var (_, buyer, _) = await PayCreator(setup, stub, client);
+        var path = $"{Market}/orders/{stub.Order}/support";
+        await buyer.Client.PostJsonAsync(path, new { reason = "delivery", message = "It stopped opening.", revision = 0 }, HttpStatusCode.Accepted);
+        setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator = true;
+        var service = new ProviderRequests(setup.Factory);
+        await service.ManifestAsync("sub-operator");
+        async Task Resolve(string answer)
+        {
+            async Task<AdminItem> Find(string action) => (await service.ListAsync("sub-operator", "remedies", stub.Order.ToString()))
+                .Items.Single(i => i.Actions.Contains(action));
+            var row = await Find("resolve");
+            (await service.SendAsync("sub-operator", "remedies.resolve", new AdminChange(row.Id, row.Revision, "Checked", Guid.NewGuid(),
+                new() { ["response"] = answer }))).EnsureSuccessStatusCode();
+            var review = await Find("approve");
+            (await service.SendAsync("sub-operator", "remedies.approve",
+                new AdminChange(review.Id, review.Revision, "Checked again", Guid.NewGuid()))).EnsureSuccessStatusCode();
+        }
+        await Resolve("It is available again.");
+        await buyer.Client.PostJsonAsync(path, new { reason = "appeal", message = "A chapter is missing.", revision = 2 }, HttpStatusCode.Accepted);
+        await Resolve("The chapter is restored.");
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_support_cases WHERE status='final' AND responder=approver"));
     }
 
     [PostgresFact]

@@ -2,7 +2,7 @@
 
 This is an opt-in feature for an Accounts installation of your own. Keep live sales and transfers disabled until the release and payment checks below have passed. Existing Jagveer subscriptions, free installations and operator grants do not require creator commerce.
 
-This page covers operator-configured offers. For self-service applications, creator-set prices and reviewed listings, follow the [creator marketplace guide](creator-marketplace.md). That extension is limited to test installations.
+This page covers operator-configured offers. For self-service applications, creator-set prices and reviewed listings, follow the [creator marketplace guide](creator-marketplace.md).
 
 ## Choose a deployment
 
@@ -12,7 +12,7 @@ Use separate test and live databases, issuers, credentials and webhook destinati
 
 1. Prepare an [installation of your own](self-hosting.md) with Stripe billing and a private set of operator subjects. Review the [existing billing setup](billing.md), including the operator's own workspace subscription prices.
 2. Copy [marketplace.example.json](../deploy/marketplace.example.json) into the operator directory. Use the same installation ID. The people who review payments are the installation's operators (`Operator:Subjects`). Supply the platform account, operator country and matching publishable key. The example switches are off, its routes unapproved and its offers disabled.
-3. Keep the restricted API key and webhook signing secret in the existing runtime secret store. The restricted key needs the existing billing permissions plus platform profile, connected accounts and external account reads, account creation, sessions and links, transfer and reversal writes, and access to payments, invoices, refunds, disputes, balance transactions and payout history. Review the exact sandbox permissions in Stripe. Never paste a secret into the marketplace JSON, rendered files or source checkout.
+3. Keep the restricted API key and webhook signing secret in the existing runtime secret store. Its permissions are in [billing.md](billing.md#2-restricted-key). Never paste a secret into the marketplace JSON, rendered files or source checkout.
 4. Register the platform webhook events listed in `HandleStripeEventCommandHandler.HandledTypes` in [StripeEvents.cs](../backend/Accounts.Application/Billing/StripeEvents.cs). Include expiration, asynchronous payment success and failure, refunds and dispute updates. The existing verifier checks Stripe signatures. Connected-account events cannot drive workspace subscriptions. The worker periodically reads payout history separately.
 5. Configure an approved test route, creator subject and product resource. For static offers, enrollment requires an operator-configured offer for that exact subject and a compatible payout currency. Keep the offer disabled while vetting the creator. Existing creators retain access to their payout dashboard when their last offer is retired. Enable `Enabled` first. Complete embedded onboarding before opening orders. Separate `AcceptOrders` and `ReleaseTransfers` so sales can be paused independently from settlement. Turning off transfers also pauses automatic recoveries. Existing paid access, webhook intake, charge reconciliation and support remain active during a pause.
 6. Use the same settings for Compose and Helm. These commands validate and render files locally.

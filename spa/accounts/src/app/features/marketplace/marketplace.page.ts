@@ -29,6 +29,7 @@ import { WorkspaceStore } from '@/core/services/workspace.store';
 import { CreatorApplication, canApply } from './creator-application';
 import { MarketplaceOperator } from './marketplace-operator';
 import { canViewSupport, OrderSupport, supportAction } from './order-support';
+import { SellerStatement } from './seller-statement';
 
 interface StripeSession {
   create(name: string): HTMLElement;
@@ -88,7 +89,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
 
 @Component({
   selector: 'app-marketplace-page',
-  imports: [RouterLink, CreatorApplication, MarketplaceOperator, OrderSupport],
+  imports: [RouterLink, CreatorApplication, MarketplaceOperator, OrderSupport, SellerStatement],
   template: `
     <div class="page page-narrow">
       <header class="page-header">
@@ -118,9 +119,11 @@ export function stripeDestination(link: string, checkout: boolean): string {
       }
       @if (store(); as data) {
         @if (data.creatorProgram; as program) {
-          <p class="notice notice-info">
-            Creator marketplace test mode. No real payments or payouts. Use test information only.
-          </p>
+          @if (data.test) {
+            <p class="notice notice-info">
+              Creator marketplace test mode. No real payments or payouts. Use test information only.
+            </p>
+          }
           <nav class="page-actions mt-4" aria-label="Marketplace">
             <a
               class="btn"
@@ -195,6 +198,29 @@ export function stripeDestination(link: string, checkout: boolean): string {
                     <p class="hint mt-2">
                       Stripe shows the final total including any applicable tax before payment.
                     </p>
+                    @if (offer.kind !== 'tip') {
+                      <!-- Some states want this apart from every other term. -->
+                      <div class="mt-4 text-sm">
+                        <label class="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            class="mt-1"
+                            #license
+                            [disabled]="busy() || !data.acceptOrders || !offer.license"
+                            [checked]="licensed() === offer"
+                            (change)="licensed.set(license.checked ? offer : null)"
+                          />
+                          I am buying a license to use this work here, not the work itself. It ends
+                          with a refund, and can end if I break the terms or the title has to be
+                          taken down.
+                        </label>
+                        @if (terms) {
+                          <a class="link" target="_blank" rel="noopener noreferrer" [href]="terms"
+                            >Read the full license terms (opens in a new tab)</a
+                          >
+                        }
+                      </div>
+                    }
                     <label class="mt-4 flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -567,6 +593,16 @@ export function stripeDestination(link: string, checkout: boolean): string {
                 >
                   Verification and account details
                 </button>
+                @if (data.creatorProgram) {
+                  <button
+                    class="btn btn-secondary"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="connect('documents')"
+                  >
+                    Tax forms
+                  </button>
+                }
                 <button
                   class="btn btn-secondary"
                   type="button"
@@ -576,8 +612,17 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   Open Stripe Express
                 </button>
               </div>
+              @if (data.creatorProgram) {
+                <p class="hint mt-3">
+                  If your earnings call for a 1099, it appears under Tax forms in January. Keep your
+                  tax details up to date under Verification and account details.
+                </p>
+              }
             }
           </section>
+          @if (data.creator && data.creatorProgram) {
+            <app-seller-statement />
+          }
         }
         @if (data.admin && !operatorDelegated) {
           <app-marketplace-operator (reauthenticate)="signIn()" />
@@ -602,6 +647,8 @@ export class MarketplacePage implements OnDestroy {
   private session?: StripeSession;
   private destroyed = false;
   private readonly config = inject(APP_CONFIG).settings;
+  protected readonly terms = inject(APP_CONFIG).customization.links.find((l) => l.key === 'terms')
+    ?.url;
   readonly operatorDelegated = !!this.config.marketplaceDelegated || !!this.config.supportOrigin;
   readonly enabled = this.config.marketplace;
   readonly support = this.config.supportOrigin;
@@ -617,6 +664,7 @@ export class MarketplacePage implements OnDestroy {
     );
   });
   readonly accepted = signal<MarketplaceOffer | null>(null);
+  readonly licensed = signal<MarketplaceOffer | null>(null);
   readonly canViewSupport = canViewSupport;
   private libraryAfter?: string;
   readonly library = signal<MarketplaceOrder[] | null>(null);
@@ -694,6 +742,7 @@ export class MarketplacePage implements OnDestroy {
     this.recentOrders();
     this.chosen.set('');
     this.accepted.set(null);
+    this.licensed.set(null);
     this.store.set(null);
     this.store.set(await firstValueFrom(this.api.store()));
     if (!this.store()?.creator) this.closeSession();
@@ -859,7 +908,12 @@ export class MarketplacePage implements OnDestroy {
   }
 
   agreed(offer: MarketplaceOffer): boolean {
-    return !offer.termsVersion || (!!offer.license && this.accepted() === offer);
+    return (
+      !offer.termsVersion ||
+      (!!offer.license &&
+        this.accepted() === offer &&
+        (offer.kind === 'tip' || this.licensed() === offer))
+    );
   }
 
   readonly money = formatMoney;
@@ -905,6 +959,7 @@ export class MarketplacePage implements OnDestroy {
         const app = this.config.products.find((product) => product.key === offer.product);
         if (creator) {
           this.accepted.set(null);
+          this.licensed.set(null);
           this.store.set(null);
         }
         this.message.set(
@@ -996,7 +1051,8 @@ export class MarketplacePage implements OnDestroy {
     });
   }
 
-  connect(): Promise<void> {
+  /** Stripe's own views: the seller's account with its payouts, or only their tax forms. */
+  connect(view: 'account' | 'documents' = 'account'): Promise<void> {
     const data = this.store();
     if (!data?.creator) return Promise.resolve();
     return this.run(async () => {
@@ -1013,12 +1069,12 @@ export class MarketplacePage implements OnDestroy {
           }
         },
       });
-      this.embedded().nativeElement.replaceChildren(
-        this.session.create('notification-banner'),
-        this.session.create('account-onboarding'),
-        this.session.create('account-management'),
-        this.session.create('payouts')
-      );
+      const session = this.session;
+      const parts =
+        view === 'documents'
+          ? ['documents']
+          : ['notification-banner', 'account-onboarding', 'account-management', 'payouts'];
+      this.embedded().nativeElement.replaceChildren(...parts.map((name) => session.create(name)));
     });
   }
 

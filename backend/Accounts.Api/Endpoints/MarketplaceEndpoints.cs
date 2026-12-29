@@ -64,7 +64,7 @@ public static class MarketplaceEndpoints
             var creatorOffers = await store.CreatorOffersAsync(sub, ct);
             return Results.Ok(new
             {
-                admin, o.PublishableKey, o.AcceptOrders, o.RefundDays,
+                admin, o.PublishableKey, o.AcceptOrders, o.RefundDays, test = !o.Live,
                 creatorProgram = await store.CreatorProgramAsync(http.AccountId(),ct),
                 creator = enrolled?.StripeId != null && !enrolled.Suspended,
                 payoutStatus = await store.CreatorPayoutStatusAsync(enrolled,approvedSeller,ct),
@@ -85,6 +85,9 @@ public static class MarketplaceEndpoints
 
         signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
+
+        signed.MapGet("/statement", async (HttpContext http, MarketStore store, CancellationToken ct) =>
+            Results.Ok(await store.StatementAsync(http.AccountId(), ct)));
 
         if (app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value.CreatorMarketplace)
             signed.MapPost("/apply", async (SellerApplication request, HttpContext http, MarketStore store, CancellationToken ct) =>

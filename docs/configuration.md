@@ -203,7 +203,7 @@ keys. A failed refresh later keeps the last prices. In Development it reports De
 
 ### Creator marketplace
 
-Off by default, and off on the hosted service. [marketplace.md](marketplace.md) explains how to set it up; start from
+Off by default. [marketplace.md](marketplace.md) explains how to set it up; start from
 [marketplace.example.json](../deploy/marketplace.example.json). With `Marketplace:Enabled=false` its routes, worker
 and Stripe client don't exist and the other keys aren't checked. When it's on, startup stops and names every key
 that's wrong. In the chart the section goes into `config.extraAppSettings.Marketplace`.
@@ -223,6 +223,7 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 | `Marketplace:Offers:{id}` | | What is for sale: `Product`, `Resource`, `Label`, `Kind` (`sale`, `tip`, `monthly`, `yearly`), `CreatorSub`, `Currency`, `Amount` in minor units, `Revision`, `Enabled`. |
 | `Marketplace:SaleFees:{currency}`, `Marketplace:TipFees:{currency}` | | The operator's fee: `BasisPoints` and a `Minimum` in minor units. Every currency offered needs one. |
 | `Marketplace:MinimumPurchase:{currency}` | | The lowest price an offer may have, in minor units. |
+| `Marketplace:TaxTasks` | `[]` | Returns and forms that the operator files, for [Tax tasks](administration.md#tax-tasks): `Id`, `Label`, `Region` (`US-WA`, or empty for a form about creators), `From` (the first of a month), `Months` (1, 3 or 12) and `DueDays` after the end of a period. |
 
 ## Catalog
 

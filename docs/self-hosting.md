@@ -197,8 +197,8 @@ passwords is locked out by Keycloak already, and Accounts limits the requests to
 
 [configuration.md](configuration.md) has every setting of Accounts, [instances.md](instances.md) who gets into which app,
 and [marketplace.md](marketplace.md) the sale of single works, which is off by default.
-The optional [self-service creator marketplace](creator-marketplace.md) requires delegated staff review,
-compatible product instances and an isolated Stripe test installation.
+The optional [self-service creator marketplace](creator-marketplace.md) requires delegated staff review
+and compatible product instances.
 
 ## Optional operator console and Support
 

@@ -73,7 +73,7 @@ public sealed class IdentityProviderTests
     }
 
     [Fact]
-    public async Task A_sole_operator_approves_their_own_request_but_not_about_themselves()
+    public async Task A_sole_operator_approves_their_own_request_about_themselves_too()
     {
         var settings = ProviderRequests.Settings(new AdministrationGrant
         {
@@ -83,20 +83,22 @@ public sealed class IdentityProviderTests
         await using var factory = new AccountsApiFactory(settings);
         var owner = new TestUser(factory, "owner");
         var lead = new TestUser(factory, "lead");
-        var (id, own) = (await owner.PersonalIdAsync(), await lead.PersonalIdAsync());
+        await lead.MeAsync();
         var api = new ProviderRequests(factory);
         await api.ManifestAsync(lead.Sub);
         async Task<AdminItem> Find(string target, string key) =>
             (await api.ListAsync(lead.Sub, "profiles", target)).Items.Single(i => i.Id == key);
 
-        var request = Change(await Find(id, id));
-        (await api.SendAsync(lead.Sub, "profiles.hide", request)).EnsureSuccessStatusCode();
-        Assert.Equal("Visible", (await Find(id, id)).Values["state"]);
-        var waiting = await Find(id, request.RequestId.ToString("N"));
-        Assert.Equal(["approve", "reject"], waiting.Actions);
-        (await api.SendAsync(lead.Sub, "profiles.approve", Change(waiting))).EnsureSuccessStatusCode();
-        Assert.NotEqual("Visible", (await Find(id, id)).Values["state"]);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(lead.Sub, "profiles.hide", Change(await Find(own, own)))).StatusCode);
+        foreach (var profile in new[] { await owner.PersonalIdAsync(), await lead.PersonalIdAsync() })
+        {
+            var request = Change(await Find(profile, profile));
+            (await api.SendAsync(lead.Sub, "profiles.hide", request)).EnsureSuccessStatusCode();
+            Assert.Equal("Visible", (await Find(profile, profile)).Values["state"]);
+            var waiting = await Find(profile, request.RequestId.ToString("N"));
+            Assert.Equal(["approve", "reject"], waiting.Actions);
+            (await api.SendAsync(lead.Sub, "profiles.approve", Change(waiting))).EnsureSuccessStatusCode();
+            Assert.NotEqual("Visible", (await Find(profile, profile)).Values["state"]);
+        }
 
         AdministrationOptions Options(Action<AdministrationOptions> change)
         {
@@ -110,8 +112,8 @@ public sealed class IdentityProviderTests
         }
         Assert.True(Options(_ => { }).Valid());
         Assert.False(Options(o => o.Grants = [.. o.Grants, new() { Subject = "sub-clerk", Permissions = ["profiles.read"] }]).Valid());
-        Assert.False(Options(o => o.ManageMarketplace = true).Valid());
-        Assert.False(Options(o => o.Catalog.Environment = "production").Valid());
+        Assert.True(Options(o => o.ManageMarketplace = true).Valid());
+        Assert.True(Options(o => o.Catalog.Environment = "production").Valid());
         Assert.False(new AdministrationOptions { SoleOperator = true }.Valid());
     }
 

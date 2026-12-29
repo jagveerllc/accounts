@@ -47,12 +47,14 @@ internal static class AdministrationEndpoints
             services.AddScoped<IAdministrationResource, CreatorResource>();
             services.AddScoped<IAdministrationResource, CreatorBalanceResource>();
             services.AddScoped<IAdministrationResource, CreatorRemedyResource>();
+            services.AddScoped<IAdministrationResource, TaxResource>();
         }
         // This guard runs before the catalog baseline and the irreversible Support retirement marker,
         // even when workers are off or a test deployment points at a live database.
         if (settings is { Enabled: true, ManageMarketplace: true })
         {
             services.AddHostedService<MarketplaceBinding>();
+            services.AddScoped<MarketplaceNotices>();
             services.AddScoped<IAdministrationResource, MarketplaceResource>();
         }
         if (settings is { Enabled: true, ReviewCatalog: true })

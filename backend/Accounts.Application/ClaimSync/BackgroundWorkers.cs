@@ -1,5 +1,6 @@
 using Accounts.Application.Abstractions;
 using Accounts.Application.Accounts;
+using Accounts.Application.Commerce;
 using Accounts.Application.Common;
 using Accounts.Application.Connectors;
 using Accounts.Application.Entitlements;
@@ -190,6 +191,7 @@ public sealed class MaintenanceWorker : LeasedWorker
             ("old activity entries deleted", false, () => mediator.Send(new PruneWorkspaceActivityCommand(), cancellationToken)),
             ("ended invitations and invite links deleted", false, () => mediator.Send(new PruneEndedInvitationsCommand(), cancellationToken)),
             ("moderators told about waiting reports", false, () => mediator.Send(new RemindModeratorsCommand(), cancellationToken)),
+            ("operators told about waiting marketplace work", false, () => mediator.Send(new RemindOperatorsCommand(), cancellationToken)),
             ("closed cases without their copy and reports", true, () => mediator.Send(new PruneReportsCommand(BatchSize), cancellationToken)),
             ("old changes of deleted profiles forgotten", false, () => mediator.Send(new PruneProfileChangesCommand(), cancellationToken)),
             ("expired connector grants deleted", true, () => mediator.Send(new PruneExpiredConnectorsCommand(BatchSize), cancellationToken))

@@ -26,11 +26,10 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
 
     public async Task VerifyDelegationAsync(CancellationToken ct)
     {
-        // Only an unbound test installation may initialize. Open rechecks the winner of any concurrent claim.
-        await using var connection = await Open(ct, requireExisting: _policy.Live);
+        await using var connection = await Open(ct);
     }
 
-    private async Task<NpgsqlConnection> Open(CancellationToken ct, bool requireExisting = false)
+    private async Task<NpgsqlConnection> Open(CancellationToken ct)
     {
         var db = new NpgsqlConnection(database.Value.ConnectionString);
         try
@@ -41,7 +40,9 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 SELECT installation=$1 AND platform=$2 AND live=$3 FROM market_binding
                 """,_policy.InstallationId,_policy.PlatformAccount,_policy.Live);
             var bound = await check.ExecuteScalarAsync(ct);
-            if (bound == null && !requireExisting && !(_policy.Live && administration?.Value.ManageMarketplace == true))
+            // With delegated review, a live installation is claimed only as its approval names it.
+            if (bound == null && (!_policy.Live || administration?.Value is not { ManageMarketplace: true } review ||
+                review.LiveMarketplace?.Matches(_policy) == true))
             {
                 await using var claim = Sql(db,"""
                     INSERT INTO market_binding(singleton,installation,platform,live) VALUES(true,$1,$2,$3)
@@ -164,7 +165,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 throw DomainException.Conflict("order-exists","This Checkout Session has ended. Refresh your orders.");
             }
         }
-        var session = await provider.Checkout(id, terms, ct);
+        var session = await provider.Checkout(id, terms, await BuyerEmailAsync(buyer, terms, ct), ct);
         var sessionId = MarketplaceStripe.Text(session,"id") ?? throw new InvalidDataException();
         if (await Query("""
             UPDATE market_orders SET session_id=$2 WHERE id=$1 AND (session_id IS NULL OR session_id=$2)
@@ -181,6 +182,9 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             return url;
         }
     }
+
+    private async Task<string?> BuyerEmailAsync(string buyer, OrderTerms terms, CancellationToken ct) => terms.Creator == null ? null :
+        await Query("""SELECT "Email" FROM "Accounts" WHERE "Id"=$1 AND "EmailVerified" AND "Email"<>''""", ct, buyer) as string;
 
     private async Task<object?> ReserveOrder(Guid id, string buyer, Enrolled seller, string offerId,
         OrderTerms terms, CancellationToken ct)

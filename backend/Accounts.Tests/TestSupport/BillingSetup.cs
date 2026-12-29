@@ -80,10 +80,13 @@ public sealed class BillingSetup : IAsyncDisposable
         return await Factory.CreateClient().SendAsync(request);
     }
 
+    /// <summary>Events say that they are about real money.</summary>
+    public bool LiveEvents { get; set; }
+
     /// <summary>Sends a signed event and returns the handler's outcome.</summary>
     public async Task<string> SendEventAsync(string type, object dataObject, string? id = null)
     {
-        var (payload, signature) = FakeStripe.Event(id ?? NextEventId(), type, dataObject, Factory.Time);
+        var (payload, signature) = FakeStripe.Event(id ?? NextEventId(), type, dataObject, Factory.Time, live: LiveEvents);
         var body = await ApiExtensions.ReadAsync(await PostEventAsync(payload, signature), HttpStatusCode.OK);
         return body.Str("outcome");
     }

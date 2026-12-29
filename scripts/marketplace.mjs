@@ -52,9 +52,9 @@ export function configureMarketplace(files, policy) {
     requireField(Array.isArray(products) && new Set(products).size === products.length &&
       products.every(p => id(p) && Object.hasOwn(input.instances, p)), 'creator products');
     if (enabled) {
-      requireField(policy.Enabled && !policy.Live && products.length && policy.OperatorCountry === 'US' &&
+      requireField(policy.Enabled && products.length && policy.OperatorCountry === 'US' &&
         policy.Routes.some(r => r.Approved && r.CreatorCountry === 'US' && r.Currency === 'usd' &&
-          r.SettlementCurrency === 'usd' && r.MaxDelayDays >= 14), 'creator test route');
+          r.SettlementCurrency === 'usd' && r.MaxDelayDays >= 14), 'creator route');
     }
   }
   for (const fees of [policy.SaleFees, policy.TipFees]) {

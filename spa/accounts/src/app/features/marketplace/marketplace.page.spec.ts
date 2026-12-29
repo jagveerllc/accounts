@@ -658,6 +658,53 @@ it('accepts a US seller application without an invitation and waits for operator
   expect(el.textContent).not.toContain('Start enrollment');
 });
 
+it('says that no real money moves only in test mode', async () => {
+  const { page, el, ready, settle } = setup({ view: 'sell' });
+  await ready({ creatorProgram: program, test: true });
+  expect(el.textContent).toContain('No real payments or payouts');
+  void page.refresh();
+  await settle();
+  await ready({ creatorProgram: program, test: false });
+  expect(el.textContent).not.toContain('No real payments or payouts');
+});
+
+it('shows a creator their sales by month and opens only the tax forms', async () => {
+  const { page, el, ready, http, settle } = setup({ view: 'sell' });
+  await ready({
+    creatorProgram: { ...program, application: { ...pending, status: 'approved' } },
+    creator: true,
+    test: false,
+  });
+  const month = {
+    month: '2026-12',
+    kind: 'sale',
+    region: 'US-WA',
+    currency: 'usd',
+    payments: 2,
+    net: 4000,
+    tax: 422,
+    returned: 0,
+    share: 3424,
+  };
+  http
+    .expectOne(base + '/statement')
+    .flush([month, { ...month, kind: 'tip', region: null, payments: 1, net: 500, tax: 0 }]);
+  await settle();
+  const rows = [...el.querySelectorAll('app-seller-statement tbody tr')].map((row) =>
+    [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim())
+  );
+  expect(rows).toEqual([
+    ['December 2026', 'Sales', 'US-WA', '2', '$40.00', '$4.22', '$0.00', '$34.24'],
+    ['December 2026', 'Tips', 'None due', '1', '$5.00', '$0.00', '$0.00', '$34.24'],
+  ]);
+  const connect = vi.spyOn(page, 'connect').mockResolvedValue();
+  const button = [...el.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('Tax forms')
+  );
+  button!.click();
+  expect(connect).toHaveBeenCalledWith('documents');
+});
+
 it('requires the current policy and agreement address before submitting', async () => {
   const { page, http, ready } = setup({ view: 'sell' });
   await ready({ creatorProgram: program });
@@ -724,6 +771,7 @@ it('returns expired creator tips and changed sales to a trusted title for a fres
     await ready({ offers: [{ ...listed, kind, resource, artifactType: 'story' }] });
     const item = page.offers()[0];
     page.accepted.set(item);
+    page.licensed.set(item);
     const checkout = page.checkout(item);
     http
       .expectOne(base + '/checkout')
@@ -747,7 +795,12 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   expect(el.textContent).toContain(listed.license);
   await page.checkout(page.offers()[0]);
   http.expectNone(base + '/checkout');
-  el.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+  const [license, adult] = el.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  expect(license.closest('label')?.textContent).toContain('license to use this work');
+  license.click();
+  await settle();
+  expect(button().disabled).toBe(true);
+  adult.click();
   await settle();
   expect(button().disabled).toBe(false);
   button().click();
@@ -1115,12 +1168,13 @@ it('shows a creator the separate deductions, earnings and transfer timing', asyn
 });
 
 it('shows payout recovery steps for an approved creator and refreshes readiness', async () => {
-  const { page, el, ready } = setup({ view: 'sell' });
+  const { page, el, ready, http } = setup({ view: 'sell' });
   const approved = {
     creatorProgram: { ...program, application: { ...pending, status: 'approved' } },
     creator: true,
   };
   await ready({ ...approved, payoutStatus: 'needs-attention' });
+  http.expectOne(base + '/statement').flush([]);
   expect(el.textContent).toContain('New sales and tips are on hold');
   expect(el.textContent).toContain('Verification and account details');
   void page.refresh();

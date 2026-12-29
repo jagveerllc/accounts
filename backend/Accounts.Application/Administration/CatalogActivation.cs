@@ -26,7 +26,6 @@ public sealed class CatalogActivation
         entries.All(e => e.Scope == proposal.Scope.Key && e.Proposal == proposal.Id &&
             !string.IsNullOrWhiteSpace(e.Actor) && e.RequestId != Guid.Empty) &&
         entries[0].Document == proposal.Encode() && entries.Skip(1).All(e => e.Document == null) &&
-        entries.Take(3).All(e => e.Actor != entries[3].Actor) &&
         entries.Zip(entries.Skip(1)).All(pair => pair.First.RecordedAt <= pair.Second.RecordedAt) &&
         entries[3].RecordedAt < proposal.EffectiveAt.UtcDateTime;
 

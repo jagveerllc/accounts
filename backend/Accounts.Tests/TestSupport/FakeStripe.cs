@@ -575,7 +575,7 @@ public sealed class FakeStripe : IBillingGateway
 
     /// <summary>A signed webhook request body and <c>Stripe-Signature</c> header, as Stripe sends them.</summary>
     public static (string Payload, string Signature) Event(
-        string id, string type, object dataObject, TimeProvider time, string secret = WebhookSecret, TimeSpan? age = null)
+        string id, string type, object dataObject, TimeProvider time, string secret = WebhookSecret, TimeSpan? age = null, bool live = false)
     {
         var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
@@ -583,7 +583,7 @@ public sealed class FakeStripe : IBillingGateway
             ["object"] = "event",
             ["api_version"] = Accounts.Infrastructure.Stripe.StripeApi.Version,
             ["created"] = time.GetUtcNow().ToUnixTimeSeconds(),
-            ["livemode"] = false,
+            ["livemode"] = live,
             ["pending_webhooks"] = 1,
             ["type"] = type,
             ["data"] = new Dictionary<string, object?> { ["object"] = dataObject }

@@ -1,6 +1,6 @@
 namespace Accounts.Domain.Entitlements;
 
-/// <summary>Append-only review history for delegated identity and test marketplace decisions.</summary>
+/// <summary>Append-only review history for delegated identity and marketplace decisions.</summary>
 public sealed class StaffDecision
 {
     public Guid Id { get; init; }

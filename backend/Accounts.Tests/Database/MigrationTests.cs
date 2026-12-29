@@ -39,7 +39,7 @@ public class PostgresMigrationTests
 
         (await database.ScalarAsync(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> '__EFMigrationsHistory'"))
-            .Should().Be(62);
+            .Should().Be(71);
         (await database.ScalarAsync("SELECT count(*) FROM \"__EFMigrationsHistory\"")).Should().Be(MigrationCount);
     }
 

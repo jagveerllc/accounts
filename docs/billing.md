@@ -230,7 +230,20 @@ Create a restricted key (`rk_live_...`) for the control plane and store it as th
 | Billing meter events | Write | Reporting on-demand usage |
 | Customer portal | Write | Portal sessions for payment methods and invoices |
 
-Everything else: None. The API logs a warning when `Stripe:ApiKey` is a full secret key.
+With the [creator marketplace](creator-marketplace.md) it also needs these. The Dashboard finds a permission by the name in brackets.
+
+| Resource | Permission | Used for |
+|---|---|---|
+| Accounts v2, recipient configuration (`v2_account_recipient_write`) and merchant configuration (`v2_account_merchant_write`) | Write | Creating a creator's Stripe account, its state, and the link to its Express dashboard |
+| Connected accounts (`connected_account_write`) | Write | The platform's own account, whether a creator can be paid out to a bank account in the right currency, and asking a creator in the US for their tax details |
+| Account Sessions (`account_session_write`) | Write | Stripe's embedded pages in the account center: onboarding, account, payouts and tax forms |
+| Transfers (`transfer_write`) | Write | Sending creators their share, and taking back what was refunded |
+| Balance (`balance_read`) | Read | The fee and the settled amount of a payment |
+| Payouts (`payout_read`), also for connected accounts | Read | A creator's payout history |
+| Tax rates (`tax_rate_read`) | Read | Where sales tax was collected |
+
+Everything else: None. The API logs a warning when `Stripe:ApiKey` is a full secret key, and a live marketplace that is reviewed in
+Administration doesn't start with one.
 
 ### 3. Webhook endpoint
 
@@ -282,7 +295,10 @@ privacy links and the default return URL `https://account.example.com/`. Put the
   over at least `Billing:PastDueGracePeriod` (7 days; for example "retry up to 4 times within 2 weeks"), and when all
   retries fail, **mark the subscription as unpaid**. Unpaid keeps the invoice open and the workspace on Free until
   someone pays it in the portal; cancelling instead would end the subscription and need a new checkout.
-- **Stripe Tax**: set it up before turning on `Stripe:AutomaticTax`.
+- **Stripe Tax**: set it up before turning on `Stripe:AutomaticTax`: the head office, one registration for each place that you registered
+  with for sales tax, and a preset product tax code that fits your plans (for example software as a service). Every new checkout then
+  shows and collects the tax there. A subscription keeps the setting it started with, and so does the preview of its next invoice. To add
+  tax to an older one, tell the customer and turn on automatic tax for that subscription in Stripe.
 - **Emails**: receipts and failed-payment emails, as you prefer; the account center shows a banner too.
 
 ### 6. Configure and deploy

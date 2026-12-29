@@ -8,11 +8,11 @@ using Microsoft.Extensions.Options;
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Order support can publish a reviewed answer but cannot issue a credit or release a hold.</summary>
-public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock)
-    : ReviewedResource(db, administration, clock, Definition)
+public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
+    MarketplaceNotices notices) : ReviewedResource(db, administration, clock, Definition)
 {
     public static AdminResource Definition { get; } = Define("remedies", "Creator order support",
-        "Test mode. Open cases by deadline. Search an order ID for history. Keep evidence in the private reason.",
+        "Open cases by deadline. Search an order ID for history. Keep evidence in the private reason.",
         new AdminAction("respond", "Send update and escalate", "Take ownership and tell the buyer what will happen next. Follow up within 48 hours.",
             Fields: [new("response", "Message to buyer", "text", true, 240)]),
         new AdminAction("resolve", "Send decision and close", "Explain the outcome to the buyer after all payment holds are cleared. An appeal decision is final.",
@@ -120,5 +120,15 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
             WHERE order_id={Guid.Parse(request.Target)} AND due_at IS NOT NULL
             """, ct);
         if (affected != 1) throw Stale();
+        var order = await db.Database.SqlQuery<Ordered>($"""
+            SELECT o.buyer AS "Buyer",o.product AS "Product",o.terms->'offer'->>'label' AS "Label",c.status AS "Status"
+            FROM market_orders o JOIN market_support_cases c ON c.order_id=o.id WHERE o.id={Guid.Parse(request.Target)}
+            """).SingleAsync(ct);
+        await notices.TellAsync(request.Id, order.Buyer, order.Product, close ? $"The decision on your order “{order.Label}”"
+                : $"News about your order “{order.Label}”",
+            request.Value + (order.Status == "resolved" ? "\n\nIf you disagree, you can appeal once from the order." : ""),
+            "See your order", MarketplaceNotices.Order(Guid.Parse(request.Target)), ct);
     }
+
+    private sealed record Ordered(string Buyer, string Product, string Label, string Status);
 }

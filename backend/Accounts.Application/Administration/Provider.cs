@@ -17,7 +17,7 @@ public sealed class AdministrationOptions
     public string InstanceId { get; set; } = "accounts";
     public string SigningKey { get; set; } = "";
     public AdministrationGrant[] Grants { get; set; } = [];
-    /// <summary>One person runs this installation, so nobody else can approve what they request.</summary>
+    /// <summary>One person runs this installation. Nobody else can approve what they request or decide about what is theirs.</summary>
     public bool SoleOperator { get; set; }
     public CatalogReviewOptions Catalog { get; set; } = new();
 
@@ -27,8 +27,7 @@ public sealed class AdministrationOptions
     {
         if (LiveMarketplace != null && (!ManageMarketplace || !LiveMarketplace.Valid())) return false;
         if (Catalog.Activation != null && (!Enabled || !ReviewCatalog || Catalog.StripeAccount == null)) return false;
-        // Prices and other people's money always need a second person.
-        if (SoleOperator && (Grants.Length != 1 || ReviewCatalog || ManageMarketplace)) return false;
+        if (SoleOperator && Grants.Length != 1) return false;
         if (!Enabled) return !ManageIdentity && !ManageAccess && !ManageMarketplace && !SoleOperator;
         if (!ReviewCatalog && (!ManageIdentity && !ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];

@@ -14,6 +14,7 @@ namespace Accounts.Application.Administration;
 public sealed class CatalogReviewContext
 {
     public CatalogActivation? Activation { get; }
+    public bool SoleOperator { get; }
     public CommercialScope Scope { get; }
     public CatalogProposal Baseline { get; }
     public IReadOnlyDictionary<string, CatalogProposal> Proposals { get; }
@@ -23,6 +24,7 @@ public sealed class CatalogReviewContext
     {
         var review = options.Value.Catalog;
         Activation = review.Activation;
+        SoleOperator = options.Value.SoleOperator;
         var live = CatalogDocument.Capture(catalog.Value);
         Scope = new CommercialScope(live.InstallationId ?? "legacy", review.Environment, review.StripeAccount);
         if (!Scope.Valid || billing.Value.Enabled != (Scope.StripeAccount != null))
@@ -96,14 +98,18 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
         return true;
     }, ct);
 
-    private static string[] Allowed(IReadOnlyList<CatalogJournalEntry> history, string actor, bool valid)
+    // A second person approves, unless one person runs the installation.
+    private bool Approves(IReadOnlyList<CatalogJournalEntry> history, string actor) =>
+        context.SoleOperator || history.All(e => e.Actor != actor);
+
+    private string[] Allowed(IReadOnlyList<CatalogJournalEntry> history, string actor, bool valid)
     {
         if (history.Count == 0) return ["import"];
         return history[^1].State switch
         {
             "draft" => valid ? ["validate", "reject"] : ["reject"],
             "validated" => valid ? ["submit", "reject"] : ["reject"],
-            "submitted" => valid && !history.Any(e => e.Actor == actor) ? ["approve", "reject"] : ["reject"],
+            "submitted" => valid && Approves(history, actor) ? ["approve", "reject"] : ["reject"],
             _ => []
         };
     }
@@ -143,7 +149,7 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
             if (change.Revision != Revision(document, history)) throw Stale();
             var now = clock.GetUtcNow();
             var analysis = CommercialReview.Assess(context.Baseline.Catalog, context.Scope, document, now);
-            if (action == "approve" && history.Any(e => e.Actor == grant.Subject))
+            if (action == "approve" && !Approves(history, grant.Subject))
                 throw DomainException.Forbidden("administration-denied", "A separate reviewer must approve this release.");
             if (!Allowed(history, grant.Subject, analysis.Valid).Contains(action)) throw Stale();
 

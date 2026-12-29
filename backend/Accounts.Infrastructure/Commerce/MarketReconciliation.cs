@@ -194,14 +194,15 @@ public sealed partial class MarketStore
     // for jobs that waited in the inbox. Beyond it, only an operator can correlate an existing ID.
     private async Task<string?> ReplayCreatorCheckout(Order order, MarketplaceStripe stripe, CancellationToken ct)
     {
-        if (_policy.Live || order.Terms.Creator == null || order.Terms.Offer.Recurring || await Query("""
+        if (order.Terms.Creator == null || order.Terms.Offer.Recurring || await Query("""
             SELECT id FROM market_orders WHERE id=$1 AND NOT closed AND session_id IS NULL
               AND created_at<=now()-interval '5 minutes' AND created_at>now()-interval '20 hours'
               AND NOT EXISTS (SELECT FROM market_payments WHERE order_id=$1)
             """, ct, order.Id) == null) return null;
 
-        // Rebuild exactly the frozen provider request, even after a repricing. Never expose its URL.
-        var response = await stripe.Checkout(order.Id, order.Terms, ct);
+        // Rebuild exactly the frozen provider request, even after a repricing. Never expose its URL. Stripe refuses it when
+        // the buyer has changed their email since, and leaves it to an operator.
+        var response = await stripe.Checkout(order.Id, order.Terms, await BuyerEmailAsync(order.Buyer, order.Terms, ct), ct);
         return MarketplaceStripe.Text(response, "id") ?? throw new InvalidDataException("Missing recovered session ID.");
     }
 

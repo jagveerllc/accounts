@@ -24,8 +24,8 @@ public class MarketplaceGatewayTests
             var terms = new OrderTerms(policy.Offers["story"], new FeeSnapshot(1000, 0), 1,
                 "acct_creator", "US", "studio", false, "https://example.test/marketplace", false);
 
-            await gateway.Checkout(provider.Order, terms, CancellationToken.None);
-            await gateway.Checkout(provider.Order, terms, CancellationToken.None);
+            await gateway.Checkout(provider.Order, terms, null, CancellationToken.None);
+            await gateway.Checkout(provider.Order, terms, null, CancellationToken.None);
 
             var first = provider.Calls.First();
             first.Key.Should().Be("studio:checkout:" + provider.Order.ToString("N"));
@@ -37,6 +37,7 @@ public class MarketplaceGatewayTests
             first.Field("line_items[0][price_data][unit_amount]").Should().Be("2000");
             first.Body.Should().NotContain("workspace_id");
             first.Account.Should().BeNull();
+            first.Body.Should().NotContain("tax_code").And.NotContain("email").And.NotContain("payment_method_types");
         });
     }
 

@@ -1,17 +1,17 @@
 # Self-service creator marketplace
 
-This optional extension lets creators apply, list work and set prices on an installation that supports [product listings](creator-listings.md). It runs only in an isolated **Stripe test** installation. Accounts rejects this configuration in live mode. A self-host runs its own platform account, agreement, review process and fee policy. The installation operator receives its commission. Hosting this software does not set up a payment to Jagveer.
+This optional extension lets creators apply, list work and set prices on an installation that supports [product listings](creator-listings.md). Try it in Stripe test mode first, then [go live](#go-live) with a database and keys of its own. A self-host runs its own platform account, agreement, review process and fee policy. The installation operator receives its commission. Hosting this software does not set up a payment to Jagveer.
 
 ## Set up a test
 
 Use the [pilot acceptance runbook](creator-marketplace-pilot.md) to qualify each release, check open orders and rehearse recovery.
 
 1. Configure the [marketplace](marketplace.md) on an isolated test database and apply Accounts migrations. Use a test platform account and test Connect credentials. Keep order acceptance and transfers off initially. Check the webhook endpoint, worker, installation binding and restricted key permissions.
-2. In the [example configuration](../deploy/marketplace.example.json) set `Enabled` and `CreatorMarketplace` to true. Leave `Live` false. Use a US operator and an approved, documented US creator and bank route with USD pricing and settlement. Its maximum delay must permit at least 14 days. Replace the example keys, use your installation ID and set `Offers` to an empty object if you only use creator listings. Static offers and their fees retain their own configuration.
+2. In the [example configuration](../deploy/marketplace.example.json) set `Enabled` and `CreatorMarketplace` to true. Leave `Live` false for the test. Use a US operator and an approved, documented US creator and bank route with USD pricing and settlement. Its maximum delay must permit at least 14 days. Replace the example keys, use your installation ID and set `Offers` to an empty object if you only use creator listings. Static offers and their fees retain their own configuration.
 3. Set `CreatorProducts` to the exact product instance IDs that implement the listing and delivery checks. For example, use `["ayrport"]` for a single instance registered under that ID. Configure the product's service identity and enable its own marketplace integration. Avoid using a resource assigned to a static offer.
 4. Publish the installation's seller agreement at a durable HTTPS address. Set `CreatorTermsUrl` and a unique lowercase `CreatorTerms` version for each change. Changing either requires a new application under the current terms. Keep the historical text available. Configure support, a refund contact and an appeals procedure.
-5. Enable [delegated review](administration.md#creator-applications-listings-and-policy) and refresh the pinned manifest and permissions in both services before starting Accounts. Configure at least two different reviewers. With the test marketplace enabled, anyone who qualifies can apply from the account center. No invitation or per-creator configuration is required.
-6. Test the whole workflow below with separate creator, buyer and staff accounts. Enable `AcceptOrders` for test checkout, then `ReleaseTransfers` for simulated settlement. Never connect the test database or its identities to a live installation.
+5. Enable [delegated review](administration.md#creator-applications-listings-and-policy) and refresh the pinned manifest and permissions in both services before starting Accounts. Configure at least two different reviewers, or [one operator](administration.md#one-operator) who takes both steps. With the marketplace enabled, anyone who qualifies can apply from the account center. No invitation or per-creator configuration is required.
+6. Test the whole workflow below with separate creator, buyer and staff accounts. Enable `AcceptOrders` for test checkout, then `ReleaseTransfers` for simulated settlement. Never connect the test database or its identities to a live installation. The account center and the product say that no real money moves while `Live` is false.
 
 ## From application to delivery
 
@@ -19,7 +19,7 @@ A recently authenticated creator with a verified email declares US residence, ad
 
 The product verifies the creator and workspace, binds a stable resource to the work, and requests a listing for a specific release. A second staff member confirms the first review. The seller publishes the approved release and can change its price within policy or pause sales. A change in title or release requires another review. A withdrawal stops new sales. A buyer retains their personal, nontransferable hosted license through ordinary delisting, subject to refunds, safety restrictions and availability. Tips never unlock a work.
 
-The product controls free previews and discovery. A signed-in buyer obtains a short-lived quote from that product. Accounts displays price and license and asks for consent before Checkout. A verified payment creates the receipt and access grant. The product checks access server-side before delivering protected material. The buyer can revisit the purchase in the account center and request a refund. See the [listing and delivery protocol](creator-listings.md) for routes and retry behavior.
+The product controls free previews and discovery. A signed-in buyer obtains a short-lived quote from that product. Accounts displays price and license before Checkout. The buyer confirms, apart from every other term, that they buy a license and when it can end. A verified payment creates the receipt and access grant. The product checks access server-side before delivering protected material. The buyer can revisit the purchase in the account center and request a refund. See the [listing and delivery protocol](creator-listings.md) for routes and retry behavior.
 
 ## Settlement and refunds
 
@@ -64,14 +64,46 @@ If the product check or quote expires, use **Reopen title** or **Reopen product*
 
 The worker queues an immediate check for unpaid orders under an older policy. It verifies the session and installation, expires an open session and releases the reservation only after Stripe confirms an unpaid expiry. A captured payment retains its original terms. If verification is incomplete, check **Purchases and earnings** before retrying. A provider timeout or conflicting status must not result in a second payment.
 
-For an unmapped creator reservation the worker can replay the original checkout with the same idempotency key between five minutes and 20 hours after reservation. It rechecks the current listing and admission and expires an open session if it is no longer valid. An order with no known session by the end of the retry window is held for operator recovery. Verify the Checkout Session in the test platform before attaching its ID. If the platform has no matching session, keep the reservation blocked and escalate for reconciliation. Creating a new payment with a different key risks a double charge.
+For an unmapped creator reservation the worker can replay the original checkout with the same idempotency key between five minutes and 20 hours after reservation. It rechecks the current listing and admission and expires an open session if it is no longer valid. An order with no known session by the end of the retry window is held for operator recovery. Verify the Checkout Session in Stripe before attaching its ID. If the platform has no matching session, keep the reservation blocked and escalate for reconciliation. Creating a new payment with a different key risks a double charge.
 
-## Recheck delivery before a test checkout
+## Recheck delivery before a checkout
 
 For each key in `Marketplace:CreatorProducts`, set `Marketplace:DeliveryChecks:<product>:Url` to its private HTTPS verification endpoint. For Ayrport the path is `/api/commerce/delivery-check`. Supply a different random 32-byte or stronger key per product as a hex string through a secret reference. Set `Marketplace__DeliveryChecks__ayrport__Secret` in Accounts and `Commerce__DeliveryCheckKey` in that Ayrport installation to the same value. Substitute your product key. Use the workloads’ `extraEnv` and `valueFrom.secretKeyRef` or a mounted secret. Do not put the key into the public catalog, logs, client bundles or checked-in values. Restrict ingress to Accounts and redact the `X-Delivery-Key` header at the proxy.
 
 Immediately before opening or resuming checkout, Accounts posts JSON with a new `id`, the buyer `subject`, `product`, `resource`, `kind` and `version`, with the configured key in `X-Delivery-Key`. The product verifies the live binding, permissions, sample and available delivery. Only HTTP 204 with `X-Delivery-Check` equal to the request ID allows checkout. A timeout, redirect, missing configuration or negative result blocks checkout. The check neither grants access nor consumes a download. The earlier browser notice and the delivery check complement each other. If delivery fails after a Stripe session has opened, pause the title and handle access restoration or refund through the order.
 
-## Before a live release
+## Sales tax
 
-This test implementation cannot switch to live collection. Evaluate the legal seller model, tax calculation and remittance, agreement and license, age and location checks, privacy and retention, seller reporting, appeals, statutory remedies and residual balance handling for the actual jurisdictions. The declarations in this implementation are self-attested. Verify the Connect agreement, fee handling, delivery loss and transfer recovery with Stripe test accounts, then review a separate live release with explicit operational and legal approval.
+With `Stripe:AutomaticTax` on, Stripe adds sales tax to the price wherever the operator is registered to collect it, and the buyer sees it before paying. A marketplace collects this tax itself in most states of the US, also for its creators' sales: the tax goes neither into the commission nor into the creator's share.
+
+- Accounts sends Stripe's product code with each title (games, written works, music, pictures), so the rate fits the work. A tip buys nothing and isn't taxed.
+- Set the head office and a registration for each state in Stripe Tax before turning the setting on. Without a registration Stripe calculates nothing. Register with the state first.
+- Accounts keeps the state where tax was collected with the payment. Creators see their sales by month and state under **Sell**, as some states require of a marketplace.
+- Stripe sends each buyer a receipt with the tax on it.
+
+Stripe's reports have the amounts for each return. Filing stays with the operator, or with a filing service that Stripe offers. List what has to be filed under `Marketplace:TaxTasks`:
+
+```json
+"TaxTasks": [
+  { "Id": "wa-sales-tax", "Label": "Washington sales tax", "Region": "US-WA", "From": "2027-01-01", "Months": 1, "DueDays": 25 },
+  { "Id": "1099", "Label": "1099 forms for creators", "From": "2027-01-01", "Months": 12, "DueDays": 22 }
+]
+```
+
+[Tax tasks](administration.md#tax-tasks) in Administration then lists each period with its due date and the creators' sales in it, and the operator records there what was filed. Take the dates from your own registration.
+
+## Creators' tax forms
+
+Stripe prepares the 1099 forms from what each creator was paid and the tax details they gave Stripe. Accounts requests them for each creator in the US (`tax_reporting_us_1099_misc`), and Stripe pauses the payouts of a creator above $600 without a name, address and verified tax number. Turn on delivery to the creators in Stripe's Dashboard (Connect, Tax forms). The operator reviews and files them there in January. Creators open and download theirs with **Tax forms** in the account center, which also asks for a missing tax number.
+
+## Emails
+
+Accounts emails creators when their application, a listing or their account is decided, and buyers when a refund is sent or an order case is answered. Operators get one email a day while something waits in Administration, and another within the hour after a new order case or a payment that needs a decision. It goes to everyone in `Administration:Grants` who may read that queue, with a link to `ProfileSupport:ConsoleOrigin`.
+
+## Go live
+
+1. Pass the [acceptance runbook](creator-marketplace-pilot.md) in test mode with the release you deploy.
+2. Have the seller agreement, the license, refunds, taxes, privacy and retention reviewed for the places you sell in. What creators and buyers declare about age and residence isn't verified beyond Stripe's own checks.
+3. Turn on Connect in live mode in Stripe's Dashboard, and set up Stripe Tax and the tax forms there. Create a restricted live key with the [permissions](billing.md#2-restricted-key).
+4. Deploy with `Live: true`, live keys, a database that never had a test marketplace, and [the live approval](administration.md#live-marketplace) of Administration. The first start binds the database to the installation, the Stripe account and live mode.
+5. Turn on `AcceptOrders`, buy one title yourself and refund it. Turn on `ReleaseTransfers` when the first payout is due.

@@ -33,7 +33,11 @@ public sealed record Seller(string Account, string Country, bool Ready, string[]
 public sealed record ChargeState(string Id, string Currency, long Amount, long Refund, long Disputed, bool Pending,
     DateTimeOffset PaidAt, long Tax, DateTimeOffset? End, string? Invoice, string? BalanceId = null,
     string? BalanceCurrency = null, long BalanceAmount = 0, long ProcessingFee = 0, decimal? ExchangeRate = null,
-    IReadOnlyList<BalanceAdjustment>? Adjustments = null, DateTimeOffset ObservedAt = default, string? RemedyEvidence = null);
+    IReadOnlyList<BalanceAdjustment>? Adjustments = null, DateTimeOffset ObservedAt = default, string? RemedyEvidence = null)
+{
+    /// <summary>Where the tax was due, such as <c>US-WA</c>. Null without tax: nobody needs to know where the buyer lives then.</summary>
+    public string? TaxRegion { get; init; }
+}
 
 /// <summary>
 /// The marketplace's Stripe client: creators' connected accounts (Connect v2), their checkouts, transfers and refunds,
@@ -130,7 +134,12 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
                 { stripe_balance = new { stripe_transfers = new { requested = true } } } } },
             metadata = new { installation = _settings.InstallationId, seller = owner }
         });
-        return PathId(created.GetProperty("id").GetString()!);
+        var id = PathId(created.GetProperty("id").GetString()!);
+        // Stripe then asks for the name, address and tax number of a 1099, and holds payouts above its limit without them.
+        if (country == "US")
+            await Request($"v1/accounts/{id}/capabilities/tax_reporting_us_1099_misc", ct, "seller-tax:" + owner,
+                new Dictionary<string, string> { ["requested"] = "true" });
+        return id;
     }
 
     public async Task<Seller> SellerState(string seller, CancellationToken ct)
@@ -157,7 +166,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
     {
         await VerifyPlatform(ct);
         var fields = new Dictionary<string, string> { ["account"] = PathId(seller) };
-        foreach (var component in new[] { "account_onboarding", "notification_banner", "account_management", "payouts" })
+        foreach (var component in new[] { "account_onboarding", "notification_banner", "account_management", "payouts", "documents" })
             fields[$"components[{component}][enabled]"] = "true";
         var session = await Request("v1/account_sessions", ct, Guid.NewGuid().ToString("N"), fields);
         return session.GetProperty("client_secret").GetString()!;
@@ -175,7 +184,20 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         return link.GetProperty("url").GetString()!;
     }
 
-    public async Task<JsonElement> Checkout(Guid id, OrderTerms terms, CancellationToken ct)
+    /// <summary>
+    /// How Stripe Tax knows a creator's title: sold once, without an end date. A tip buys nothing, so it isn't taxed.
+    /// </summary>
+    private static string TaxCode(SaleOffer offer, CreatorTerms creator) => offer.Kind == "tip" ? "txcd_90020001" : creator.ArtifactType switch
+    {
+        "game" => "txcd_10201000",
+        "story" or "poem" => "txcd_10302000",
+        "track" => "txcd_10401100",
+        "image" => "txcd_10501000",
+        _ => "txcd_10000000"
+    };
+
+    /// <param name="email">A creator's buyer: their verified address, for Checkout and Stripe's receipt.</param>
+    public async Task<JsonElement> Checkout(Guid id, OrderTerms terms, string? email, CancellationToken ct)
     {
         var offer = terms.Offer;
         var reference = id.ToString("N");
@@ -195,8 +217,17 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             ["metadata[installation]"] = terms.Installation,
             ["integration_identifier"] = "accounts_market_" + string.Concat(reference.Take(8).Select(c => (char)('a' + Convert.ToInt32(c.ToString(), 16))))
         };
-        if (terms.Creator != null)
-            fields["line_items[0][price_data][product_data][description]"] = terms.Creator.License;
+        if (terms.Creator is { } creator)
+        {
+            fields["line_items[0][price_data][product_data][description]"] = creator.License;
+            fields["line_items[0][price_data][product_data][tax_code]"] = TaxCode(offer, creator);
+            // The creator pays the processing fee, so nobody can choose a method that costs a multiple of a card.
+            fields["allowed_payment_method_types[0]"] = "card";
+            // At most 10 of the 22 characters on a bank statement: the account's own prefix can have the other 10.
+            var statement = string.Concat(offer.Product.Where(char.IsAsciiLetterOrDigit).Take(10)).ToUpperInvariant();
+            if (statement.Any(char.IsAsciiLetter)) fields["payment_intent_data[statement_descriptor_suffix]"] = statement;
+            if (email != null) fields["customer_email"] = fields["payment_intent_data[receipt_email]"] = email;
+        }
         var target = offer.Recurring ? "subscription_data" : "payment_intent_data";
         fields[target + "[metadata][marketplace_order]"] = reference;
         fields[target + "[metadata][installation]"] = terms.Installation;
@@ -209,7 +240,19 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         Request("v1/checkout/sessions/" + PathId(id) + "/expire", ct, "expire:" + id, new Dictionary<string,string>());
 
     public Task<JsonElement> Session(string id, CancellationToken ct) =>
-        Request("v1/checkout/sessions/" + PathId(id), ct);
+        Request("v1/checkout/sessions/" + PathId(id) + "?expand[]=total_details.breakdown", ct);
+
+    /// <summary>Where a completed session's tax was due (<see cref="ChargeState.TaxRegion"/>).</summary>
+    public static string? TaxRegion(JsonElement session)
+    {
+        if (!session.TryGetProperty("total_details", out var totals) || totals.ValueKind != JsonValueKind.Object ||
+            !totals.TryGetProperty("breakdown", out var breakdown) || breakdown.ValueKind != JsonValueKind.Object ||
+            !breakdown.TryGetProperty("taxes", out var taxes)) return null;
+        foreach (var tax in taxes.EnumerateArray())
+            if (tax.GetProperty("amount").GetInt64() > 0 && Text(tax, "rate", "country") is { Length: 2 } country)
+                return Text(tax, "rate", "state") is { Length: > 0 and <= 8 } state ? country + "-" + state : country;
+        return null;
+    }
     public Task<JsonElement> Invoice(string id, CancellationToken ct) =>
         Request("v1/invoices/" + PathId(id) + "?expand[]=payments.data.payment.payment_intent", ct);
     public Task<JsonElement> Intent(string id, CancellationToken ct) =>

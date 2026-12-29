@@ -39,6 +39,21 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
             r.Outbox == Outboxes.MarketplaceReviews ? null : r.GivenUp)).ToList();
     }
 
+    public async Task<MarketplaceWaiting?> WaitingAsync(CancellationToken cancellationToken) =>
+        options.Value is not { Enabled: true, CreatorMarketplace: true } || !db.Database.IsNpgsql() ? null :
+        await db.Database.SqlQuery<MarketplaceWaiting>($"""
+            SELECT (SELECT count(*)::int FROM market_seller_applications a JOIN "Accounts" u ON u."Id"=a.account_id AND u."DeletedAt" IS NULL
+                WHERE a.status='pending') AS "Applications",
+              (SELECT count(*)::int FROM market_listings l JOIN "Accounts" u ON u."Id"=l.owner_id AND u."DeletedAt" IS NULL
+                WHERE l.state='pending') AS "Listings",
+              (SELECT count(*)::int FROM market_support_cases WHERE due_at IS NOT NULL) AS "Cases",
+              (SELECT count(*)::int FROM market_payments WHERE review) AS "Payments",
+              (SELECT min(due_at) FROM market_support_cases WHERE due_at IS NOT NULL) AS "CaseDue",
+              -- A case nobody has answered yet, or a payment that an event put on hold.
+              greatest((SELECT max(updated_at) FROM market_support_cases WHERE due_at IS NOT NULL AND (owner_id IS NULL OR status<>'escalated')),
+                (SELECT max(review_since) FROM market_payments WHERE review)) AS "LastUrgent"
+            """).SingleAsync(cancellationToken);
+
     public IAsyncEnumerable<MarketplaceOrderRecord> OrdersAsync(string accountId) =>
         !db.Database.IsNpgsql() ? AsyncEnumerable.Empty<MarketplaceOrderRecord>() :
         db.Database.SqlQuery<MarketplaceOrderRecord>($"""
@@ -46,6 +61,7 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
                 o.kind AS "Kind",coalesce(o.terms->'offer'->>'label',o.offer) AS "Label",o.created_at AS "CreatedAt",
                 o.closed AS "Closed",p.paid_at AS "PaidAt",p.currency AS "Currency",p.gross AS "Gross",p.tax AS "Tax",
                 p.refunded AS "Refunded",p.disputed AS "Disputed",
+                CASE WHEN o.buyer={accountId} THEN p.tax_region END AS "TaxRegion",
                 (o.terms->'offer'->>'revision')::int AS "Revision",o.terms->'creator'->>'version' AS "Version",
                 o.terms->'creator'->>'license' AS "License",o.terms->'creator'->>'termsVersion' AS "TermsVersion",
                 CASE WHEN o.buyer={accountId} THEN (o.terms->'creator'->>'adult')::boolean END AS "Adult",

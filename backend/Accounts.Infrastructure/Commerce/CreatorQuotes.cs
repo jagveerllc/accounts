@@ -17,7 +17,7 @@ public sealed partial class MarketStore
     // every other merchant whose title this buyer happened to see in the last fifteen minutes.
     public async Task<CreatorQuote?> CreatorCheckoutQuoteAsync(string? subject, string offerId, CancellationToken ct)
     {
-        if (subject == null || !_policy.CreatorMarketplace || _policy.Live || !_policy.AcceptOrders ||
+        if (subject == null || !_policy.CreatorMarketplace || !_policy.AcceptOrders ||
             !offerId.StartsWith("listing-",StringComparison.Ordinal) ||
             !Guid.TryParseExact(offerId.AsSpan(8),"N",out var listing) || OfferId(listing) != offerId) return null;
         var policy = await CreatorPolicyAsync(ct);
@@ -28,7 +28,7 @@ public sealed partial class MarketStore
 
     public async Task<string?> CreatorPayoutStatusAsync(Enrolled? seller, bool approved, CancellationToken ct)
     {
-        if (!_policy.CreatorMarketplace || _policy.Live) return null;
+        if (!_policy.CreatorMarketplace) return null;
         if (seller?.Suspended == true) return "suspended";
         if (!approved) return null;
         if (seller?.StripeId is not { } id) return "not-started";
@@ -38,13 +38,13 @@ public sealed partial class MarketStore
     }
 
     private async Task<Dictionary<string,bool>> CheckPayouts(IEnumerable<string> destinations,
-        CreatorPolicy policy, CancellationToken ct) =>
-        payoutChecks == null ? [] : await payoutChecks.ReadAsync(destinations,_policy,policy.HoldDays,ct);
+        CreatorPolicy policy, CancellationToken ct, bool recent = false) =>
+        payoutChecks == null ? [] : await payoutChecks.ReadAsync(destinations,_policy,policy.HoldDays,ct,recent);
 
     public async Task<IReadOnlyList<CreatorQuote>> CreatorOffersAsync(string? subject, CancellationToken ct,
         QuoteRequest? request = null)
     {
-        if (!_policy.CreatorMarketplace || _policy.Live || !_policy.AcceptOrders) return [];
+        if (!_policy.CreatorMarketplace || !_policy.AcceptOrders) return [];
         if (request != null && !CreatorProduct(request.Product)) return [];
         var policy = await CreatorPolicyAsync(ct);
         if (!_policy.Permits("US", "usd", policy.HoldDays)) return [];
@@ -54,7 +54,7 @@ public sealed partial class MarketStore
         await using (var read = await Open(ct))
             candidates = await ReadOffers(read, policy, subject, request, ct);
         if (candidates.Count == 0) return [];
-        var states = await CheckPayouts(candidates.Select(c => c.Payee),policy,ct);
+        var states = await CheckPayouts(candidates.Select(c => c.Payee),policy,ct,recent: true);
         var ready = candidates.Where(c => states.GetValueOrDefault(c.Payee))
             .Select(c => (c.Terms.Listing,c.Price.Revision,c.Payee)).ToHashSet();
         if (ready.Count == 0) return [];
@@ -130,7 +130,8 @@ public sealed partial class MarketStore
             var license = offer.Kind == "tip"
                 ? "An optional one-time tip. It grants no access."
                 : "The platform operator licenses this work to you for personal, nontransferable hosted access, " +
-                  "including approved updates. Stopping new sales does not end your license.";
+                  "including approved updates. Stopping new sales does not end your license. It ends with a refund, and " +
+                  "can end if you break the terms or the title has to be taken down for legal or safety reasons.";
             license += policy.RefundDays switch
             {
                 0 => " Contact support about refund requests.",

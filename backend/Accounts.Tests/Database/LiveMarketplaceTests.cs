@@ -47,6 +47,9 @@ public sealed class LiveMarketplaceTests
         approval.InstallationId = market.InstallationId;
         admin.Grants = [Staff()[1]];
         Assert.False(Valid());
+        admin.SoleOperator = true;
+        Assert.True(Valid());
+        admin.SoleOperator = false;
         admin.Grants = Staff();
         approval.Actions = ["retry", "refund"];
         Assert.False(Valid());
@@ -105,7 +108,7 @@ public sealed class LiveMarketplaceTests
     }
 
     [PostgresFact]
-    public async Task Existing_live_database_is_required_and_unlinked_events_cannot_move_money()
+    public async Task The_live_approval_claims_a_new_database_and_unlinked_events_cannot_move_money()
     {
         var settings = ProviderRequests.Settings(Staff());
         settings["Administration:ManageMarketplace"] = "true";
@@ -134,14 +137,16 @@ public sealed class LiveMarketplaceTests
         settings[key + "PlatformAccount"] = "acct_platform";
         settings[key + "ApprovalId"] = "CHG-82";
         settings[key + "Actions:0"] = "retry";
-        await Blocked("Marketplace database");
         Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM market_binding"));
         await db.ScalarAsync("INSERT INTO market_binding VALUES(true,'studio','acct_platform',false)");
         await Blocked("Marketplace database");
-        await db.ScalarAsync("""
-            UPDATE market_binding SET live=true;
-            INSERT INTO market_inbox(event_id,attempts,retry_at) VALUES('evt_late',20,now());
-            """);
+        await db.ScalarAsync("DELETE FROM market_binding");
+        await using (var first = stub.Start(db))
+            using (first.Factory.CreateClient()) { }
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM market_binding WHERE live AND installation='studio' AND platform='acct_platform'
+            """));
+        await db.ScalarAsync("INSERT INTO market_inbox(event_id,attempts,retry_at) VALUES('evt_late',20,now())");
         await using var active = stub.Start(db);
         var clerk = new TestUser(active.Factory, "clerk");
         var finance = new TestUser(active.Factory, "finance");

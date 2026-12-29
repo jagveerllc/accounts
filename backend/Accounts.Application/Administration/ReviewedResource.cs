@@ -11,7 +11,7 @@ namespace Accounts.Application.Administration;
 
 /// <summary>
 /// Two-person authorization bound to live grants and the exact target state. With <see cref="AdministrationOptions.SoleOperator"/>
-/// one person does both steps. What belongs to them stays out of their reach.
+/// one person does both steps, also about what is their own.
 /// </summary>
 public abstract class ReviewedResource(IAccountsDbContext db, IOptions<AdministrationOptions> settings,
     TimeProvider time, AdminResource description) : IAdministrationResource
@@ -20,6 +20,9 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected IAccountsDbContext Database => db;
     protected DateTime Now => time.GetUtcNow().UtcDateTime;
     protected virtual bool External => false;
+    protected bool SoleOperator => settings.Value.SoleOperator;
+    /// <summary>Who may have no part in the target. A sole operator has nobody to leave it to.</summary>
+    protected string[] MustBeIndependent(params string[] staff) => SoleOperator ? [] : staff;
     protected virtual bool RequiresIndependentReader => false;
     protected virtual bool CanPropose(AdministrationGrant grant) => true;
 
@@ -58,7 +61,9 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected abstract Task ApplyAsync(StaffDecision request, string approver, CancellationToken ct);
 
     // Whether this person may end a request.
-    private bool Decides(StaffDecision request, string actor) => settings.Value.SoleOperator || request.ActorId != actor;
+    private bool Decides(StaffDecision request, string actor) => SoleOperator || request.ActorId != actor;
+    private async Task<bool> MayReviewAsync(string? scopeId, string actor, CancellationToken ct) =>
+        SoleOperator || await IndependentAsync(scopeId, actor, ct);
     private static string ReviewId(StaffDecision decision) => decision.Id.ToString("N");
     private bool Can(AdministrationGrant grant, string action) => grant.Allows(Description.Id + "." + action);
     private async Task<string> ActorIdAsync(AdministrationGrant grant, CancellationToken ct) =>
@@ -119,7 +124,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         var page = new List<AdminItem>();
         foreach (var row in rows.Skip(offset).Take(size))
         {
-            if ((RequiresIndependentReader || row.Actions.Length > 0) && !await IndependentAsync(row.ScopeId, actor, ct))
+            if ((RequiresIndependentReader || row.Actions.Length > 0) && !await MayReviewAsync(row.ScopeId, actor, ct))
             {
                 // Private correspondence and staff notes must also be hidden on reviews and audit rows.
                 if (!RequiresIndependentReader) page.Add(row with { Actions = [] });
@@ -172,7 +177,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var scope = source?.ScopeId;
             if (stage == "rejected")
             {
-                if (!Decides(source!, actor) || !await IndependentAsync(scope, actor, token)) throw Denied();
+                if (!Decides(source!, actor) || !await MayReviewAsync(scope, actor, token)) throw Denied();
             }
             else
             {
@@ -186,7 +191,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                         throw Denied();
                 }
                 if (!External) await db.LockProfilesAsync(token);
-                var item = await VerifyAsync(target, operation, value, source == null ? [actor] : [actor, source.ActorId], token);
+                var item = await VerifyAsync(target, operation, value, MustBeIndependent(source == null ? [actor] : [actor, source.ActorId]), token);
                 if (item.Id != target || item.Revision != revision || !item.Actions.Contains(operation) ||
                     source != null && item.ScopeId != source.ScopeId) throw Stale();
                 scope = item.ScopeId;

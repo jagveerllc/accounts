@@ -5,26 +5,36 @@ using Accounts.Infrastructure.Stripe;
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>
-/// Read-only payout checks for creator offers and seller guidance. A page can request many
-/// titles from the same creator at once. Share ongoing reads within one installation, never
-/// completed approvals. Checkout independently verifies the selected account with Stripe.
+/// Read-only payout checks for creator offers and seller guidance. A page can request many titles from the same creator at
+/// once, so ongoing reads are shared. An offer that is only shown may rely on an answer of the last minute: without that, every
+/// page view would ask Stripe twice. The seller's own status and checkout always ask Stripe.
 /// </summary>
-public sealed class CreatorPayoutChecks(MarketplaceStripe gateway)
+public sealed class CreatorPayoutChecks(MarketplaceStripe gateway, TimeProvider time)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan Recent = TimeSpan.FromMinutes(1);
+    private const int Remembered = 1000;
+    private readonly Dictionary<string,(Seller Seller,DateTimeOffset At)> _answers = new(StringComparer.Ordinal);
     private readonly Dictionary<string,Lazy<Task<Seller?>>> _sellers = new(StringComparer.Ordinal);
     private Lazy<Task<bool>>? _platform;
 
     public async Task<Dictionary<string,bool>> ReadAsync(IEnumerable<string> destinations,
-        MarketplaceOptions policy, int holdDays, CancellationToken ct)
+        MarketplaceOptions policy, int holdDays, CancellationToken ct, bool recent = false)
     {
         var states = new Dictionary<string,bool>(StringComparer.Ordinal);
+        var unknown = destinations.Distinct(StringComparer.Ordinal).ToList();
+        if (recent)
+            lock (_sellers)
+                foreach (var id in unknown)
+                    if (_answers.TryGetValue(id,out var last) && time.GetUtcNow() - last.At < Recent)
+                        states[id] = last.Seller.Eligible(policy,"US","usd",holdDays);
+        unknown.RemoveAll(states.ContainsKey);
         var verified = new Lazy<Task<bool>>(PlatformAsync);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(Timeout);
         try
         {
-            foreach (var batch in destinations.Distinct(StringComparer.Ordinal).Chunk(4))
+            foreach (var batch in unknown.Chunk(4))
             {
                 deadline.Token.ThrowIfCancellationRequested();
                 // Cancelling one caller must not interrupt another caller's check.
@@ -60,7 +70,13 @@ public sealed class CreatorPayoutChecks(MarketplaceStripe gateway)
         try
         {
             if (!await verified.Value.WaitAsync(timeout.Token)) return null;
-            return await gateway.SellerState(id,timeout.Token);
+            var seller = await gateway.SellerState(id,timeout.Token);
+            lock (_sellers)
+            {
+                if (_answers.Count >= Remembered) _answers.Clear();
+                _answers[id] = (seller,time.GetUtcNow());
+            }
+            return seller;
         }
         catch (Exception ex) when (Unavailable(ex)) { return null; }
         finally { lock (_sellers) _sellers.Remove(id); }

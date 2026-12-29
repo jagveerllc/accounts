@@ -9,9 +9,9 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
-/// <summary>Administration's generic review protocol with two independent operators and pinned decisions.</summary>
+/// <summary>Administration's generic review protocol: a request, then an approval of exactly that decision.</summary>
 public sealed class CreatorResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
-    IOptions<MarketplaceOptions> market)
+    IOptions<MarketplaceOptions> market, MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
     private static AdminAction Response(string id, string label) =>
@@ -19,11 +19,11 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             Fields: [new("response","Message to seller","text",true,240)]);
 
     private static AdminAction Number(string id, string label, string units) =>
-        new(id,label,"Apply to future orders after independent approval.",
+        new(id,label,"Apply to future orders after approval.",
             Fields: [new("value",units,"text",true,7)]);
 
     public static AdminResource Definition { get; } = Define("creators","Creator marketplace",
-        "Test mode. Search by account, title reference or listing ID. Review applications, offers and future policy. Each change needs a second reviewer.",
+        "Search by account, title reference or listing ID. Review applications, offers and future policy. Each change needs approval.",
         new("admit","Approve seller","Allow the applicant to start verified payout onboarding."),
         Response("decline","Return application"), Response("suspend","Suspend new sales"),
         new("reinstate","Reinstate seller","Restore eligibility after review of the prior suspension."),
@@ -43,7 +43,9 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
         string? Reason);
 
-    private MarketplaceOptions Settings => market.Value is { CreatorMarketplace: true, Enabled: true, Live: false } options
+    private sealed record Listed(string Owner, string Product, string Label, string Kind);
+
+    private MarketplaceOptions Settings => market.Value is { CreatorMarketplace: true, Enabled: true } options
         ? options : throw Denied();
 
     protected override async Task<bool> IndependentAsync(string? scopeId, string actor, CancellationToken ct)
@@ -201,6 +203,15 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 UPDATE market_seller_applications SET status={status},reason={request.Value},revision=revision+1,updated_at=now()
                 WHERE account_id={request.ScopeId}
                 """,ct);
+            var (subject, text) = request.Action switch
+            {
+                "admit" => ("You can sell your work", "Your seller application was approved. Set up your payouts next. New listings go on sale once they are reviewed."),
+                "reinstate" => ("You can sell your work again", null),
+                "suspend" => ("Your sales are paused", request.Value),
+                _ => ("Your seller application needs changes", request.Value + "\n\nYou can change it and apply again.")
+            };
+            if (affected == 1)
+                await notices.TellAsync(request.Id,request.ScopeId!,null,subject,text,"Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         else
         {
@@ -212,6 +223,18 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE market_listings SET state={state},reason={request.Value},updated_at=now() WHERE id={id}
                 """,ct);
+            var listing = await db.Database.SqlQuery<Listed>($"""
+                SELECT l.owner_id AS "Owner",l.product AS "Product",r.label AS "Label",l.kind AS "Kind"
+                FROM market_listings l JOIN market_revisions r ON r.listing=l.id AND r.revision=l.revision WHERE l.id={id}
+                """).SingleAsync(ct);
+            var what = listing.Kind == "tip" ? $"Tips for “{listing.Label}”" : $"“{listing.Label}”";
+            await notices.TellAsync(request.Id,listing.Owner,listing.Product,request.Action switch
+            {
+                "accept" => what + (listing.Kind == "tip" ? " are approved" : " is approved for sale"),
+                "restore" => what + (listing.Kind == "tip" ? " are open again" : " is back on sale"),
+                "return" => what + (listing.Kind == "tip" ? " need changes" : " needs changes before it can be sold"),
+                _ => what + (listing.Kind == "tip" ? " are paused" : " was taken off sale")
+            },request.Value,"Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         if (affected != 1) throw Stale();
     }

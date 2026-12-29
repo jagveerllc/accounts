@@ -111,7 +111,23 @@ export interface MarketplaceOrder {
   valid_until: string | null;
 }
 
+/** A creator's sales or tips of one month, split by where sales tax was collected. Amounts are in minor units. */
+export interface SellerMonth {
+  month: string;
+  kind: 'sale' | 'tip';
+  /** Such as `US-WA`; null where no tax was due. */
+  region: string | null;
+  currency: string;
+  payments: number;
+  net: number;
+  tax: number;
+  returned: number;
+  share: number;
+}
+
 export interface MarketplaceStore {
+  /** Stripe's test mode: nobody pays real money. */
+  test?: boolean;
   creatorProgram?: CreatorProgram | null;
   countries: string[];
   admin: boolean;
@@ -234,6 +250,10 @@ export class MarketplaceApi {
 
   dashboard(): Observable<{ url: string }> {
     return this.post(`${base}/dashboard`);
+  }
+
+  statement(): Observable<SellerMonth[]> {
+    return this.http.get<SellerMonth[]>(`${base}/statement`, this.silent);
   }
 
   /** What waits for an operator, with the recent orders and the audit log. */

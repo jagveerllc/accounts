@@ -12,7 +12,7 @@ public sealed class CreatorBalanceResource(AccountsDbContext db, IOptions<Admini
     : ReviewedResource(db, administration, clock, Definition)
 {
     public static AdminResource Definition { get; } = Define("balances","Creator closing balances",
-        "Test mode. Review mature earnings or a closed seller’s refused recovery by account or order ID.",
+        "Review mature earnings or a closed seller’s refused recovery by account or order ID.",
         new AdminAction("qualify","Request final settlement","Waive only the minimum balance for this payment. Include the closure case in the reason."),
         new AdminAction("absorb","Book an unrecoverable loss","Confirm the provider refused the reversal, no transfer is uncertain and recovery is exhausted. Cite the case and evidence in the reason."));
 

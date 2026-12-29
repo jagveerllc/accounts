@@ -68,6 +68,8 @@ public sealed class MarketplaceOptions
     public Dictionary<string, SaleOffer> Offers { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, FeeSchedule> SaleFees { get; set; } = new();
     public Dictionary<string, FeeSchedule> TipFees { get; set; } = new();
+    /// <summary>What the operator files with tax authorities, for the tax page in Administration.</summary>
+    public TaxTask[] TaxTasks { get; set; } = [];
 
     // Stripe Connect standard cross-border route, reviewed with the 2026-11-18 API.
     private static readonly HashSet<string> CrossBorder =
@@ -95,7 +97,6 @@ public sealed class MarketplaceOptions
         {
             if (AcceptOrders && CreatorProducts.Any(p => !DeliveryChecks.TryGetValue(p, out var check) || !check.Valid))
                 yield return "Configure an HTTPS DeliveryChecks URL and a private key for each creator product before accepting orders.";
-            if (Live) yield return "Creator sales require a test installation.";
             if (OperatorCountry != "US" || !Permits("US", "usd", 14) ||
                 !Routes.Any(r => r.CreatorCountry == "US" && r.Currency == "usd" && r.SettlementCurrency == "usd"))
                 yield return "Creator sales require an approved US dollar settlement route for at least 14 days.";
@@ -107,6 +108,9 @@ public sealed class MarketplaceOptions
                 CreatorProducts.Distinct().Count() != CreatorProducts.Length)
                 yield return "Configure distinct eligible marketplace product instances.";
         }
+        if (TaxTasks.Any(t => !t.Valid) || TaxTasks.Select(t => t.Id).Distinct().Count() != TaxTasks.Length)
+            yield return "Marketplace:TaxTasks need distinct Ids (lowercase letters, digits and -), a Label, a From on the first of a month, " +
+                "Months of 1, 3 or 12, DueDays of 0 to 300 and, for sales tax, a Region such as US-WA.";
         if (!Key(InstallationId))
             yield return "Marketplace:InstallationId must be lowercase letters, digits, - and _ (at most 63).";
         if (!Country(OperatorCountry))

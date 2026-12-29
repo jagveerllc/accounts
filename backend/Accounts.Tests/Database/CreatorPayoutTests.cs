@@ -11,7 +11,7 @@ namespace Accounts.Tests.Database;
 public partial class PostgresMarketplaceTests
 {
     [PostgresFact]
-    public async Task CreatorListing_simultaneous_previews_share_inflight_checks_without_caching_approvals()
+    public async Task CreatorListing_simultaneous_previews_share_inflight_checks_and_only_shown_offers_use_a_recent_answer()
     {
         using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
         await using var db = TemporaryDatabase.Create();
@@ -40,6 +40,7 @@ public partial class PostgresMarketplaceTests
             Assert.Single(stub.Calls,c => c.Path == "/v1/account");
             Assert.Single(stub.Calls,c => c.Path == "/v2/core/accounts/acct_creator");
             stub.EnabledForPayouts = false;
+            Assert.True((await checks.ReadAsync(["acct_creator"],policy,1,CancellationToken.None,recent: true))["acct_creator"]);
             Assert.False((await checks.ReadAsync(["acct_creator"],policy,1,CancellationToken.None))["acct_creator"]);
             var store = services.GetRequiredService<MarketStore>();
             Assert.Equal("suspended",await store.CreatorPayoutStatusAsync(
@@ -101,9 +102,11 @@ public partial class PostgresMarketplaceTests
         var before = stub.Calls.Count;
         var offers = (await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("offers");
         Assert.Equal(2,offers.GetArrayLength());
-        Assert.Single(stub.Calls.Skip(before),c => c.Path == "/v2/core/accounts/acct_creator");
+        Assert.DoesNotContain(stub.Calls.Skip(before),c => c.Path is "/v1/account" or "/v2/core/accounts/acct_creator");
         var price = offers.EnumerateArray().Single(o => o.Str("kind") == "sale");
         stub.Unreachable = true;
+        Assert.Equal(2,(await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("offers").GetArrayLength());
+        setup.Factory.Time.Advance(TimeSpan.FromMinutes(1));
         Assert.Empty((await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("offers").EnumerateArray());
         Assert.Equal("unavailable",(await seller.Client.GetJsonAsync(Market)).Str("payoutStatus"));
         stub.Unreachable = false;

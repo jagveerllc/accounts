@@ -19,7 +19,7 @@ public sealed partial class MarketStore
     {
         var payment = await Reviewed(charge, revision, ct);
         var order = await OrderAsync(payment.Order, ct) ?? throw RemedyChanged();
-        if (_policy.Live || order.Terms.Live || order.Terms.Creator == null ||
+        if (order.Terms.Live != _policy.Live || order.Terms.Creator == null ||
             order.Terms.Installation != _policy.InstallationId || payment.Disputed <= 0 ||
             Math.Max(payment.Refunded, payment.Disputed) >= payment.Gross ||
             total < Math.Max(payment.Refunded, payment.Disputed) || total > payment.Gross ||

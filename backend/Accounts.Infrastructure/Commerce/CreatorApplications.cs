@@ -18,7 +18,7 @@ public sealed partial class MarketStore
     }
 
     public async Task<bool> SellerApprovedAsync(string accountId, CancellationToken ct) =>
-        _policy.CreatorMarketplace && !_policy.Live && await Query("""
+        _policy.CreatorMarketplace && await Query("""
             SELECT EXISTS (SELECT FROM market_seller_applications a
                 JOIN "Accounts" u ON u."Id"=a.account_id
                 LEFT JOIN market_sellers s ON s.owner_id=a.account_id
@@ -32,7 +32,7 @@ public sealed partial class MarketStore
 
     public async Task<CreatorProgram?> CreatorProgramAsync(string accountId, CancellationToken ct)
     {
-        if (!_policy.CreatorMarketplace || _policy.Live) return null;
+        if (!_policy.CreatorMarketplace) return null;
         var policy = await CreatorPolicyAsync(ct);
         await using var db = await Open(ct);
         await using var cmd = Sql(db, """
@@ -52,7 +52,7 @@ public sealed partial class MarketStore
 
     public async Task ApplyToSellAsync(string accountId, SellerApplication input, CancellationToken ct)
     {
-        if (!_policy.CreatorMarketplace || _policy.Live)
+        if (!_policy.CreatorMarketplace)
             throw DomainException.Forbidden("seller-unavailable","Seller applications are unavailable.");
         if (input.Terms != _policy.CreatorTerms || input.TermsUrl != _policy.CreatorTermsUrl ||
             input.Country != "US" || !input.Adult || !input.OwnsRights ||

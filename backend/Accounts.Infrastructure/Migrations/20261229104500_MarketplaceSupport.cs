@@ -20,7 +20,7 @@ public sealed class MarketplaceSupport : Migration
             buyer_details boolean NOT NULL DEFAULT false,
             appealed_at timestamptz, owner_id text, responder text, approver text,
             CHECK ((status IN ('resolved','final'))=(due_at IS NULL)),
-            CHECK (responder IS NULL OR approver IS DISTINCT FROM responder)
+            CHECK ((responder IS NULL)=(approver IS NULL))
         );
         CREATE INDEX market_support_due ON market_support_cases(due_at) WHERE due_at IS NOT NULL;
         CREATE TABLE market_support_history (LIKE market_support_cases, PRIMARY KEY(order_id,revision));

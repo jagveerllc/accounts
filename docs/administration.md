@@ -437,15 +437,15 @@ removed profile text or pictures.
 ### One operator
 
 An installation that one person runs has nobody to approve their requests. Set `Administration:SoleOperator` there, with exactly
-one entry in `Administration:Grants` that also has the `approve` and `reject` permissions. That person then submits a request and
-approves it in a second step. Both steps are in the journal under their name. A profile, Team or preference of their own stays out
-of their reach. The setting can't be combined with the catalog review or `ManageMarketplace`: prices and other people's money
-always need a second person. Remove it when a second operator joins.
+one entry in `Administration:Grants` that also has the `approve` and `reject` permissions. That person submits a request and
+approves it in a second step, in every review: people, prices, sellers and listings, payments, order cases and their appeals, also
+where it is about themselves or their own work. Both steps are in the journal under their name. Remove the setting when a second
+operator joins.
 
 ## Delegated marketplace review
 
-For an enabled test marketplace, set `Administration:ManageMarketplace` and leave
-`Administration:LiveMarketplace` absent. Use isolated credentials and a test database.
+For an enabled marketplace in test mode, set `Administration:ManageMarketplace` and leave
+`Administration:LiveMarketplace` absent. A live one needs [its approval](#live-marketplace). Use separate credentials and databases.
 Each delegated marketplace verifies its database binding before writing a catalog baseline or
 retiring local moderation, even with workers disabled. A fresh test database may establish its first
 binding. A mismatch in installation, platform account or live mode blocks startup and leaves the
@@ -459,7 +459,7 @@ when a cached response still claims operator access.
 
 ### Creator applications, listings and policy
 
-For the [test creator extension](creator-marketplace.md), enable both `Administration:Enabled` and `Administration:ManageMarketplace`. Include `creators` alongside `marketplace` and the other modules that the installation exposes. For example, run `scripts/catalog-review manifest accounts access,catalog,marketplace,creators`. Review and pin the exact resulting manifest in Administration. Configure the same least-privilege grants in Accounts and Administration.
+For the [creator extension](creator-marketplace.md), enable both `Administration:Enabled` and `Administration:ManageMarketplace`. Include `creators` alongside `marketplace` and the other modules that the installation exposes. For example, run `scripts/catalog-review manifest accounts access,catalog,marketplace,creators`. Review and pin the exact resulting manifest in Administration. Configure the same least-privilege grants in Accounts and Administration.
 
 | Review area | Permissions within the creators resource |
 | --- | --- |
@@ -469,11 +469,22 @@ For the [test creator extension](creator-marketplace.md), enable both `Administr
 | Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
 | Confirm or reject a proposal | `creators.approve`, `creators.reject` |
 
-Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records. Search by account ID, listing ID or resource for a specific case. Search for `policy` to change defaults. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
+Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. Search for `policy` to change defaults. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
 The same module exposes **Creator closing balances** as a separate resource. Use `balances.read`, `balances.qualify` and, for the independent reviewer, `balances.approve` or `balances.reject`. Verify the closure request and pause all listings or suspend the seller first. Search for the seller account ID or order UUID. Each approval waives only the threshold on one mature unpaid share. The worker still verifies the account, provider state, disputes, refund holds and transfer settings. The buyer, seller and members of the seller workspace cannot participate in the decision.
 
 A later refund or chargeback can reverse a transfer after account deletion. The worker checks the original Stripe transfer against the stored operation, destination, currency and amount. It cannot issue a new payout through this recovery path. For a refused reversal, retry recovery through the payment review queue if appropriate. If recovery is exhausted after closure, two independent staff with `balances.absorb` can book the exact unpaid recovery as an operator loss. The second reviewer also needs `balances.approve`. Include the protected case and provider evidence references in each reason. This action moves no funds. It requires a first-attempt `balance_insufficient` refusal and no unconfirmed movement, open refund request or pending provider decision. Reconcile other refusals or mismatched transfers with the provider first. A later provider correction can unwind the loss in the journal.
+
+### Tax tasks
+
+The `creators` module also publishes **Tax tasks** with the permissions `taxes.read`, `taxes.done`, `taxes.approve` and
+`taxes.reject`. It lists what is configured as `Marketplace:TaxTasks`: each period that is over and not filed, first the one that is
+due first, then the current period and what was filed. A sales tax return shows the creators' sales in that state before tax, the tax
+collected and what was refunded. The return also covers your own plans, so take the totals from Stripe's tax report. A yearly form
+shows how many creators were paid, and how many of them passed the federal limits. Stripe's list also knows the states' limits.
+
+Nothing is filed from here. File the return with the state and the forms in Stripe's Dashboard, then choose **Record as filed** with
+the confirmation number. Operators are emailed from 14 days before a due date until it is recorded.
 
 ### Creator order support
 
@@ -481,8 +492,8 @@ The `creators` module also publishes **Creator order support**. Refresh the mani
 `remedies.read` and the applicable action, `remedies.respond` for a progress update or `remedies.resolve`
 for a decision. The second person needs the same permissions and `remedies.approve`. A reviewer can
 decline a proposal with `remedies.reject`. Prepare four eligible people for a full case and appeal. The
-original decision makers cannot read or act on the appeal. The buyer, seller and current members of
-the seller workspace are excluded throughout.
+original decision makers cannot read or act on the appeal, unless the installation has [one operator](#one-operator). The buyer, seller and current members of
+the seller workspace are excluded throughout, except where there is only one operator.
 
 Check the queue by deadline each shift. Search an order UUID to see its current case and decision records.
 Use the staff reason for the private evidence reference and the response field for the buyer. Keep personal
@@ -491,10 +502,10 @@ and sets the next 48-hour response target. Coordinate payment issues in the fina
 decision cannot grant access, initiate a payment or clear a hold. Confirm delivery and any refund outcome
 before resolving. Run the [pilot checks](creator-marketplace-pilot.md) to find overdue cases.
 
-### Existing production marketplace
+### Live marketplace
 
-Live review is a separate opt-in for an already bound installation. Neither this setting nor a
-Support cutover activates a marketplace, accepts orders, enables transfers or provisions Stripe.
+A marketplace with real payments needs this second opt-in. Neither this setting nor a Support cutover
+accepts orders, enables transfers or provisions Stripe.
 Before migrating, rehearse every action with simulated provider responses, check pending operations,
 and independently approve the exact installation, account, allowed actions and finance staff.
 Record that decision in your change-control system. `ApprovalId` references that external record.
@@ -528,14 +539,13 @@ before changing the digest trusted by Administration. Any of those changes requi
 Choose a unique approval reference for each release and finish or reject outstanding requests first.
 
 * Production requires `App:Environment=Production`, a non-loopback HTTPS account center, a
-  non-development host, restricted live credentials and an existing PostgreSQL `market_binding`
-  matching the approved installation, account and mode. Configured catalog review must use the same
-  production context. Missing, mismatched or test bindings block startup before Support retirement.
-  A newly provisioned or unbound marketplace cannot use this path. Never create a binding manually
-  to bypass the check.
+  non-development host and restricted live credentials. The first start with the approval binds an unbound
+  database to exactly the approved installation, account and live mode. A mismatched or test binding blocks
+  startup before Support retirement. Never change a binding by hand. Configured catalog review must use
+  the same production context.
 * For each live action grant its permission to a proposer without `marketplace.approve` and a separate
   approver with it. Approvers cannot propose. Both must remain active, independent of the order and
-  authorized when approving. Live events without a linked order are informational only. Reconcile
+  authorized when approving. [One operator](#one-operator) has all of these permissions. Live events without a linked order are informational only. Reconcile
   those directly through the existing protected payment incident process.
 * A real approval can move money. In particular, refund submits a provider request and release can
   allow settlement. Recovery and retry can resume pending work. Use only the necessary permissions.
@@ -552,7 +562,7 @@ previous finance view, including charge references. Grant only the required oper
 `marketplace.refund`, `marketplace.release`, `marketplace.resolve`, `marketplace.retry`,
 `marketplace.recover`, `marketplace.check` and `marketplace.confirm`.
 The latter recovery and verification forms accept a provider reference. Transfer amounts and destinations
-come from the original order and provider. For creator sales in test mode, grant `marketplace.reconcile`
+come from the original order and provider. For creator sales, grant `marketplace.reconcile`
 to both reviewers who can [verify a partial chargeback and refund](marketplace.md#decide-held-payments).
 This action records a reviewed total and supporting reference. It never sends a refund. Approval requires a second person with the same operation
 permission plus `marketplace.approve`. Both accounts and grants are checked before dispatch.
@@ -561,6 +571,8 @@ identified order may propose, approve or reject a financial decision on it. For 
 the same restriction covers everyone in the seller workspace. A proposer cannot reject
 their own request. Movements and events wait until their retry time. Unconfirmed movements block both
 release and refund of their charge. Readiness is checked again under a row lock before dispatch.
+
+The [one operator](#one-operator) of an installation takes both steps and may decide on their own orders.
 
 Requests expire after 24 hours. Reopen the queue to review the referenced order and current amounts.
 The approval is bound to the exact queue state and Stripe account, installation and mode. An approved

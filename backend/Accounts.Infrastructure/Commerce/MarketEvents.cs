@@ -137,7 +137,8 @@ public sealed partial class MarketStore : IMarketEventRouter
                 var intent = await stripe.Intent(Text(session,"payment_intent") ?? throw new InvalidDataException(),ct);
                 var charge = Text(intent,"latest_charge") ?? throw new InvalidDataException();
                 var tax = session.GetProperty("total_details").GetProperty("amount_tax").GetInt64();
-                await Apply(order,await stripe.Charge(charge,tax,null,null,ct),ct);
+                var paid = await stripe.Charge(charge,tax,null,null,ct);
+                await Apply(order,paid with { TaxRegion = tax > 0 ? MarketplaceStripe.TaxRegion(session) : null },ct);
             }
         }
         else if (Text(session,"status") == "complete" && order.Terms.Offer.Recurring &&
@@ -267,9 +268,9 @@ public sealed partial class MarketStore : IMarketEventRouter
         await using var cmd = Sql(db,"""
             INSERT INTO market_payments AS p
             (charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,valid_until,release_at,review,entitled,
-                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since,remedy_evidence)
+                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since,remedy_evidence,tax_region)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12,$13,$14,$15,$16,$17,$18,$19::numeric,$20,$21::text,
-                CASE WHEN $12 THEN now() END,$24::text)
+                CASE WHEN $12 THEN now() END,$24::text,$25::text)
             ON CONFLICT(charge) DO UPDATE SET refunded=excluded.refunded,disputed=excluded.disputed,payable=excluded.payable,
               -- An operator's release stands while the refunded and disputed amounts it was made for do.
               remedy_total=$23::bigint,remedy_evidence=excluded.remedy_evidence,
@@ -285,7 +286,8 @@ public sealed partial class MarketStore : IMarketEventRouter
                 (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed AND p.remedy_total IS NOT DISTINCT FROM $23::bigint AND p.remedy_evidence IS NOT DISTINCT FROM excluded.remedy_evidence))
                 THEN coalesce(p.review_since,now()) END,
               entitled=excluded.entitled,revision=p.revision+1,
-              pending=excluded.pending,checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice)
+              pending=excluded.pending,checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice),
+              tax_region=coalesce(p.tax_region,excluded.tax_region)
             WHERE p.order_id=excluded.order_id AND p.observed_at<=excluded.observed_at
               AND p.balance_id=excluded.balance_id AND p.balance_amount=excluded.balance_amount
               AND p.balance_currency=excluded.balance_currency AND p.gross=excluded.gross
@@ -293,7 +295,8 @@ public sealed partial class MarketStore : IMarketEventRouter
             RETURNING revision,review
             """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,paidAt,c.End,
             paidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
-            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null,remedy,terms.Creator == null ? null : c.RemedyEvidence);
+            c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null,remedy,terms.Creator == null ? null : c.RemedyEvidence,
+            c.TaxRegion);
         int rev;
         await using (var saved = await cmd.ExecuteReaderAsync(ct))
         {

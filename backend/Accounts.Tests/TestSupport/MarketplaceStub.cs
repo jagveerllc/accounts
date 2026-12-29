@@ -24,10 +24,14 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public bool Tip { get; init; }
     public string OperatorCountry { get; init; } = "US";
     public string SellerCountry { get; init; } = "US";
+    /// <summary>The connected account that Stripe answers with, one per creator.</summary>
+    public string Seller { get; set; } = "acct_creator";
     public string BankCurrency { get; init; } = "usd";
     public string SettlementCurrency { get; init; } = "usd";
     public int Settled { get; init; } = 2000;
     public int ProcessingFee { get; init; }
+    /// <summary>Sales tax on top of the price, due in Washington.</summary>
+    public int Tax { get; init; }
     public bool CanDeliver { get; set; } = true;
     public bool EnabledForPayouts { get; set; } = true;
     public bool FullAgreement { get; set; } = true;
@@ -40,6 +44,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public string? RefuseMoney { get; set; }
     public bool Unreachable { get; set; }
     private readonly List<Call> _transfers = [];
+    private string _key = "";
     public bool Live { get; set; }
     public bool Expired { get; set; }
     public bool PaidAtExpiry { get; set; }
@@ -88,6 +93,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                     CreatorSub = "sub-creator", Kind = Tip ? "tip" : Recurring ? "monthly" : "sale", Revision = 2, Enabled = true
                 };
                 Policy?.Invoke(o);
+                _key = o.Live ? "rk_live_accounts" : "rk_test_accounts";
             });
             services.AddHttpClient(Accounts.Infrastructure.Commerce.DeliveryCheck.Client).ConfigurePrimaryHttpMessageHandler(() => this);
             services.AddHttpClient(MarketplaceStripe.Client).ConfigurePrimaryHttpMessageHandler(() => this);
@@ -108,7 +114,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             answer.Headers.Add("X-Delivery-Check",body.Str("id"));
             return answer;
         }
-        if (uri.Host != "api.stripe.com" || request.Headers.Authorization?.Parameter != "rk_test_accounts")
+        if (uri.Host != "api.stripe.com" || request.Headers.Authorization?.Parameter != _key)
             throw new InvalidOperationException("Unexpected marketplace provider or credential.");
         string? Header(string name) => request.Headers.TryGetValues(name, out var values) ? values.Single() : null;
         var call = new Call(uri.AbsolutePath, Header("Idempotency-Key"), Header("Stripe-Account"),
@@ -148,19 +154,20 @@ internal sealed class MarketplaceStub : HttpMessageHandler
         object result = call.Path switch
         {
             "/v1/account" => new { id = "acct_platform", country = OperatorCountry },
-            "/v2/core/accounts" => new { id = "acct_creator", livemode = Live },
-            "/v2/core/accounts/acct_creator" => new
+            "/v2/core/accounts" => new { id = Seller, livemode = Live },
+            var path when path == "/v2/core/accounts/" + Seller => new
             {
-                id = "acct_creator", identity = new { country = SellerCountry.ToLowerInvariant() },
+                id = Seller, identity = new { country = SellerCountry.ToLowerInvariant() },
                 configuration = new { recipient = new { capabilities = new
                     { stripe_balance = new { stripe_transfers = new { status = "active" } } } } }
             },
-            "/v1/accounts/acct_creator" => new
+            var path when path == $"/v1/accounts/{Seller}/capabilities/tax_reporting_us_1099_misc" => new { status = "active" },
+            var path when path == "/v1/accounts/" + Seller => new
             {
-                id = "acct_creator", country = SellerCountry, payouts_enabled = EnabledForPayouts,
+                id = Seller, country = SellerCountry, payouts_enabled = EnabledForPayouts,
                 tos_acceptance = new { service_agreement = FullAgreement ? "full" : "recipient" }
             },
-            "/v1/accounts/acct_creator/external_accounts" => new
+            var path when path == $"/v1/accounts/{Seller}/external_accounts" => new
             {
                 has_more = false, data = new[] { new
                     { @object = "bank_account", country = SellerCountry, currency = BankCurrency, default_for_currency = true, status = "verified" } }
@@ -184,7 +191,12 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 url = Open ? "https://checkout.stripe.com/c/pay/cs_story" : null,
                 payment_status = Expired && PaidAtExpiry ? "paid" : Expired || Open || Unpaid ? "unpaid" : "paid", payment_intent = Recurring ? null : "pi_story",
                 subscription = Recurring ? "sub_story" : null, invoice = Recurring ? "in_story" : null,
-                total_details = new { amount_tax = 0 }
+                total_details = new
+                {
+                    amount_tax = Tax,
+                    breakdown = new { taxes = Tax == 0 ? Array.Empty<object>() : new object[]
+                        { new { amount = Tax, rate = new { country = "US", state = "WA" } } } }
+                }
             },
             "/v1/subscriptions/sub_story" => new { id = "sub_story", status = Canceled ? "canceled" : "active", metadata = Metadata, cancel_at_period_end = CancelAtPeriodEnd },
             "/v1/invoices" => new { data = new[] { new { id = "in_story" } }, has_more = false },
@@ -197,10 +209,10 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             "/v1/payment_intents/pi_story" => new { id = "pi_story", latest_charge = "ch_story" },
             "/v1/charges/ch_story" => new
             {
-                id = "ch_story", amount_captured = 2000, currency = "usd", amount_refunded = Refunded,
+                id = "ch_story", amount_captured = 2000 + Tax, currency = "usd", amount_refunded = Refunded,
                 paid = true, captured = true, status = "succeeded", created = PaidAt, livemode = Live,
-                balance_transaction = new { id = "txn_story", currency = SettlementCurrency, amount = Settled,
-                    fee = ProcessingFee, net = Settled - ProcessingFee, exchange_rate = Settled / 2000m }
+                balance_transaction = new { id = "txn_story", currency = SettlementCurrency, amount = Settled + Tax,
+                    fee = ProcessingFee, net = Settled + Tax - ProcessingFee, exchange_rate = Settled / 2000m }
             },
             "/v1/refunds" or "/v1/disputes" when AdjustmentPage != null => AdjustmentPage(uri),
             "/v1/refunds" => new

@@ -8,7 +8,7 @@ namespace Accounts.Application.Commerce;
 public sealed record MarketplaceOrderRecord(
     Guid Id, bool Bought, string Product, string Resource, string Kind, string Label, DateTime CreatedAt, bool Closed,
     DateTime? PaidAt, string? Currency, long? Gross, long? Tax, long? Refunded, long? Disputed,
-    long? CreatorShare, long? Transferred, DateTime? RefundRequestedAt,
+    string? TaxRegion, long? CreatorShare, long? Transferred, DateTime? RefundRequestedAt,
     int? Revision, string? Version, string? License, string? TermsVersion, bool? Adult, string? BuyerCountry);
 
 /// <summary>A person's creator enrollment.</summary>
@@ -34,6 +34,11 @@ public sealed record MarketplaceSupportRecord(Guid OrderId, int Revision, string
 public sealed record MarketplaceQuoteRecord(Guid Listing, string Product, string Resource, int Revision,
     int PolicyRevision, DateTime ExpiresAt);
 
+/// <summary>What waits for an operator of the creator marketplace.</summary>
+/// <param name="CaseDue">When the first open order case is due.</param>
+/// <param name="LastUrgent">When the newest open case, refund request or dispute came in or changed: those have a deadline.</param>
+public sealed record MarketplaceWaiting(int Applications, int Listings, int Cases, int Payments, DateTime? CaseDue, DateTime? LastUrgent);
+
 /// <summary>
 /// What the rest of the control plane reads from the marketplace's own tables, which aren't part of the entity model:
 /// its backlogs for <c>GET /metrics</c>, and a person's records for their data export.
@@ -42,6 +47,9 @@ public interface IMarketplaceRecords
 {
     /// <summary>The marketplace's outboxes; none while it is off.</summary>
     Task<IReadOnlyList<OutboxBacklog>> BacklogAsync(CancellationToken cancellationToken);
+
+    /// <summary>What an operator has to look at; null while creators can't sell here.</summary>
+    Task<MarketplaceWaiting?> WaitingAsync(CancellationToken cancellationToken);
 
     /// <summary>The person's purchases and sales, oldest first, also when the marketplace was turned off since.</summary>
     IAsyncEnumerable<MarketplaceOrderRecord> OrdersAsync(string accountId);

@@ -261,7 +261,7 @@ public sealed class BillingRecoveryTests
             return true;
         });
         Ran.Should().Equal("ExpireReservationsCommand", "PruneReservationsCommand", "PruneDeletedAccountUsagesCommand",
-            "PruneWorkspaceActivityCommand", "PruneEndedInvitationsCommand", "RemindModeratorsCommand", "PruneReportsCommand", "PruneProfileChangesCommand", "PruneExpiredConnectorsCommand");
+            "PruneWorkspaceActivityCommand", "PruneEndedInvitationsCommand", "RemindModeratorsCommand", "RemindOperatorsCommand", "PruneReportsCommand", "PruneProfileChangesCommand", "PruneExpiredConnectorsCommand");
     }
 
     private static readonly List<string> Ran = [];

@@ -8,7 +8,7 @@ namespace Accounts.Infrastructure.Commerce;
 
 public sealed partial class MarketStore
 {
-    private bool CreatorProduct(string product) => !_policy.Live && _policy.CreatorMarketplace && _policy.CreatorProducts.Contains(product);
+    private bool CreatorProduct(string product) => _policy.CreatorMarketplace && _policy.CreatorProducts.Contains(product);
     private bool LegacyResource(string product, string resource) =>
         _policy.Offers.Values.Any(o => o.Product == product && o.Resource == resource);
 

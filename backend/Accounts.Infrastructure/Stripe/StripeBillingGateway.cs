@@ -422,8 +422,8 @@ public sealed class StripeBillingGateway : IBillingGateway
                     }).ToList(),
                     ProrationBehavior = recurringEstimate ? null : change.ProrationBehavior,
                     ProrationDate = recurringEstimate ? null : change.ProrationDate ?? _time.GetUtcNow().UtcDateTime
-                },
-            AutomaticTax = _options.AutomaticTax ? new InvoiceAutomaticTaxOptions { Enabled = true } : null
+                }
+            // No AutomaticTax: the preview follows the subscription, which can be older than Stripe:AutomaticTax.
         };
         return await CallUnless(async () =>
         {

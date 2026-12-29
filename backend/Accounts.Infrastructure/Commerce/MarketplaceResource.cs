@@ -14,11 +14,11 @@ namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Only the existing marketplace operations under the pinned deployment policy. No arbitrary provider request or amount.</summary>
 public sealed class MarketplaceResource(AccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
-    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe)
+    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe, MarketplaceNotices notices)
     : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
     public static AdminResource Definition { get; } = Define("marketplace", "Marketplace review",
-        "Test mode only. Propose repairs or payment decisions for independent approval. Search the queue, orders and audit by reference.",
+        "Test mode only. Propose repairs or payment decisions for approval. Search the queue, orders and audit by reference.",
         new("release", "Request release", "Settle a held payment at the reviewed totals."),
         new("refund", "Request refund", "Refund the remaining balance of a held charge."),
         new("reconcile", "Reconcile buyer remedy",
@@ -35,7 +35,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private readonly LiveMarketplaceApproval? _approval = options.Value.LiveMarketplace;
     protected override bool External => true;
     protected override bool CanPropose(AdministrationGrant grant) =>
-        !policy.Value.Live || !grant.Assigned("marketplace.approve");
+        SoleOperator || !policy.Value.Live || !grant.Assigned("marketplace.approve");
 
     public static AdminResource Describe(LiveMarketplaceApproval? live)
     {
@@ -81,8 +81,8 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         var revision = CatalogProposal.Digest(new { item, scope.PlatformAccount, scope.InstallationId, scope.Live, aborted });
         if (_approval is { } live)
         {
-            // Live decisions must have a traceable order so neither side can review its own money.
-            operations = item.GetProperty("order_id").ValueKind == JsonValueKind.String
+            // Live decisions must have a traceable order so neither side can review its own money. A sole operator may.
+            operations = SoleOperator || item.GetProperty("order_id").ValueKind == JsonValueKind.String
                 ? operations.Where(live.Actions.Contains).ToArray() : [];
             revision = CatalogProposal.Digest(new { revision, live.ApprovalId, actions = live.Actions.Order(StringComparer.Ordinal) });
         }
@@ -223,7 +223,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         AdminItem item;
         try
         {
-            row = await Target(request.Target, [approver], ct);
+            row = await Target(request.Target, MustBeIndependent(approver), ct);
             item = await Current(row, ct);
             if (item.Revision != request.Revision || !item.Actions.Contains(request.Action)) throw Stale();
         }
@@ -242,6 +242,11 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
                     return;
                 case "refund":
                     await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
+                    if (await store.OrderAsync(row.GetProperty("order_id").GetGuid(), ct) is { } refunded)
+                        await notices.TellAsync(request.Id, refunded.Buyer, refunded.Terms.Offer.Product,
+                            $"Your payment for “{refunded.Terms.Offer.Label}” is refunded",
+                            "It goes back to the card you paid with. Your bank can take 5 to 10 days to show it.",
+                            "See your order", MarketplaceNotices.Order(refunded.Id), ct);
                     return;
                 case "reconcile":
                     var (total, evidence) = Remedy(request.Value, payment);

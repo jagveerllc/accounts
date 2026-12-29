@@ -148,6 +148,40 @@ public sealed class CatalogReviewTests
         finally { File.Delete(file); }
     }
 
+    [Fact]
+    public async Task A_sole_operator_reviews_prices_alone()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var proposal = Candidate();
+            await File.WriteAllTextAsync(file, proposal.Encode());
+            var settings = ProviderRequests.Settings(new AdministrationGrant
+            {
+                Subject = "sub-owner", Permissions = ["catalog.read", "catalog.import", "catalog.validate", "catalog.submit", "catalog.approve"]
+            });
+            settings["Administration:SoleOperator"] = "true";
+            settings["Administration:Catalog:Environment"] = "test";
+            settings["Administration:Catalog:StripeAccount"] = Scope.StripeAccount;
+            settings["Administration:Catalog:ProposalFiles:0"] = file;
+            await using var setup = BillingSetup.Create(settings);
+            var owner = new TestUser(setup.Factory, "owner");
+            await owner.MeAsync();
+            var provider = new ProviderRequests(setup.Factory);
+            await provider.ManifestAsync(owner.Sub);
+            foreach (var action in new[] { "import", "validate", "submit", "approve" })
+            {
+                var item = (await provider.ListAsync(owner.Sub, "catalog")).Items.Single(i => i.Id == "spring");
+                Assert.Contains(action, item.Actions);
+                (await provider.SendAsync(owner.Sub, "catalog." + action,
+                    new AdminChange(item.Id, item.Revision, "Checked", Guid.NewGuid()))).EnsureSuccessStatusCode();
+            }
+            await setup.Factory.WithScopeAsync(async sp =>
+                Assert.True(await CatalogReviewCli.ApprovedAsync(sp.GetRequiredService<AccountsDbContext>(), proposal)));
+        }
+        finally { File.Delete(file); }
+    }
+
     [PostgresFact]
     public async Task Exact_approval_and_reconciled_provider_evidence_activate_once_and_fence_rollback()
     {

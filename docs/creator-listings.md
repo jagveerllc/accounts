@@ -1,6 +1,6 @@
 # Creator listings and purchase authorization
 
-Use this guide when connecting a product backend to an Accounts test marketplace. Start with [creator enrollment and policy](creator-marketplace.md) and [marketplace operation](marketplace.md). All examples use synthetic identifiers. No production checkout is authorized by this feature.
+Use this guide when connecting a product backend to an Accounts marketplace. Start with [creator enrollment and policy](creator-marketplace.md) and [marketplace operation](marketplace.md). All examples use synthetic identifiers. No production checkout is authorized by this feature.
 
 ## Product responsibilities
 

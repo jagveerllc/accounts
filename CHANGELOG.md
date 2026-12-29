@@ -15,8 +15,15 @@ GitHub Release). The annotated tag's message is the release's summary below.
   with a copy of what the person saw, and emails reviewers and everybody concerned about their cases.
 - **The sign-in realm has Administration's operators in it** ([sign-in service](identity/README.md)): chart `realm.administration` adds the console's and
   Support's clients. The console asks for a password and an authenticator app each time, whatever the session. Off by default.
-- One person who runs an installation alone can approve their own requests with `Administration:SoleOperator`, except about themselves, prices
-  and the marketplace.
+- One person who runs an installation alone can take both steps of every review with `Administration:SoleOperator`: people, prices, creators,
+  payments, order cases and appeals.
+- **Creators can sell their work for real money** ([guide](docs/creator-marketplace.md)): people apply, set up payouts with Stripe, list titles in a
+  connected app and set prices. Buyers pay through Stripe Checkout, keep their purchases in the account center, and can ask for a refund or
+  help. Operators review it all in Administration. Off by default.
+- **Sales tax on creators' titles**: with `Stripe:AutomaticTax`, Stripe taxes each title by its kind and sends the buyer a receipt. Creators see their
+  sales by month and state and download their tax forms in the account center. Administration lists the operator's returns and forms with their
+  due dates (`Marketplace:TaxTasks`).
+- The preview of a plan's next invoice shows sales tax only when that subscription has it.
 - `Operator:Unlimited` may also name operators of `Administration:Grants`.
 - New for apps: `POST /v1/workspaces/independence` says whether a person has nothing to do with a workspace.
 - The shared packages are 0.1.7.

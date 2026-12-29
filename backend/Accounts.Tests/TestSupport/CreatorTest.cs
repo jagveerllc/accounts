@@ -1,13 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using Accounts.Application.Administration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Accounts.Tests.TestSupport;
 
 internal static class CreatorTest
 {
-    public static Dictionary<string,string?> Settings()
+    /// <param name="alone">One operator who takes both steps of a review, instead of independent pairs.</param>
+    public static Dictionary<string,string?> Settings(bool alone = false)
     {
         static AdministrationGrant Support(string actor) => new()
         {
@@ -21,10 +24,13 @@ internal static class CreatorTest
                 "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
                 "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
                 .. Support(actor).Permissions,
-                "balances.read","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile"]
+                "balances.read","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
+                "taxes.read","taxes.done","taxes.approve"]
         };
-        var settings = ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"),
-            Support("reader"), Support("support"), Support("appeals"));
+        var settings = alone ? ProviderRequests.Settings(Grant("operator")) :
+            ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"),
+                Support("reader"), Support("support"), Support("appeals"));
+        settings["Administration:SoleOperator"] = alone.ToString();
         settings["Administration:ManageMarketplace"] = "true";
         settings["Marketplace:CreatorMarketplace"] = "true";
         settings["Marketplace:CreatorProducts:0"] = "ayrport";
@@ -43,8 +49,9 @@ internal static class CreatorTest
 
     public static async Task Review(BillingSetup setup, string action, string target, string? value = null)
     {
+        var alone = setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator;
         var first = new TestUser(setup.Factory,"operator");
-        var second = new TestUser(setup.Factory,"finance");
+        var second = alone ? first : new TestUser(setup.Factory,"finance");
         await first.MeAsync();
         await second.MeAsync();
         var service = new ProviderRequests(setup.Factory);
@@ -56,7 +63,7 @@ internal static class CreatorTest
         (await service.SendAsync(first.Sub,"creators."+action,proposed)).EnsureSuccessStatusCode();
         var review = (await service.ListAsync(second.Sub,"creators",target)).Items.Single(i => i.Actions.Contains("approve"));
         var decision = new AdminChange(review.Id,review.Revision,"Independent check",Guid.NewGuid());
-        Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,"creators.approve",decision)).StatusCode);
+        if (!alone) Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,"creators.approve",decision)).StatusCode);
         (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
         (await service.SendAsync(second.Sub,"creators.approve",decision)).EnsureSuccessStatusCode();
     }
