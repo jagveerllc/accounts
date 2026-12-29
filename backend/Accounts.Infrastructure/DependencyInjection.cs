@@ -109,6 +109,13 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(20);
             client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddHttpClient(DeliveryCheck.Client, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+            client.MaxResponseContentBufferSize = 16 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+          .RedactLoggedHeaders(["X-Delivery-Key"]);
+        services.AddScoped<DeliveryCheck>();
         services.AddScoped<MarketplaceStripe>();
         services.AddScoped<MarketStore>();
         services.AddScoped<IMarketEventRouter>(sp => sp.GetRequiredService<MarketStore>());

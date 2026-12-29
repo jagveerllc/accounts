@@ -239,7 +239,7 @@ public static class MarketplaceEndpoints
         }
     }
 
-    private static async Task<IResult> Checkout(Purchase purchase,HttpContext http,MarketStore store,
+    private static async Task<IResult> Checkout(Purchase purchase,HttpContext http,MarketStore store, DeliveryCheck delivery,
         IOptions<MarketplaceOptions> settings, IOptions<AppOptions> app, IOptions<StripeOptions> stripeOptions,
         MarketplaceStripe provider, ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct)
     {
@@ -275,6 +275,7 @@ public static class MarketplaceEndpoints
         await provider.VerifyPlatform(ct);
         var state = await provider.SellerState(seller.StripeId,ct);
         if (!state.Eligible(policy,seller.Country,offer.Currency,days)) throw CreatorUnavailable();
+        if (quote != null) await delivery.RequireAsync(quote, http.User.Sub() ?? throw ListingRules.Changed(), ct);
         var fee = creator == null ? policy.Fee(offer) : new Accounts.Domain.Commerce.FeeSchedule(creator.Policy.BasisPoints, 0);
         var terms = new OrderTerms(offer,new FeeSnapshot(fee.BasisPoints,fee.Minimum),creator?.Policy.RefundDays ?? policy.RefundDays,
             seller.StripeId,seller.Country,policy.InstallationId,policy.Live,app.Value.BuildUrl("marketplace"),

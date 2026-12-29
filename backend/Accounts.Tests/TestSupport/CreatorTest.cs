@@ -21,6 +21,8 @@ internal static class CreatorTest
         settings["Administration:ManageMarketplace"] = "true";
         settings["Marketplace:CreatorMarketplace"] = "true";
         settings["Marketplace:CreatorProducts:0"] = "ayrport";
+        settings["Marketplace:DeliveryChecks:ayrport:Url"] = "https://delivery.example.test/check";
+        settings["Marketplace:DeliveryChecks:ayrport:Secret"] = new string('k', 32);
         settings["Marketplace:CreatorTerms"] = "seller-v1";
         settings["Marketplace:CreatorTermsUrl"] = "https://example.org/seller-v1";
         return settings;

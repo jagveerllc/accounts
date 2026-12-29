@@ -7,6 +7,15 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Application.Commerce;
 
+public sealed class DeliveryCheckOptions
+{
+    public string Url { get; init; } = "";
+    public string Secret { get; init; } = "";
+    public bool Valid => Uri.TryCreate(Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+        uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+        Secret is { Length: >= 32 and <= 256 } && Secret.All(c => c is >= '!' and <= '~');
+}
+
 public sealed record SaleOffer
 {
     public string Product { get; init; } = "";
@@ -46,6 +55,7 @@ public sealed class MarketplaceOptions
     public bool CreatorMarketplace { get; set; }
     public string CreatorTerms { get; set; } = "";
     public string CreatorTermsUrl { get; set; } = "";
+    public Dictionary<string, DeliveryCheckOptions> DeliveryChecks { get; set; } = new(StringComparer.Ordinal);
     public string[] CreatorProducts { get; set; } = [];
     public bool AcceptOrders { get; set; }
     public bool ReleaseTransfers { get; set; }
@@ -83,6 +93,8 @@ public sealed class MarketplaceOptions
 
         if (CreatorMarketplace)
         {
+            if (AcceptOrders && CreatorProducts.Any(p => !DeliveryChecks.TryGetValue(p, out var check) || !check.Valid))
+                yield return "Configure an HTTPS DeliveryChecks URL and a private key for each creator product before accepting orders.";
             if (Live) yield return "Creator sales require a test installation.";
             if (OperatorCountry != "US" || !Permits("US", "usd", 14) ||
                 !Routes.Any(r => r.CreatorCountry == "US" && r.Currency == "usd" && r.SettlementCurrency == "usd"))

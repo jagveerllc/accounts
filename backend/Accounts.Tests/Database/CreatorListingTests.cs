@@ -161,6 +161,12 @@ public partial class PostgresMarketplaceTests
                 termsVersion = price.Str("termsVersion"), adult, country
             }, HttpStatusCode.BadRequest);
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+        stub.CanDeliver = false;
+        var blocked = await buyer.Client.PostJsonAsync(Market + "/checkout", Body(price), HttpStatusCode.Conflict);
+        Assert.Equal("product-check-required",blocked.Code());
+        Assert.Equal(0,await db.ScalarAsync("SELECT count(*) FROM market_orders"));
+        Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+        stub.CanDeliver = true;
         for (var i = 0; i < 2; i++) await buyer.Client.PostJsonAsync(Market + "/checkout", Body(price), HttpStatusCode.OK);
         Assert.Single(stub.Calls, c => c.Path == "/v1/checkout/sessions");
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_orders"));

@@ -28,6 +28,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public string SettlementCurrency { get; init; } = "usd";
     public int Settled { get; init; } = 2000;
     public int ProcessingFee { get; init; }
+    public bool CanDeliver { get; set; } = true;
     public bool EnabledForPayouts { get; set; } = true;
     public bool FullAgreement { get; set; } = true;
     /// <summary>The next transfer happens, but its answer is lost.</summary>
@@ -86,6 +87,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 };
                 Policy?.Invoke(o);
             });
+            services.AddHttpClient(Accounts.Infrastructure.Commerce.DeliveryCheck.Client).ConfigurePrimaryHttpMessageHandler(() => this);
             services.AddHttpClient(MarketplaceStripe.Client).ConfigurePrimaryHttpMessageHandler(() => this);
         },
         postgresConnectionString: db?.ConnectionString);
@@ -93,6 +95,17 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var uri = request.RequestUri!;
+        if (uri.AbsoluteUri == "https://delivery.example.test/check" && request.Method == HttpMethod.Post &&
+            request.Headers.GetValues("X-Delivery-Key").Single() == new string('k', 32))
+        {
+            var body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+            if (body.Str("product") != "ayrport" || string.IsNullOrEmpty(body.Str("subject")) ||
+                string.IsNullOrEmpty(body.Str("resource")) || string.IsNullOrEmpty(body.Str("version")))
+                throw new InvalidOperationException("Missing delivery context.");
+            var answer = new HttpResponseMessage(CanDeliver ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+            answer.Headers.Add("X-Delivery-Check",body.Str("id"));
+            return answer;
+        }
         if (uri.Host != "api.stripe.com" || request.Headers.Authorization?.Parameter != "rk_test_accounts")
             throw new InvalidOperationException("Unexpected marketplace provider or credential.");
         string? Header(string name) => request.Headers.TryGetValues(name, out var values) ? values.Single() : null;
