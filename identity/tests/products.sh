@@ -64,7 +64,8 @@ for pair in "${pairs[@]}"; do
 done
 [[ $(grep -c '^          claim.name: caxadia_actor$' <<<"$realm") == 2 ]]
 [[ $realm != *fixture* ]]
-[[ $(grep -c '^  - clientId: ' <<<"$realm") == 28 ]]
+clients=$(grep -c '^  - clientId: ' <<<"$realm")
+[[ $clients == 30 ]] || { echo "Expected 30 clients, found $clients" >&2; exit 1; }
 for ids in '' 'a:unknown' 'a:ayrport,a:arxtic' 'ayrport:arxtic' 'a:arxtic,' 'a--b:arxtic' 'a_b:arxtic' \
   'account-center:ayrport' 'admin-permissions:ayrport' 'a-service:chaox' 'smtp-from:xygnal' 'a-post-logout:xygnal' 'A:arxtic' 'a:*' \
   'a:arxtic,b:arxtic' 'a:arxtic,c:arxtic' 'a:arxtic,d:arxtic'; do
