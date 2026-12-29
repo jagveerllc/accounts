@@ -26,6 +26,43 @@ internal static class CatalogReviewCli
         return CatalogProposal.Parse(File.ReadAllText(path));
     }
 
+    /// <summary>What Accounts serves as its manifest with these modules on, without the service itself.</summary>
+    public static byte[] Manifest(string instance, string modules)
+    {
+        var definitions = new List<AdminResource>();
+        var enabled = modules == "all" ? ["catalog", "access"] : modules.Split(',');
+        var live = enabled.Where(m => m.StartsWith("marketplace-live:", StringComparison.Ordinal)).ToArray();
+        if (live.Length > 0)
+        {
+            if (live.Length != 1 || enabled.Contains("marketplace") ||
+                live[0].Split(':') is not [_, var installation, var account, var approval, var actions])
+                throw new InvalidDataException("Use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action.");
+            definitions.Add(MarketplaceResource.Describe(new LiveMarketplaceApproval
+            {
+                InstallationId = installation, PlatformAccount = account, ApprovalId = approval,
+                Actions = actions.Split('+')
+            }));
+            enabled = enabled.Except(live).ToArray();
+        }
+        if (modules.Split(',').Distinct().Count() != modules.Split(',').Length ||
+            enabled.Contains("creators") && !enabled.Contains("marketplace") && live.Length == 0 ||
+            enabled.Any(m => m is not ("access" or "catalog" or "creators" or "marketplace" or "identity" or "identity-support")))
+            throw new InvalidDataException("Choose registered modules.");
+        if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
+        if (enabled.Contains("marketplace")) definitions.Add(MarketplaceResource.Definition);
+        if (enabled.Contains("creators")) definitions.AddRange([CreatorResource.Definition, CreatorBalanceResource.Definition, CreatorRemedyResource.Definition, TaxResource.Definition]);
+        if (enabled.Contains("identity-support"))
+        {
+            if (enabled.Contains("identity")) throw new InvalidDataException("Choose one identity module.");
+            definitions.AddRange([IdentityResource.MigratedDefinition, InvitationResource.Definition]);
+        }
+        if (enabled.Contains("identity"))
+            definitions.AddRange([IdentityResource.Definition, InvitationResource.Definition]);
+        if (enabled.Contains("access"))
+            definitions.AddRange([AdmissionResource.Definition, MembershipResource.Definition, EntitlementResource.Definition]);
+        return AdministrationManifest.Encode(instance, definitions);
+    }
+
     public static async Task<int> RunAsync(string[] args)
     {
         try
@@ -33,41 +70,8 @@ internal static class CatalogReviewCli
             switch (args)
             {
                 case ["manifest", var instance, var modules]:
-                {
-                    var definitions = new List<AdminResource>();
-                    var enabled = modules == "all" ? ["catalog", "access"] : modules.Split(',');
-                    var live = enabled.Where(m => m.StartsWith("marketplace-live:", StringComparison.Ordinal)).ToArray();
-                    if (live.Length > 0)
-                    {
-                        if (live.Length != 1 || enabled.Contains("marketplace") ||
-                            live[0].Split(':') is not [_, var installation, var account, var approval, var actions])
-                            throw new InvalidDataException("Use marketplace-live:INSTALLATION:ACCOUNT:APPROVAL:action+action.");
-                        definitions.Add(MarketplaceResource.Describe(new LiveMarketplaceApproval
-                        {
-                            InstallationId = installation, PlatformAccount = account, ApprovalId = approval,
-                            Actions = actions.Split('+')
-                        }));
-                        enabled = enabled.Except(live).ToArray();
-                    }
-                    if (modules.Split(',').Distinct().Count() != modules.Split(',').Length ||
-                        enabled.Contains("creators") && !enabled.Contains("marketplace") ||
-                        enabled.Any(m => m is not ("access" or "catalog" or "creators" or "marketplace" or "identity" or "identity-support")))
-                        throw new InvalidDataException("Choose registered modules.");
-                    if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
-                    if (enabled.Contains("marketplace")) definitions.Add(MarketplaceResource.Definition);
-                    if (enabled.Contains("creators")) definitions.AddRange([CreatorResource.Definition, CreatorBalanceResource.Definition, CreatorRemedyResource.Definition, TaxResource.Definition]);
-                    if (enabled.Contains("identity-support"))
-                    {
-                        if (enabled.Contains("identity")) throw new InvalidDataException("Choose one identity module.");
-                        definitions.AddRange([IdentityResource.MigratedDefinition, InvitationResource.Definition]);
-                    }
-                    if (enabled.Contains("identity"))
-                        definitions.AddRange([IdentityResource.Definition, InvitationResource.Definition]);
-                    if (enabled.Contains("access"))
-                        definitions.AddRange([AdmissionResource.Definition, MembershipResource.Definition, EntitlementResource.Definition]);
-                    await Console.OpenStandardOutput().WriteAsync(AdministrationManifest.Encode(instance, definitions));
+                    await Console.OpenStandardOutput().WriteAsync(Manifest(instance, modules));
                     return 0;
-                }
                 case ["prepare", var current, var candidate, var id, var environment, var account, var when, var summary]:
                 {
                     if (!DateTimeOffset.TryParseExact(when, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"],

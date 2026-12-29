@@ -1,9 +1,11 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Accounts.Application.Administration;
 using Accounts.Application.Commerce;
 using Accounts.Application.Email;
 using Accounts.Infrastructure.Persistence;
+using Accounts.StripeBootstrap;
 using Accounts.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,7 +85,9 @@ public partial class PostgresMarketplaceTests
 
         await buyer.Client.PostJsonAsync($"{Market}/orders/{stub.Order}/refund-request", null, HttpStatusCode.Accepted);
         var service = new ProviderRequests(setup.Factory);
-        await service.ManifestAsync("sub-operator");
+        // The tool writes the same manifest without a running service, for the digest that Administration trusts.
+        Assert.Equal(Encoding.UTF8.GetString(CatalogReviewCli.Manifest("accounts",
+            "creators,marketplace-live:studio:acct_platform:CHG-90:refund+release+resolve+reconcile")), await service.ManifestAsync("sub-operator"));
         await Decide(service, "marketplace", "refund", "ch_story");
         Assert.Equal("2211", stub.Calls.Single(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).Field("amount"));
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=2211 AND payable=0 AND NOT entitled"));
