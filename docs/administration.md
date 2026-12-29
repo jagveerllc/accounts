@@ -251,7 +251,7 @@ without forwarding or synchronization. Each endpoint is absent unless its own ke
 Keep the endpoints private, restrict ingress to the relevant service and protect the link in transit. Use HTTPS.
 `ProfileSupport:AllowPrivateHttp` is only for an independently protected private network.
 
-* `POST /internal/support/v1/{instance}/owns` checks current Personal or Team workspace ownership. It receives
+* `POST /internal/support/v1/{instance}/owns` checks whether somebody is an Owner or Admin of a workspace now. It receives
   `{subject, workspaceId}` and returns only `{owner}`.
 * `POST /internal/support/v1/{instance}/owned` accepts only the owner key. Send the authenticated
   member's `subject` and a nullable `workspaceId` cursor. It returns `{ids, more}` with up to 100 current
@@ -327,7 +327,7 @@ Installations using the original report service alone retain their existing feed
 
 Existing installations keep their Accounts inbox by default. Profile forwarding alone leaves item cases,
 appeals and bug mail in Accounts. To move them, run the following procedure during a maintenance window.
-The Administration [migration guide](https://github.com/jagveerllc/administration/blob/main/docs/migration.md)
+Administration's guide to migration (`docs/migration.md` in its repository)
 covers the supported source schemas, evidence inventory, import, consumer replay and approval steps.
 
 1. Upgrade every app API, worker and browser to a version that can report to Support. Configure each product

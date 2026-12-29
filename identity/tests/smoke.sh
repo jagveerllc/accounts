@@ -266,6 +266,32 @@ if console_password >"$result" && action=$(html_form_action "$(<"$result")" kc-t
   else
     not_ok "administrator: the next sign-in asks for the password and the code again"
   fi
+  # Whoever can read the operator's mail sets a new password with it, and nothing more: the authenticator app stays.
+  if [[ -n "$MAILPIT_URL" ]]; then
+    pkce_start administrator "$CONSOLE_REDIRECT_URI"
+    link=$(grep -o 'href="[^"]*login-actions/reset-credentials[^"]*"' <<<"$(browser_get "$AUTH_URL")" | head -1 | cut -d'"' -f2)
+    action=$(html_form_action "$(browser_get "$KEYCLOAK_URL${link//&amp;/&}")" kc-reset-password-form)
+    browser_follow "$(browser_post "$action" "username=$operator")" >/dev/null
+    sleep 2
+    mail=$(curl -fsS "$MAILPIT_URL/api/v1/search?query=$(uri "to:$operator")")
+    link=$(curl -fsS "$MAILPIT_URL/api/v1/message/$(jq -r '.messages[0].ID' <<<"$mail")" | jq -r .Text |
+      grep -o "$KEYCLOAK_URL/realms/$REALM/login-actions/action-token[^[:space:]]*" | head -1)
+    browser_open "$link" >"$result"
+    if action=$(html_form_action "$(<"$result")" kc-passwd-update-form); then
+      browser_follow "$(browser_post "$action" "password-new=smoke-test-password-2" "password-confirm=smoke-test-password-2")" >"$result"
+      if [[ "$(<"$result")" == "$CONSOLE_REDIRECT_URI"* ]]; then
+        exchange_code administrator "$CONSOLE_REDIRECT_URI" "$(<"$result")" >"$result"
+        check "administrator: a new password through an email doesn't count as the authenticator app" \
+          "$(jwt_payload "$(jq -r .access_token <"$result")")" '.acr != "2"'
+      else
+        check "administrator: a new password through an email doesn't replace the authenticator app" \
+          "$(jq -Rs . <"$result")" 'contains("kc-totp-settings-form") | not'
+      fi
+    else
+      not_ok "administrator: the email about a forgotten password leads to a new password, and not to a new authenticator app"
+    fi
+    rm -f "$COOKIE_JAR"
+  fi
 else
   not_ok "administrator: an app's session doesn't count, and without an authenticator app the password leads to setting one up"
 fi
