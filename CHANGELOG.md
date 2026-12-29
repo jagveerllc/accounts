@@ -4,7 +4,7 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
-## 0.36.0 (unreleased)
+## 0.36.0 (2026-12-29)
 
 - One person who runs an installation alone can take both steps of every review with `Administration:SoleOperator`: people, prices, creators,
   payments, order cases and appeals.
