@@ -5,6 +5,7 @@ using Accounts.Application.Abstractions;
 using Accounts.Application.Catalog;
 using Accounts.Application.Billing;
 using Accounts.Application.Commerce;
+using Accounts.Infrastructure.Commerce;
 using Accounts.Domain.Usage;
 using Accounts.Application.Common;
 using Accounts.Application.Entitlements;
@@ -102,7 +103,8 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
                 if (row.HasLiveSubscription && row.Items.Any(line => Affected(line.Item)) ||
                     row.PendingItems?.Any(line => Affected(line.Item)) == true ||
                     row.RetainedUntil > now && row.RetainedItems?.Any(line => Affected(line.Item)) == true ||
-                    row.CheckoutSessionId != null && row.CheckoutExpiresAt > now &&
+                    // A payment can succeed just before local expiry. Only reconciliation clears the ID.
+                    row.CheckoutSessionId != null &&
                         (row.CheckoutKey is not { } key || key.LastIndexOf('x') is not (> 0 and var end) || Affected(key[..end])))
                     throw new InvalidOperationException(
                         "Keep billing enabled and affected instances active, closed or suspended until subscriptions and checkouts are reconciled.");
@@ -117,20 +119,7 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
     {
         if (db is DbContext context && context.Database.IsNpgsql())
         {
-            var outstanding = await context.Database.SqlQuery<bool>($"""
-                SELECT EXISTS (
-                    SELECT FROM market_orders o
-                    WHERE ({all} OR o.product=ANY({affected})) AND (
-                        NOT o.closed AND (o.subscription IS NOT NULL OR
-                            NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id))
-                        OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
-                        OR EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id AND (
-                            p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())
-                            OR p.review OR p.pending OR p.payable<>p.transferred+p.written_off
-                            OR EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND
-                                (m.review OR m.provider_id IS NULL)))))
-                ) OR ({all} AND EXISTS (SELECT FROM market_inbox WHERE processed_at IS NULL)) AS "Value"
-                """).SingleAsync(ct);
+            var outstanding = await MarketStore.HasOutstandingPurchasesAsync(context, affected, all, ct);
             if (outstanding)
                 throw new InvalidOperationException(
                     "Keep marketplace delivery and settlement enabled until outstanding purchases and provider events are reconciled.");

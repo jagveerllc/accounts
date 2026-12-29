@@ -371,6 +371,34 @@ public sealed class InstanceTests
             .Which.Code.Should().Be("sales-closed");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retirement_waits_for_provider_confirmation_even_after_a_checkout_deadline(bool paid)
+    {
+        await using var setup = BillingSetup.Create(Settings(), extension: Instances);
+        var owner = new TestUser(setup.Factory, "Owner");
+        var id = await owner.PersonalIdAsync();
+        var checkout = await owner.Client.PostJsonAsync($"/api/workspaces/{id}/billing/checkout",
+            new { product = "poems", tier = "pro", interval = "monthly" }, HttpStatusCode.OK);
+        var session = FakeStripe.SessionIdFrom(checkout.Str("url"));
+        if (paid) setup.Stripe.CompleteSubscriptionCheckout(session);
+        setup.Factory.Time.Advance(TimeSpan.FromHours(2));
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var guard = ActivatorUtilities.CreateInstance<InstanceBindings>(services,
+                Catalog(o => o.Products["poems"].CommerceState = "retired"));
+            Task Restart() => guard.StartAsync(default);
+            await FluentActions.Invoking(Restart).Should().ThrowAsync<InvalidOperationException>().WithMessage("*checkouts*");
+            if (!paid) await setup.Stripe.ExpireCheckoutSessionAsync(session, default);
+            (await setup.RunAsync(new ReconcileAbandonedCheckoutsCommand())).Should().Be(paid ? 0 : 1);
+            if (paid)
+                await FluentActions.Invoking(Restart).Should().ThrowAsync<InvalidOperationException>().WithMessage("*checkouts*");
+            else await Restart();
+            return true;
+        });
+    }
+
     [Fact]
     public async Task Restart_rejects_retargeted_prices_and_retiring_a_live_subscription_but_allows_closure()
     {

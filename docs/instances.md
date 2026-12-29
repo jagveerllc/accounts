@@ -70,7 +70,14 @@ An instance's `CommerceState`:
 | `active` | Its offers are on sale. |
 | `closed` | Nothing new is sold, open checkouts expire and subscriptions end with their period. What was bought stays usable until it ends or is refunded. |
 | `suspended` | For emergencies: no sales and no access. The records stay. |
-| `retired` | Final. Accounts refuses to start while the instance still has subscriptions, purchases, open checkouts or unsettled payments. |
+| `retired` | Final. Accounts refuses to start while the instance still has subscriptions, purchases, unresolved checkouts, open buyer refund requests or unsettled payments. |
+
+A local checkout deadline schedules a provider check. Keep the current release running until
+Accounts confirms expiry or processes the payment. The same check applies before disabling
+billing on a bound installation. Before disabling the marketplace, reconcile refund requests for
+individual charges and older requests filed against whole orders, including settled payments.
+Verify the [operator queue and financial statement](marketplace.md#reconcile-and-recover) before
+closing a request. Do not clear session identifiers or edit the journal to force retirement.
 
 Closing an instance also closes every bundle with it. Keep Accounts, its workers and the app's delivery running while
 anything bought remains. Only Owners and Admins see every line of the bill. Other members see seats and totals, and nothing

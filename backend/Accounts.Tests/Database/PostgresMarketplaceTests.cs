@@ -243,6 +243,46 @@ public partial class PostgresMarketplaceTests
     }
 
     [PostgresFact]
+    public async Task Shutdown_and_retirement_preserve_pending_receipt_and_legacy_refund_requests_after_settlement()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub();
+        await using var setup = stub.Start(db, Api.InstanceTests.Instances);
+        await Purchase(setup, stub);
+        await Pay(setup, stub);
+        await db.ScalarAsync("""
+            UPDATE market_orders SET closed=true;
+            UPDATE market_payments SET review=false,pending=false,entitled=false,transferred=payable;
+            UPDATE market_inbox SET processed_at=now() WHERE processed_at IS NULL
+            """);
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var options = services.GetRequiredService<IOptions<CatalogOptions>>().Value;
+            var disabled = ActivatorUtilities.CreateInstance<InstanceBindings>(services,
+                new ProductCatalog(options), Options.Create(new MarketplaceOptions()));
+            options.Products["ayrport"].CommerceState = "retired";
+            var retired = ActivatorUtilities.CreateInstance<InstanceBindings>(services, new ProductCatalog(options));
+            Task Disable() => disabled.StartAsync(default);
+            Task Retire() => retired.StartAsync(default);
+            await Disable();
+            foreach (var reference in new[] { "ch_story", stub.Order.ToString() })
+            {
+                await db.ScalarAsync($"""
+                    INSERT INTO market_audit(actor,action,reference,created_at)
+                    SELECT buyer,'refund-request','{reference}',now()-interval '1 minute' FROM market_orders
+                    """);
+                await FluentActions.Invoking(Disable).Should().ThrowAsync<InvalidOperationException>().WithMessage("*outstanding purchases*");
+                await FluentActions.Invoking(Retire).Should().ThrowAsync<InvalidOperationException>().WithMessage("*outstanding purchases*");
+                (await services.GetRequiredService<MarketStore>().ResolveRefund("reviewer", reference, "Verified", default))
+                    .Should().BeTrue();
+                await Disable();
+            }
+            await Retire();
+            return true;
+        });
+    }
+
+    [PostgresFact]
     public async Task Exact_resource_access_survives_closure_but_not_suspension_or_cross_instance_replay()
     {
         await using var db = TemporaryDatabase.Create();

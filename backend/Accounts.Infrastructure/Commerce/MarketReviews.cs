@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Accounts.Application.Billing;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Stripe;
@@ -20,6 +21,25 @@ public sealed partial class MarketStore
             AND NOT EXISTS (SELECT FROM market_audit reply WHERE reply.reference=a.reference
               AND reply.created_at>=a.created_at AND reply.action IN ('refund-payment','resolve-refund')))
         """;
+
+    // Use the operator queue's exact predicate, including legacy order-based requests.
+    // The SQL is constant. The shutdown flag and product keys are bound as query parameters.
+    public static Task<bool> HasOutstandingPurchasesAsync(DbContext db, string[] affected, bool all, CancellationToken ct) =>
+        db.Database.SqlQueryRaw<bool>(RefundRequests + """
+                SELECT EXISTS (
+                    SELECT FROM market_orders o
+                    WHERE ({0} OR o.product=ANY({1})) AND (
+                        NOT o.closed AND (o.subscription IS NOT NULL OR
+                            NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id))
+                        OR EXISTS (SELECT FROM requests WHERE order_id=o.id)
+                        OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
+                        OR EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id AND (
+                            p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())
+                            OR p.review OR p.pending OR p.payable<>p.transferred+p.written_off
+                            OR EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND
+                                (m.review OR m.provider_id IS NULL)))))
+                ) OR ({0} AND EXISTS (SELECT FROM market_inbox WHERE processed_at IS NULL)) AS "Value"
+                """, all, affected).SingleAsync(ct);
 
     /// <summary>Close a request after reviewing it in Stripe. This never moves money or releases a payment hold.</summary>
     public async Task<bool> ResolveRefund(string actor,string reference,string reason,CancellationToken ct) =>
