@@ -220,6 +220,29 @@ public partial class PostgresMarketplaceTests
     }
 
     [PostgresFact]
+    public async Task A_disabled_market_cannot_abandon_a_purchase_omitted_by_a_legacy_catalog()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub();
+        await using var setup = stub.Start(db);
+        await Purchase(setup, stub);
+        await Pay(setup, stub);
+        await setup.Factory.WithScopeAsync(async services =>
+        {
+            var options = services.GetRequiredService<IOptions<CatalogOptions>>().Value;
+            options.Products.Remove("ayrport").Should().BeTrue();
+            foreach (var item in options.Billing!.Items.Where(p => p.Value.Product == "ayrport").ToArray())
+                options.Billing.Items.Remove(item.Key);
+            var legacy = new ProductCatalog(options);
+            legacy.HasInstanceBindings.Should().BeFalse();
+            var guard = ActivatorUtilities.CreateInstance<InstanceBindings>(services, legacy, Options.Create(new MarketplaceOptions()));
+            await FluentActions.Invoking(() => guard.StartAsync(default)).Should()
+                .ThrowAsync<InvalidOperationException>().WithMessage("*outstanding purchases*");
+            return true;
+        });
+    }
+
+    [PostgresFact]
     public async Task Exact_resource_access_survives_closure_but_not_suspension_or_cross_instance_replay()
     {
         await using var db = TemporaryDatabase.Create();

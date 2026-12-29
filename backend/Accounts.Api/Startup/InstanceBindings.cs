@@ -30,6 +30,9 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IAccountsDbContext>();
+        // Legacy catalogs can still have orders. Removing their product or turning the market
+        // off must not lose a pending payment or a buyer's existing right to access.
+        if (!marketplace.Value.Enabled) await CheckPurchasesAsync(db, [], true, ct);
         if (!catalog.HasInstanceBindings)
         {
             if (await db.SystemStates.AnyAsync(s => s.Key == Prefix + "installation", ct))
@@ -106,14 +109,18 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
             }
         }
 
-        if ((retiring.Length > 0 || !marketplace.Value.Enabled) &&
-            db is DbContext context && context.Database.IsNpgsql())
+        if (retiring.Length > 0 && marketplace.Value.Enabled)
+            await CheckPurchasesAsync(db, retiring, false, ct);
+    }
+
+    private static async Task CheckPurchasesAsync(IAccountsDbContext db, string[] affected, bool all, CancellationToken ct)
+    {
+        if (db is DbContext context && context.Database.IsNpgsql())
         {
-            var affected = marketplace.Value.Enabled ? retiring : catalog.Products.Keys.ToArray();
             var outstanding = await context.Database.SqlQuery<bool>($"""
                 SELECT EXISTS (
                     SELECT FROM market_orders o
-                    WHERE o.product=ANY({affected}) AND (
+                    WHERE ({all} OR o.product=ANY({affected})) AND (
                         NOT o.closed AND (o.subscription IS NOT NULL OR
                             NOT EXISTS (SELECT FROM market_payments WHERE order_id=o.id))
                         OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
@@ -122,7 +129,7 @@ public sealed class InstanceBindings(IServiceScopeFactory scopes, ProductCatalog
                             OR p.review OR p.pending OR p.payable<>p.transferred+p.written_off
                             OR EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND
                                 (m.review OR m.provider_id IS NULL)))))
-                ) AS "Value"
+                ) OR ({all} AND EXISTS (SELECT FROM market_inbox WHERE processed_at IS NULL)) AS "Value"
                 """).SingleAsync(ct);
             if (outstanding)
                 throw new InvalidOperationException(
