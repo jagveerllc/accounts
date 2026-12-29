@@ -3,6 +3,7 @@ using Accounts.Application.Accounts;
 using Accounts.Application.Billing;
 using Accounts.Application.Catalog;
 using Accounts.Application.ClaimSync;
+using Accounts.Application.Moderation;
 using Accounts.Domain.Accounts;
 using Accounts.Domain.Billing;
 using Accounts.Domain.ClaimSync;
@@ -132,6 +133,20 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
 
     public DbSet<ReportDecision> ReportDecisions => Set<ReportDecision>();
 
+    public async Task LockLegacyModerationAsync(CancellationToken ct)
+    {
+        if (Database.CurrentTransaction == null)
+            throw new InvalidOperationException("A cutover requires a transaction.");
+        // Same order as SaveAsync: profile feed, report feed, source cases and the mail outbox.
+        await LockProfilesAsync(ct);
+        await LockFeedAsync<ReportDecision>(ct);
+        await LockFeedAsync<ReportCase>(ct);
+        await LockFeedAsync<Report>(ct);
+        await LockFeedAsync<ReportImage>(ct);
+        await LockFeedAsync<ReportAppeal>(ct);
+        await LockFeedAsync<NotificationEmail>(ct);
+    }
+
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         if (ChangeTracker.Entries<StaffDecision>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
@@ -147,6 +162,11 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
             .Select(e => e.Entity.ProfileId).Distinct().ToArray();
         var queued = ChangeTracker.Entries<ClaimSyncRequest>().Any(e => e.State == EntityState.Added);
         var deciding = ChangeTracker.Entries<ReportDecision>().Any(e => e.State == EntityState.Added);
+        var legacyWrite = deciding || ChangeTracker.Entries<ReportCase>().Any(e =>
+            e.State is EntityState.Added or EntityState.Modified) ||
+            ChangeTracker.Entries<NotificationEmail>().Any(e => e.State == EntityState.Added &&
+                (e.Entity.Kind == NotificationKind.BugReport ||
+                 e.Entity.IdempotencyKey?.StartsWith("reports-waiting:", StringComparison.Ordinal) == true));
         var feeds = deciding || ChangeTracker.Entries<IFeedEvent>().Any(e => e.State == EntityState.Added);
         // Soft deletion preserves membership rows, so also revoke those connections (and delete reports) explicitly
         // in the same transaction. Ordinary membership removal is covered by the composite foreign key.
@@ -175,6 +195,15 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
             await AssignFeedIdsAsync<AccountDeletion>(ct);
             if (deciding)
                 await LockFeedAsync<ReportDecision>(ct);
+            if (legacyWrite)
+            {
+                // A replica already serving requests at retirement must not resume writing after the
+                // exclusive source lock is released. Keep concurrent ordinary writers compatible.
+                if (Database.IsNpgsql())
+                    await Database.ExecuteSqlRawAsync("LOCK TABLE \"ReportCases\" IN ROW EXCLUSIVE MODE", ct);
+                if (await StaffDecisions.AnyAsync(d => d.Resource == LegacyCutover.Resource, ct))
+                    throw DomainException.Forbidden("administration-denied", "Reporting and appeals have moved to Support.");
+            }
             if (closingAccounts.Length > 0)
             {
                 await ConnectorGrants.Where(g => closingAccounts.Contains(g.AccountId)).ExecuteDeleteAsync(ct);
@@ -198,7 +227,7 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
         }
         int result;
         if (Database.CurrentTransaction is not null ||
-            revised.Count == 0 && !feeds && closingAccounts.Length == 0 && closingWorkspaces.Length == 0 && joining.Length == 0 &&
+            revised.Count == 0 && !feeds && !legacyWrite && closingAccounts.Length == 0 && closingWorkspaces.Length == 0 && joining.Length == 0 &&
             changedProfiles.Length == 0)
         {
             result = await SaveAsync(acceptAllChangesOnSuccess, cancellationToken);

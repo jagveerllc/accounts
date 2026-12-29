@@ -1,4 +1,5 @@
 using Accounts.Api.Auth;
+using Accounts.Application.Profiles;
 using Accounts.Application.Administration;
 using Microsoft.Extensions.Options;
 using Accounts.Application.Moderation;
@@ -28,19 +29,26 @@ public static class ReportEndpoints
     {
         var apps = app.MapGroup("/v1").RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Reports");
         apps.MapIndependence();
+        apps.MapGet("/report-decisions", (long? after, int? limit, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
+            mediator.Send(new GetReportDecisionsQuery(clients.Product(http.User), after ?? 0, limit ?? GetReportDecisionsQuery.MaxPageSize), ct));
+        var delegated = app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value.LegacyDisabled;
         apps.MapPost("/reports", async (SubmitReportRequest body, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
         {
+            // Products cannot resolve personal and team ownership themselves. Keep only the authenticated
+            // profile and agent bridge. No item case or evidence can be written here after migration.
+            if (delegated && body.Item?.Kind is not (ReportCase.ProfileKind or ReportCase.AgentKind))
+                return Results.NotFound();
             var report = await mediator.Send(
                 new SubmitReportCommand(clients.Product(http.User), body.Reporter ?? "", body.Category, body.Reason, body.Item!, body.RequestId), ct);
             return Results.Json(new { report.Id }, statusCode: report.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
         }).WithMetadata(new RequestSizeLimitAttribute(MaxReportBytes));
-        apps.MapGet("/report-decisions", (long? after, int? limit, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
-            mediator.Send(new GetReportDecisionsQuery(clients.Product(http.User), after ?? 0, limit ?? GetReportDecisionsQuery.MaxPageSize), ct));
     }
 
     /// <summary>Called only from the signed-in Account Center group, under its provisioning filter.</summary>
     public static void MapModerationEndpoints(this RouteGroupBuilder signedIn)
     {
+        var services = ((IEndpointRouteBuilder)signedIn).ServiceProvider;
+        if (services.GetRequiredService<IOptions<ProfileSupportOptions>>().Value.LegacyDisabled) return;
         var cases = signedIn.MapGroup("/moderation").WithTags("Moderation")
             .AddEndpointFilter((context, next) =>
             {

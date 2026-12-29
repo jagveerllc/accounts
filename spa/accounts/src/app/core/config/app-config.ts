@@ -15,6 +15,8 @@ export interface Settings {
   linkedAccounts: boolean;
   /** The development-only credit grant endpoint exists. */
   devCredit: boolean;
+  /** The public Support portal replaces local reports and appeals after cutover. */
+  supportOrigin?: string;
 }
 
 export interface ProductInfo {

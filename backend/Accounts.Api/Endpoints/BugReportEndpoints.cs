@@ -1,4 +1,5 @@
 using Accounts.Api.Auth;
+using Accounts.Application.Profiles;
 using Accounts.Application.BugReports;
 using Accounts.Domain.Moderation;
 using Jagveer.Platform.Contracts.Accounts;
@@ -23,6 +24,7 @@ public static class BugReportEndpoints
 
     public static void MapBugReportEndpoints(this IEndpointRouteBuilder app)
     {
+        if (app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value.LegacyDisabled) return;
         var apps = app.MapGroup("/v1").RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Bug reports");
         apps.MapGet("/bug-reports", (IOptions<BugReportOptions> options) => new { options.Value.Open });
         apps.MapPost("/bug-reports", async (BugReport body, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
@@ -33,7 +35,9 @@ public static class BugReportEndpoints
     }
 
     /// <summary>Called only from the signed-in Account Center group, under its provisioning filter.</summary>
-    public static void MapOwnBugReportEndpoint(this RouteGroupBuilder signedIn) =>
+    public static void MapOwnBugReportEndpoint(this RouteGroupBuilder signedIn)
+    {
+        if (((IEndpointRouteBuilder)signedIn).ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value.LegacyDisabled) return;
         signedIn.MapPost("/bug-reports", async (BugReportRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
             {
                 var report = new BugReport(http.User.Sub()!, body.Text?.Trim() ?? "", body.Path ?? "", ConfigEndpoints.AppVersion)
@@ -47,4 +51,5 @@ public static class BugReportEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxBytes))
             .RequireRateLimiting(RateLimits.Writes)
             .WithTags("Bug reports");
+    }
 }

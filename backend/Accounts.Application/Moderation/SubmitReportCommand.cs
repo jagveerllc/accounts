@@ -80,11 +80,21 @@ public sealed class SubmitReportCommandHandler(IAccountsDbContext db, Moderation
     IOptions<ProfileSupportOptions> options, IProfileSupport support)
     : IRequestHandler<SubmitReportCommand, SubmittedReport>
 {
-    public Task<SubmittedReport> Handle(SubmitReportCommand request, CancellationToken cancellationToken) =>
-        options.Value.Enabled && request.Item.Kind is ReportCase.ProfileKind or ReportCase.AgentKind
-            ? ForwardAsync(request, cancellationToken)
-            // Two people can report at once: the case's revision or its unique key makes the second try again.
-            : db.RetryOnConflictAsync(_ => db.InTransactionAsync(ct => SubmitAsync(request, ct), cancellationToken), cancellationToken);
+    public Task<SubmittedReport> Handle(SubmitReportCommand request, CancellationToken cancellationToken)
+    {
+        var policy = options.Value;
+        if (policy.Enabled && request.Item.Kind is ReportCase.ProfileKind or ReportCase.AgentKind)
+        {
+            if (policy.LegacyDisabled && request.RequestId is null)
+                throw DomainException.Invalid("validation", "A stable request ID is required.");
+            return ForwardAsync(request, cancellationToken);
+        }
+        if (policy.LegacyDisabled)
+            throw DomainException.Forbidden("administration-denied", "Reporting has moved to Support.");
+
+        // Two people can report at once: the case's revision or its unique key makes the second try again.
+        return db.RetryOnConflictAsync(_ => db.InTransactionAsync(ct => SubmitAsync(request, ct), cancellationToken), cancellationToken);
+    }
 
     private async Task<(string Reporter, string Workspace)> ResolveAsync(SubmitReportCommand request, CancellationToken ct)
     {

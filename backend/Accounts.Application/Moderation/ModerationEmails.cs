@@ -3,6 +3,7 @@ using Accounts.Application.Abstractions;
 using Accounts.Application.Accounts;
 using Accounts.Application.Common;
 using Accounts.Application.Email;
+using Accounts.Application.Profiles;
 using Accounts.Domain.Accounts;
 using Accounts.Domain.Moderation;
 using Accounts.Domain.Workspaces;
@@ -81,11 +82,12 @@ public sealed class ModerationEmails(IAccountsDbContext db, AppEmailQueue emails
 public sealed record RemindModeratorsCommand : IRequest<int>;
 
 public sealed class RemindModeratorsCommandHandler(
-    IAccountsDbContext db, Moderators moderators, IOptions<AppOptions> app, TimeProvider time)
+    IAccountsDbContext db, Moderators moderators, IOptions<AppOptions> app, TimeProvider time, IOptions<ProfileSupportOptions> support)
     : IRequestHandler<RemindModeratorsCommand, int>
 {
     public async Task<int> Handle(RemindModeratorsCommand request, CancellationToken cancellationToken)
     {
+        if (support.Value.LegacyDisabled) return 0;
         var now = time.GetUtcNow().UtcDateTime;
         var queued = 0;
         foreach (var moderatorId in await moderators.All.Select(a => a.Id).ToListAsync(cancellationToken))

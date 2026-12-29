@@ -40,6 +40,7 @@ async function render(
     query?: Record<string, string>;
     connectorsEnabled?: boolean;
     linkedAccountsEnabled?: boolean;
+    supportOrigin?: string;
   } = {}
 ) {
   const api = {
@@ -60,6 +61,7 @@ async function render(
       provideRouter([]),
       provideTestAppConfig({
         marketplace: true,
+        supportOrigin: options.supportOrigin,
         connectors: options.connectorsEnabled ?? false,
         linkedAccounts: options.linkedAccountsEnabled ?? false,
       }),
@@ -101,6 +103,14 @@ async function render(
 }
 
 describe('AccountPage', () => {
+  it('opens public Support without a referrer or links to retired decisions', async () => {
+    const { el } = await render({ supportOrigin: 'https://support.example' });
+    expect(el.querySelector('a[href="https://support.example"]')?.getAttribute('rel')).toBe(
+      'noreferrer'
+    );
+    expect(el.querySelector('a[href="/decisions"]')).toBeNull();
+  });
+
   it.each(['blocked', 'requested'] as const)(
     'only updates invitation preference %s when clicked',
     async (consent) => {

@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Accounts.Api.Auth;
+using Accounts.Application.Profiles;
+using System.Text.Json.Serialization;
 using Accounts.Application.Billing;
 using Accounts.Application.BugReports;
 using Accounts.Application.Catalog;
@@ -22,6 +24,7 @@ public static class ConfigEndpoints
 
     public static void MapConfigEndpoints(this IEndpointRouteBuilder app)
     {
+        var support = app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value;
         var instance = InstanceConfigurationReader.ReadAccounts(app.ServiceProvider.GetRequiredService<IConfiguration>());
         instance = instance with { Links = instance.Links.ToDictionary(link => link.Key, link => link.Value.Replace("{ref}", GitRef(AppVersion))) };
         app.MapGet("/config", (IOptions<AppOptions> options, IOptions<SignInOptions> signIn, IOptions<BillingOptions> billing,
@@ -33,6 +36,7 @@ public static class ConfigEndpoints
                 Customization = instance,
                 BugReports = bugReports.Value.Open,
                 Settings = PublicSettings.Create(options.Value, signIn.Value, billing.Value, marketplace.Value, catalog, connectors)
+                    with { SupportOrigin = support.LegacyDisabled ? support.PublicOrigin : null }
             })
             .AllowAnonymous()
             .WithTags("Config");
@@ -66,6 +70,9 @@ public static class ConfigEndpoints
 public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
     IReadOnlyList<string> ReturnUrlOrigins, bool Billing, bool Marketplace, bool Connectors, bool LinkedAccounts, bool DevCredit)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SupportOrigin { get; init; }
+
     public static PublicSettings Create(AppOptions app, SignInOptions signIn, BillingOptions billing,
         MarketplaceOptions marketplace, ProductCatalog catalog, ConnectorRegistry connectors)
     {

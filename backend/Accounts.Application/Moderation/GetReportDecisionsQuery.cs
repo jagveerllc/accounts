@@ -42,9 +42,13 @@ public sealed class GetReportDecisionsQueryHandler(IAccountsDbContext db, IOptio
     {
         // Both writers allocate positions under the same report lock. Union in one statement so
         // a reader cannot skip one writer while advancing over an event from the other.
+        // Final profile and agent releases remain available to direct consumers using an older cursor.
+        // Product item decisions come exclusively from Administration after a verified cutover.
+        var retired = support.Value.RetireLegacy;
         var legacy = from d in db.ReportDecisions.AsNoTracking()
                      join c in db.ReportCases on d.CaseId equals c.Id
-                     where d.Id > request.After && (c.Product == request.Product || c.Kind == ReportCase.ProfileKind)
+                     where d.Id > request.After && (c.Kind == ReportCase.ProfileKind ||
+                         c.Product == request.Product && (!retired || c.Kind == ReportCase.AgentKind))
                      select new
                      {
                          d.Id, c.Kind, c.ItemId,

@@ -215,12 +215,78 @@ sign-in subject by default. A legacy service that requires `sub` needs its exact
 `ProfileSupport:SubjectProducts`. This permission is granted in Accounts, outside request parameters.
 Installations using the original report service alone retain their existing feed contract.
 
+## Retire local moderation and bug reports
+
+Existing installations keep their Accounts inbox by default. Profile forwarding alone leaves item cases,
+appeals and bug mail in Accounts. To move them, run the following procedure during a maintenance window.
+The Administration [migration guide](https://github.com/jagveerllc/administration/blob/feature/administration-platform/docs/migration.md)
+covers the supported source schemas, evidence inventory, import, consumer replay and approval steps.
+
+1. Use matched [platform preview packages](https://github.com/jagveerllc/packages/blob/feature/administration-platform/docs/consumers.md#preview-a-matched-build-before-publication)
+   for this branch. Registry builds require the matching release and refreshed consumer hashes. Upgrade every
+   app API, worker and browser to Support-aware versions. Configure each product queue for all its content
+   kinds and text-only bug intake. Keep Accounts' dedicated profile and agent queue, ownership keys and
+   visibility worker enabled. Configure the public Support member portal for history and appeals, including
+   current workspace ownership checks. Test each surface and publish a fallback contact.
+2. Review active reports, appeal deadlines and unresolved user notices. Legacy profiles and agents are outside the
+   product importer. Resolve all open or appealed profile and agent cases and reconcile every legacy profile or agent
+   hold, verifying any necessary independent replacement is already effective before a local release.
+   Never clear a restriction simply to pass startup. Resolve pending local hide or restore requests.
+   Drain all pending bug mail and moderation notifications. Take restorable backups. Stop public submissions
+   and every prior writer, including workers, across all replicas. Do not roll old and new writers together.
+3. Delegate access and identity through the private provider. Remove `Operator:Subjects`, `Operator:Unlimited`
+   and the provider permissions `profiles.hide` and `profiles.restore`. Delegate any enabled marketplace first.
+   A marketplace that cannot be safely delegated must remain on the existing deployment.
+   Replace the `identity` module with `identity-support` when generating and inspecting the manifest,
+   for example `catalog manifest accounts access,identity-support`. Retain any other enabled modules.
+   Approve and repin that manifest in Administration. Use the existing profile configuration above and add
+   these settings under `config.extraAppSettings` in Helm, or the equivalent server configuration.
+
+   ```yaml
+   ProfileSupport:
+     FreezeLegacy: true
+     RetireLegacy: false
+     PublicOrigin: https://support.example.com
+     LegacyReceipts: []
+   ```
+
+   `PublicOrigin` is the public Support HTTPS origin without a path or trailing slash. It must be distinct
+   from the private service origin. Only this public address appears in the browser. Keep the public portal
+   and both backends under maintenance until the import and member access checks are complete.
+4. Freeze removes local case, appeal and operator routes, stops reminders and copy pruning, and blocks all
+   local bug report intake, even with an old mailbox setting. Remove the obsolete mailbox setting.
+   Local decision readers keep their original item events during reconciliation. The one remaining
+   submission bridge, authenticated `POST /v1/reports` for profiles and agents, requires a stable nonzero
+   UUID in `requestId`. It verifies live ownership and forwards to Support only. There is no local fallback.
+5. Rehearse and apply the import under the write freeze. Independently compare the full transfer digest,
+   review evidence held outside the import, verify each app has replayed and acknowledged all decisions,
+   and test effective visibility, appeals and notification handling. Keep every product's verified
+   `receipt` object with the signed-off export, including `Product`, `Instance`, `Digest` and `SourceRevision`.
+   Use a distinct product queue for each receipt. The profile and agent queue cannot be a product target.
+   Set `LegacyReceipts` to those objects unchanged, one per product with ordinary item cases, then switch
+   `FreezeLegacy` to false and `RetireLegacy` to true together. An empty source needs no receipt.
+   Startup checks the source case metadata against the receipts. Verification of the full transfer and
+   destination remains an independent release step. Accounts does not contact the target database.
+6. At the first successful retirement Accounts records the approved receipts' fingerprint and per-case
+   fingerprints in the immutable staff journal. Subsequent starts require the same receipts, support
+   instance and retirement settings. New or changed legacy cases block startup. Erasure can remove rows.
+   Keep the frozen records protected under the approved retention and legal hold schedule. Retirement
+   itself never deletes migration evidence. Audit any disposal separately. The Accounts decision feed
+   now supplies only profile and agent visibility, including final local releases for lagging consumers.
+   Product item decisions come from Support. Verify existing hidden items again before opening traffic.
+
+Until retirement, keep all intake paused if reconciliation fails. Resume the previous service only after
+reconciling any external changes. After retirement a configuration rollback cannot reactivate old writers.
+Recovery requires a coordinated restoration and reconciliation of all databases, queues and consumers.
+Never remove journal entries or reset cursors to bypass this safeguard.
+
 ## Exceptional identity decisions
 
 Enable `Administration:ManageIdentity` and add `identity` to the reviewed manifest modules. The Accounts
 API stops serving profile moderation routes and refuses profile decisions through the legacy case endpoint.
-Legacy moderators can still read existing cases and handle other types. Existing owner appeals and notices
-remain in Accounts. External restrictions stay independent and must be resolved through the support queue
+Until the [full Support cutover](#retire-local-moderation-and-bug-reports), legacy moderators can still
+read existing cases and handle other types. Existing owner appeals and notices remain in Accounts during
+that period. External restrictions stay independent and must be resolved through the support queue
 that issued them. Configure two distinct operator accounts before cutover. For example, the following
 grants permit profile field removal and invitation review only.
 

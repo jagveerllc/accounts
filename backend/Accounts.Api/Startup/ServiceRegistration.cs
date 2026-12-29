@@ -32,6 +32,8 @@ public static class ServiceRegistration
     {
         // Run before identity, billing or marketplace workers can act on an issuer's subjects.
         services.AddHostedService<InstanceBindings>();
+        services.AddScoped<LegacyCutover>();
+        services.AddHostedService<LegacyCutoverCheck>();
         services.AddOptions<AppOptions>()
             .Bind(configuration.GetSection(AppOptions.SectionName))
             .Validate(o => AppOptions.IsValidPublicUrl(o.PublicUrl), "App:PublicUrl must be an absolute http(s) URL.")
@@ -42,6 +44,10 @@ public static class ServiceRegistration
         services.AddSingleton<IValidateOptions<AppOptions>, AppLinksValidator>();
         services.AddOptions<BugReportOptions>()
             .Bind(configuration.GetSection(BugReportOptions.SectionName))
+            .Configure<IOptions<ProfileSupportOptions>>((o, support) =>
+            {
+                if (support.Value.LegacyDisabled) o.Email = null;
+            })
             .Validate<IInvitationMailbox>((o, mailbox) => !o.Open || mailbox.IsValid(o.Email), "BugReports:Email must be one email address.")
             .ValidateOnStart();
         services.AddOptions<ConnectorOptions>().Bind(configuration.GetSection("Connectors")).ValidateOnStart();
@@ -99,6 +105,7 @@ public static class ServiceRegistration
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ProductCatalog>());
         services.AddValidatorsFromAssemblyContaining<ProductCatalog>(includeInternalTypes: true);
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LegacyModerationGuard<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
         services.TryAddSingleton(TimeProvider.System);

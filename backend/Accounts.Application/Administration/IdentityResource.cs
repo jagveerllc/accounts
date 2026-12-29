@@ -16,7 +16,8 @@ namespace Accounts.Application.Administration;
 
 /// <summary>Exact profile lookup only. Staff may remove fields but never choose replacement identity data.</summary>
 public sealed class IdentityResource(IAccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
-    ISender sender, ReservedHandles reserved, Handles handles) : ReviewedResource(db, options, time, Definition)
+    ISender sender, ReservedHandles reserved, Handles handles, IOptions<ProfileSupportOptions> support)
+    : ReviewedResource(db, options, time, support.Value.LegacyDisabled ? MigratedDefinition : Definition)
 {
     public static AdminResource Definition { get; } = Define("profiles", "Profile actions",
         "Search by exact workspace or agent ID. For a retired name search release- followed by its reclaim request ID. A second authorized reviewer must approve within 24 hours.",
@@ -29,6 +30,11 @@ public sealed class IdentityResource(IAccountsDbContext db, IOptions<Administrat
         new("release", "Request release of an unused name", "Only eligible unpublished personal names can be released. Check external references and impersonation risk first."),
         new("reserve", "Reserved handle exception", "Allow this profile alone to select an eligible reserved brand handle for 24 hours.",
             Fields: [new("handle", "Exact reserved brand handle", "text", true, 40)]));
+
+    public static AdminResource MigratedDefinition { get; } = Definition with
+    {
+        Actions = Definition.Actions.Where(action => action.Id is not ("hide" or "restore")).ToArray()
+    };
 
     private static readonly Dictionary<string, ProfilePart> Parts = new()
     {
@@ -52,7 +58,7 @@ public sealed class IdentityResource(IAccountsDbContext db, IOptions<Administrat
             .OrderBy(m => m.AccountId).Select(m => new { m.AccountId, m.Role }).ToArrayAsync(ct);
         var revision = CatalogProposal.Digest(new { card, local, holds, staff });
         var actions = new List<string>();
-        if (card.Kind != ProfileKind.Agent)
+        if (!support.Value.LegacyDisabled && card.Kind != ProfileKind.Agent)
         {
             if (local?.Hidden == true) actions.Add("restore");
             else actions.Add("hide");

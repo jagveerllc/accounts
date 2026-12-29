@@ -173,6 +173,10 @@ edit it. Other members get `403 insufficient-role`, everyone else `404 profile-n
 
 ### Reports and decisions
 
+In [Support freeze or retirement](administration.md#retire-local-moderation-and-bug-reports),
+all `/api/moderation` and `/api/decisions` routes below are absent. `GET /api/config` returns
+`settings.supportOrigin` for the member portal. Existing decision links open Account with that portal link.
+
 When `Administration:ManageIdentity` is enabled, Accounts omits `/api/moderation/profiles/*`. Existing
 profile cases use `identityDelegated: true` and a direct decision returns `403 administration-denied`.
 Use the [private Administration provider](administration.md#exceptional-identity-decisions) to review changes.
@@ -661,6 +665,10 @@ every app; skip the people the app doesn't know.
 
 ## Bug reports (`/v1/bug-reports`)
 
+In Support freeze or retirement, both methods here and `POST /api/bug-reports` are absent,
+and `GET /api/config` returns `bugReports: false`. Use the public Support portal or the app's
+Support integration. The following mail behavior applies only before cutover.
+
 What people write in "Report a bug" in an app goes to the installation's one address for it, `BugReports:Email`
 (saas-design.md 12.17). `GET /v1/bug-reports` answers `{"open":true}` when there is one, and an app shows the item only then.
 
@@ -690,7 +698,14 @@ answer, tell the person and keep what they wrote in the form.
 
 ## Reports (`/v1/reports`, `/v1/report-decisions`)
 
-One queue takes the reports of every app (saas-design.md 12.18). An app sends each report with a copy of the item, and
+In [Support freeze or retirement](administration.md#retire-local-moderation-and-bug-reports),
+only authenticated `profile` and `agent` submissions remain here. They require a stable nonzero UUID
+in `requestId` and go directly to the dedicated Support queue after current membership checks. Other
+kinds return 404. An unavailable Support service returns 503 with no local write. During freeze the
+old visibility feed remains available. In retirement it contains only profile and agent events.
+Each app reads ordinary content visibility from its Support queue.
+
+With local moderation, one queue takes the reports of every app (saas-design.md 12.18). An app sends each report with a copy of the item, and
 reads what to hide and what to show again. It keeps no reports, moderators or appeals of its own. Any app's service
 client may call both ([Service clients](#service-clients-v1)).
 

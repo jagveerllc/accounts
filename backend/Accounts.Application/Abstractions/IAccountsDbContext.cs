@@ -184,6 +184,9 @@ public interface IAccountsDbContext
     /// </summary>
     Task LockProfilesAsync(CancellationToken cancellationToken);
 
+    /// <summary>Excludes changes to local reports and pending mail while verifying withdrawal of the inbox.</summary>
+    Task LockLegacyModerationAsync(CancellationToken cancellationToken);
+
     /// <summary>Includes both sides of a recurring order, from checkout initiation until confirmed closure.</summary>
     Task<bool> HasOpenCreatorMembershipAsync(string accountId, CancellationToken cancellationToken);
 

@@ -2,6 +2,7 @@ import { Component, computed, inject, input, linkedSignal } from '@angular/core'
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { APP_CONFIG } from '@/core/config/app-config';
 import { Observable, firstValueFrom, map } from 'rxjs';
 import { errorMessage } from '@jagveerllc/platform/http';
 import { type DateValue, formatDate } from '@jagveerllc/platform/i18n';
@@ -54,7 +55,12 @@ import { ProfileListsSection } from './profile-lists.section';
             <p class="notice notice-warning mb-6" role="status">
               <span>
                 A moderator hid this profile and everything it published.
-                <a routerLink="/decisions" class="link">Decisions about your content</a> says why.
+                @if (supportOrigin) {
+                  <a [href]="supportOrigin" rel="noreferrer" class="link">Open Support</a> to review
+                  or appeal the decision.
+                } @else {
+                  <a routerLink="/decisions" class="link">Decisions about your content</a> says why.
+                }
               </span>
             </p>
           }
@@ -231,6 +237,7 @@ import { ProfileListsSection } from './profile-lists.section';
   `,
 })
 export class ProfilePage {
+  readonly supportOrigin = inject(APP_CONFIG).settings.supportOrigin;
   private readonly api = inject(ProfilesApi);
   private readonly pictures = inject(PictureEditor);
   private readonly store = inject(WorkspaceStore);

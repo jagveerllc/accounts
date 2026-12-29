@@ -219,6 +219,22 @@ describe('ShellLayout', () => {
     expect(testId('apps-menu')).toBeNull();
   });
 
+  it('closes retired pages and menu items even with a cached operator flag', async () => {
+    const { el, open, press } = await setUp(() => of({ ...testMe([personal]), operator: true }), {
+      supportOrigin: 'https://support.example',
+    });
+    await open('/moderation');
+    expect(TestBed.inject(Router).url).not.toBe('/moderation');
+    await open('/operator');
+    expect(TestBed.inject(Router).url).not.toBe('/operator');
+    await open('/decisions');
+    expect(TestBed.inject(Router).url).toBe('/account');
+    await press('user-menu');
+    expect(
+      el().querySelector('[role=menu] a[href="/operator"], [role=menu] a[href="/moderation"]')
+    ).toBeNull();
+  });
+
   it('hides delegated access and keeps the independent moderation link', async () => {
     const { el, open, press } = await setUp(() =>
       of({ ...testMe([personal]), operator: true, accessDelegated: true })

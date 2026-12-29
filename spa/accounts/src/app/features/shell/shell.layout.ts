@@ -53,9 +53,14 @@ export class ShellLayout {
         link: '/operator',
         label: 'Instance access',
         icon: 'operator',
-        hidden: !me?.operator || !!me.accessDelegated,
+        hidden: !!this.config.settings.supportOrigin || !me?.operator || !!me.accessDelegated,
       },
-      { link: '/moderation', label: 'Reports', icon: 'report', hidden: !me?.operator },
+      {
+        link: '/moderation',
+        label: 'Reports',
+        icon: 'report',
+        hidden: !!this.config.settings.supportOrigin || !me?.operator,
+      },
       {
         link: '/marketplace',
         label: 'Marketplace',

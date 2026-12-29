@@ -1,5 +1,7 @@
 using Accounts.Application.Abstractions;
 using Accounts.Domain.Moderation;
+using Accounts.Application.Profiles;
+using Microsoft.Extensions.Options;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,9 +14,10 @@ namespace Accounts.Application.Moderation;
 /// <returns>How many cases it was.</returns>
 public sealed record PruneReportsCommand(int BatchSize = 100) : IRequest<int>;
 
-public sealed class PruneReportsCommandHandler(IAccountsDbContext db, TimeProvider time) : IRequestHandler<PruneReportsCommand, int>
+public sealed class PruneReportsCommandHandler(IAccountsDbContext db, TimeProvider time, IOptions<ProfileSupportOptions> support) : IRequestHandler<PruneReportsCommand, int>
 {
-    public Task<int> Handle(PruneReportsCommand request, CancellationToken cancellationToken) => db.InTransactionAsync(async ct =>
+    public Task<int> Handle(PruneReportsCommand request, CancellationToken cancellationToken) =>
+        support.Value.LegacyDisabled ? Task.FromResult(0) : db.InTransactionAsync(async ct =>
     {
         db.ClearChanges();
         var cutoff = time.GetUtcNow().UtcDateTime - ReportCase.CopyRetention;

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Common;
+using Accounts.Application.Moderation;
 using Accounts.Domain.Common;
 using Accounts.Domain.Moderation;
 using Accounts.Domain.Profiles;
@@ -13,6 +14,11 @@ namespace Accounts.Application.Profiles;
 public sealed class ProfileSupportOptions
 {
     public bool Enabled { get; set; }
+    public bool FreezeLegacy { get; set; }
+    public bool RetireLegacy { get; set; }
+    public bool LegacyDisabled => FreezeLegacy || RetireLegacy;
+    public string? PublicOrigin { get; set; }
+    public LegacyReceipt[] LegacyReceipts { get; set; } = [];
     public string InstanceId { get; set; } = "accounts";
     public string Origin { get; set; } = "";
     public string? ServiceKey { get; set; }
@@ -30,6 +36,18 @@ public sealed class ProfileSupportOptions
         if (OwnerKey != null && (!Key(OwnerKey) || OwnerKey == ServiceKey || OwnerKey == providerKey)) return false;
         if (ReviewerKey != null && (!Key(ReviewerKey) || ReviewerKey == OwnerKey || ReviewerKey == ServiceKey ||
             ReviewerKey == providerKey)) return false;
+        static bool ValidDigest(string digest) => digest.Length == 64 && digest.All(char.IsAsciiHexDigitLower);
+        if (LegacyDisabled && (!Enabled || FreezeLegacy && RetireLegacy || OwnerKey == null || ReviewerKey == null ||
+            !Uri.TryCreate(PublicOrigin, UriKind.Absolute, out var portal) || !string.IsNullOrEmpty(portal.UserInfo) ||
+            PublicOrigin != portal.GetLeftPart(UriPartial.Authority) || portal.Scheme != "https" ||
+            string.Equals(PublicOrigin, Origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))) return false;
+        if (!LegacyDisabled && PublicOrigin != null || !RetireLegacy && LegacyReceipts.Length > 0 ||
+            LegacyReceipts.Any(r => !Regex.IsMatch(r.Product, @"\A[a-z][a-z0-9_-]{0,63}\z") ||
+                !Regex.IsMatch(r.Instance, @"\A[a-z][a-z0-9-]{0,62}\z") || r.Product == ReportCase.EveryProduct ||
+                r.Instance == InstanceId || !ValidDigest(r.Digest) || !ValidDigest(r.SourceRevision)) ||
+            LegacyReceipts.Select(r => r.Product).Distinct().Count() != LegacyReceipts.Length ||
+            LegacyReceipts.Select(r => r.Instance).Distinct().Count() != LegacyReceipts.Length ||
+            LegacyReceipts.Select(r => r.Digest).Distinct().Count() != LegacyReceipts.Length) return false;
         if (!Enabled) return true;
         return ServiceKey != null && Key(ServiceKey) && ServiceKey != providerKey &&
             Uri.TryCreate(Origin, UriKind.Absolute, out var uri) && uri.UserInfo == "" && uri.Query == "" &&

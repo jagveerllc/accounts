@@ -14,6 +14,7 @@ import { workspaceAddress } from '@/features/workspace/workspace.guard';
 const operatorGuard: CanActivateFn = async (route) => {
   const store = inject(WorkspaceStore);
   const router = inject(Router);
+  if (inject(APP_CONFIG).settings.supportOrigin) return router.parseUrl('/');
   try {
     const me = await store.load();
     if (me.operator === true && !(route.routeConfig?.path === 'operator' && me.accessDelegated))
@@ -111,6 +112,12 @@ export const routes: Routes = [
         },
         {
           path: 'decisions',
+          canActivate: [
+            () =>
+              inject(APP_CONFIG).settings.supportOrigin
+                ? inject(Router).parseUrl('/account')
+                : true,
+          ],
           title: 'Decisions about your content',
           data: { withoutHandle: true, label: null },
           loadComponent: () =>

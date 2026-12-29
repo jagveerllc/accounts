@@ -405,6 +405,11 @@ account.
 
 ## 12.18 Reports and moderation
 
+This section describes the standalone Accounts inbox. [Delegated Support](administration.md#retire-local-moderation-and-bug-reports)
+replaces local cases, decisions, appeals and bug mail. After retirement Accounts retains the profile
+and agent ownership bridge, the read-only visibility feed for those subjects and frozen migration data.
+Applications send other reports and retrieve ordinary item decisions directly from Administration.
+
 People report what they see in an app, and one queue in the control plane handles it for every app. A new app needs no
 moderation of its own: it sends a report with a copy of the item, reads the decisions, and hides or shows what they name
 (12.13; [api.md](api.md#reports-v1reports-v1report-decisions)).

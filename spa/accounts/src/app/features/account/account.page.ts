@@ -157,12 +157,20 @@ export const DELETE_RETURN_URL = '/account?delete=1';
         </section>
 
         <section class="card mt-6" aria-labelledby="content-title">
-          <h2 id="content-title" class="section-title">Your published content</h2>
-          <p class="mt-1 text-sm text-fg-2">
-            If a moderator hides something you published,
-            <a routerLink="/decisions" class="link">Decisions about your content</a>
-            says why, and you can appeal.
-          </p>
+          @if (supportOrigin) {
+            <h2 id="content-title" class="section-title">Support and appeals</h2>
+            <p class="mt-1 text-sm text-fg-2">
+              <a [href]="supportOrigin" rel="noreferrer" class="link">Open Support</a>
+              to report a bug, review a decision about your content or appeal it.
+            </p>
+          } @else {
+            <h2 id="content-title" class="section-title">Your published content</h2>
+            <p class="mt-1 text-sm text-fg-2">
+              If a moderator hides something you published,
+              <a routerLink="/decisions" class="link">Decisions about your content</a>
+              says why, and you can appeal.
+            </p>
+          }
         </section>
 
         <app-data-export />
@@ -351,6 +359,7 @@ export class AccountPage {
 
   readonly roleLabels = ROLE_LABELS;
   private readonly config = inject(APP_CONFIG);
+  readonly supportOrigin = this.config.settings.supportOrigin;
   readonly connectorsEnabled = this.config.settings.connectors;
   readonly marketplaceEnabled = this.config.settings.marketplace;
   readonly securityLinks = securityLinks(
