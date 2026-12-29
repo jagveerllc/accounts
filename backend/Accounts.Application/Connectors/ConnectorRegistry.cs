@@ -90,6 +90,7 @@ public sealed partial class ConnectorRegistry
 
     public ConnectorRegistry(IOptions<ConnectorOptions> options, IOptions<AppOptions> app, ProductCatalog? catalog = null)
     {
+        Permissions = new ConnectorPermissions(catalog);
         Enabled = options.Value.Enabled;
         Issuer = app.Value.PublicUrl.TrimEnd('/');
         Add("Claude", "https://claude.ai/api/mcp/auth_callback");
@@ -118,7 +119,7 @@ public sealed partial class ConnectorRegistry
             var instance = catalog?.FindProduct(key);
             var canonical = instance?.ProductId ?? key;
             if (catalog != null && instance == null ||
-                instance is { ConnectorsEnabled: false } or { Suspended: true } || !ConnectorPermissions.Has(canonical))
+                instance is { ConnectorsEnabled: false } or { Suspended: true } || !Permissions.Has(canonical))
                 continue;
             if (AppOptions.Link(app.Value.ProductLinks.GetValueOrDefault(key)?.AppUrl) is not { } link)
                 continue;
@@ -138,9 +139,10 @@ public sealed partial class ConnectorRegistry
     }
 
     public bool Enabled { get; }
+    public ConnectorPermissions Permissions { get; }
     public string Issuer { get; }
     public string ProductId(string instance) => _types.GetValueOrDefault(instance) ?? instance;
-    public IEnumerable<string> SupportedScopes => _products.Values.SelectMany(p => ConnectorPermissions.Of(ProductId(p)))
+    public IEnumerable<string> SupportedScopes => _products.Values.SelectMany(p => Permissions.Of(ProductId(p)))
         .Distinct(StringComparer.Ordinal).Append(ConnectorGrant.StayConnected);
 
     /// <summary>

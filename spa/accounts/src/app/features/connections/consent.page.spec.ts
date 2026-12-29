@@ -5,10 +5,11 @@ import { ActivatedRoute, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig } from '@/core/config/app-config.testing';
-import { ConnectionProduct, ConnectionRequest } from '@/core/services/api.types';
+import { guides } from './permissions.testing';
+import { ConnectionRequest } from '@/core/services/api.types';
 import { ConsentPage, isCallback } from './consent.page';
 
-function request(product: ConnectionProduct = 'chaox'): ConnectionRequest {
+function request(product: keyof typeof guides = 'chaox'): ConnectionRequest {
   const scopes = {
     chaox: ['chaox.read', 'chaox.source', 'chaox.write', 'chaox.run', 'offline_access'],
     caxadia: ['caxadia.read', 'caxadia.post', 'caxadia.drafts', 'offline_access'],
@@ -29,6 +30,7 @@ function request(product: ConnectionProduct = 'chaox'): ConnectionRequest {
     redirectHost: 'claude.ai',
     redirectUri: 'https://claude.ai/api/mcp/auth_callback',
     product,
+    scopeGuide: guides[product],
     resource: 'https://app.example.com/mcp',
     scopes,
     workspaces: [
@@ -97,6 +99,33 @@ function setup(
 
 describe('ConsentPage', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('explains a registered product from its reviewed server profile', () => {
+    const { load, el, select } = setup();
+    const base = request();
+    const scopes = ['atelier.read', 'atelier.hang'];
+    load({
+      ...base,
+      product: 'hall',
+      productId: 'atelier',
+      scopes,
+      scopeGuide: [
+        { scope: 'atelier.read', label: 'Read frames' },
+        { scope: 'atelier.hang', label: 'Hang artwork' },
+      ],
+      workspaces: [{ ...base.workspaces[0], allowedScopes: scopes }],
+    });
+    select('a');
+    expect(el.textContent).toContain('Atelier (hall)');
+    expect(el.textContent).toContain('Read frames');
+    expect(el.textContent).toContain('Hang artwork');
+  });
+
+  it('refuses a permission the provider cannot explain', () => {
+    const { load, el } = setup();
+    load({ ...request(), scopeGuide: [] });
+    expect(el.textContent).toContain('invalid or expired');
+  });
 
   it('displays the instance while explaining only the canonical product scopes', () => {
     const { load, el, select } = setup();

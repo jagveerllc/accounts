@@ -1,3 +1,4 @@
+import { guides } from './permissions.testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -57,7 +58,15 @@ function setup(enabled = true) {
     fixture.detectChanges();
   };
   const load = async (connections: AppConnection[]) => {
-    http.expectOne({ method: 'GET', url: endpoint }).flush({ enabled, connections });
+    http
+      .expectOne({ method: 'GET', url: endpoint })
+      .flush({
+        enabled,
+        connections: connections.map((c) => ({
+          ...c,
+          scopeGuide: guides[(c.productId ?? c.product) as keyof typeof guides],
+        })),
+      });
     await settle();
   };
   const click = (selector: string) => {

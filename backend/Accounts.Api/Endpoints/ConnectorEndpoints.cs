@@ -178,8 +178,8 @@ public static class ConnectorEndpoints
         // Gemini may ask for everything that this server's metadata lists, which is every app's.
         if (client.Name == ConnectorRegistry.Gemini)
             scopes = [.. scopes.Where(scope => scope == ConnectorGrant.StayConnected ||
-                ConnectorPermissions.Of(registry.ProductId(product)).Contains(scope))];
-        if (!ConnectorPermissions.AreValid(registry.ProductId(product), scopes))
+                registry.Permissions.Of(registry.ProductId(product)).Contains(scope))];
+        if (!registry.Permissions.AreValid(registry.ProductId(product), scopes))
             return Reject("invalid_scope");
         return Results.Redirect(await service.RequestAsync(client, product, resource, scopes, challenge, state, ct));
     }

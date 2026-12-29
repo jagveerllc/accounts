@@ -73,6 +73,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
             client.RedirectUri,
             grant.Product,
             productId = registry.ProductId(grant.Product),
+            scopeGuide = registry.Permissions.Guide(registry.ProductId(grant.Product)),
             grant.Resource,
             scopes = grant.Scope.Split(' '),
             workspaces = memberships.Select(w => new
@@ -101,7 +102,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
             var (_, memberships) = await MembershipsAsync(grant, ct);
             var workspace = memberships.SingleOrDefault(w => (string?)w["id"] == decision.WorkspaceId);
             if (workspace == null || decision.WorkspaceId == null || decision.Scopes is not { } scopes
-                || !ConnectorPermissions.AreValid(registry.ProductId(grant.Product), scopes) || scopes.Except(Allowed(grant, workspace)).Any())
+                || !registry.Permissions.AreValid(registry.ProductId(grant.Product), scopes) || scopes.Except(Allowed(grant, workspace)).Any())
                 throw DomainException.Invalid("invalid-grant", "Choose a current workspace and its available permissions.");
             var code = Secret();
             if (!Current(grant))
@@ -133,7 +134,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
         }
     }
 
-    private string[] Allowed(ConnectorGrant grant, JsonObject workspace) => ConnectorPermissions.Allowed(
+    private string[] Allowed(ConnectorGrant grant, JsonObject workspace) => registry.Permissions.Allowed(
         registry.ProductId(grant.Product), grant.Scope.Split(' '), workspace, workspace["products"]![grant.Product]!["features"]!.AsArray());
 
     /// <summary>
@@ -205,7 +206,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
         if (scope != null)
         {
             var requested = scope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (!ConnectorPermissions.AreValid(registry.ProductId(grant.Product), requested) ||
+            if (!registry.Permissions.AreValid(registry.ProductId(grant.Product), requested) ||
                 requested.Except(grant.Scope.Split(' '), StringComparer.Ordinal).Any())
                 return null;
             scope = string.Join(' ', requested);
@@ -343,6 +344,7 @@ public sealed class ConnectorService(IAccountsDbContext db, ConnectorRegistry re
                     clientName = registry.Client(row.Grant.ClientId)?.Name ?? "Disconnected client",
                     row.Grant.Product,
                     productId = registry.ProductId(row.Grant.Product),
+                    scopeGuide = registry.Permissions.Guide(registry.ProductId(row.Grant.Product)),
                     row.Grant.WorkspaceId,
                     row.WorkspaceName,
                     scopes = row.Grant.Scope.Split(' '),

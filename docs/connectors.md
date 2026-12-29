@@ -200,3 +200,36 @@ product-filtered workspace service format. Keep it separate from the user's full
 Check the resource, expiry and required scope, then enforce the product's own access and usage rules.
 Reject `active:false`, errors, malformed responses and unavailable introspection. Never cache a grant as
 proof of continued membership or approval.
+
+## Register another product's consent screen
+
+Include the canonical product's approved operations in its trusted `deploy/product.json` release.
+Collect the descriptors into the catalog as described in the installation guide. This example
+requires `exhibit` in the descriptor's features and a product that implements both operations.
+
+```json
+{
+  "connectorScopes": [
+    {"scope":"atelier.read","label":"Read frames","viewers":true},
+    {"scope":"atelier.hang","label":"Hang artwork","feature":"exhibit"}
+  ]
+}
+```
+
+Use up to 24 distinct product-qualified scopes, including `<product>.read`. Each needs a
+plain-text label. Add `detail` for important consequences. Viewers are excluded unless
+`viewers` is true. The `feature` check applies to all workspaces and `teamFeature` adds
+a requirement for teams. Check each role against the product's implementation. Never reuse
+a granted scope name to add authority. Revoke affected connections before broadening access.
+
+Two instances of the same product share this vocabulary. They use different instance keys,
+resource URLs, workspace checks and grants. Register exact origins and enable connections on
+each eligible instance. Accounts returns the reviewed `scopeGuide` to the consent screen and to
+the list of existing grants. It never takes explanations from a client. Update the API before
+the SPA. A missing guide blocks consent and users can still disconnect old clients.
+
+Set `connectorScopes` to an empty array to disable a product's operations. Older releases
+that omitted it retain the bundled rules for the original products for compatibility. An
+unrecognized product with no scopes cannot participate. Treat a changed explicit registry
+as a reviewed configuration release. Keep old catalog bytes, review any open pricing proposals
+and verify the new revision before switching writers.

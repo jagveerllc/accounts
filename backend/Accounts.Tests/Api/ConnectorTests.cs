@@ -660,7 +660,7 @@ public sealed class ConnectorTests
         var metadata = await Browser(app).GetJsonAsync(Metadata);
         metadata.GetProperty("scopes_supported").GetRawText().Should().NotContain("xygnal.");
         foreach (var scope in new[] { "xygnal.send", "xygnal.approve", "xygnal.contacts", "caxadia.post" })
-            ConnectorPermissions.AreValid("xygnal", ["xygnal.read", scope]).Should().BeFalse();
+            app.Services.GetRequiredService<ConnectorRegistry>().Permissions.AreValid("xygnal", ["xygnal.read", scope]).Should().BeFalse();
     }
 
     [Theory]
@@ -682,7 +682,10 @@ public sealed class ConnectorTests
         var browser = Browser(app);
         var client = await Register(browser, Chat);
         var ticket = await Ticket(browser, client, requested, resource, Chat);
-        await Open(member, ticket);
+        var consent = await Open(member, ticket);
+        var guide = consent.GetProperty("scopeGuide").EnumerateArray().ToArray();
+        guide.Should().Contain(s => s.Str("scope") == product + ".read");
+        guide.Should().OnlyContain(s => s.Str("scope").StartsWith(product + ".") && s.Str("label").Length > 0);
         var code = await Decide(member, ticket, team, requested, Chat);
         var tokens = await Exchange(browser, client, code, resource: resource, redirect: Chat);
         var req = new { product, resource, token = tokens.Str("access_token") };

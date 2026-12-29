@@ -1,3 +1,6 @@
+using Accounts.Application.Common;
+using Accounts.Application.Connectors;
+using Microsoft.Extensions.Options;
 using System.Net;
 using Accounts.Api.Startup;
 using Accounts.Application.Abstractions;
@@ -69,6 +72,67 @@ public sealed class ProductDescriptorTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void Connector_scopes_for_two_instances_are_explained_and_limited_by_current_role_and_features()
+    {
+        var options = Read(Example.Replace("\"ConnectorsEnabled\": false", "\"ConnectorsEnabled\": true")
+            .Replace("\"id\": \"atelier\",", """
+                "id": "atelier",
+                "connectorScopes": [
+                  {"scope": "atelier.read", "label": "Read frames", "viewers": true},
+                  {"scope": "atelier.hang", "label": "Hang works", "feature": "exhibit"}
+                ],
+                """));
+        options.Products["east"] = new CatalogProductOptions
+        {
+            ProductId = "atelier", ConnectorsEnabled = true,
+            Tiers = options.Products["hall"].Tiers,
+            Meters = new() { ["east.print"] = options.Products["hall"].Meters["hall.print"] }
+        };
+        CatalogOptionsValidator.Errors(options).Should().BeEmpty();
+        var registry = new ConnectorRegistry(Options.Create(new ConnectorOptions { Enabled = true }),
+            Options.Create(new AppOptions
+            {
+                ProductLinks = new()
+                {
+                    ["hall"] = new() { AppUrl = "https://hall.example.org" },
+                    ["east"] = new() { AppUrl = "https://east.example.org" }
+                }
+            }), new ProductCatalog(options));
+        registry.Product("https://hall.example.org/mcp").Should().Be("hall");
+        registry.Product("https://east.example.org/mcp").Should().Be("east");
+        registry.SupportedScopes.Should().BeEquivalentTo("atelier.read", "atelier.hang", "offline_access");
+        var policy = registry.Permissions;
+        var id = registry.ProductId("east");
+        string[] requested = ["atelier.read", "atelier.hang"];
+        policy.AreValid(id, requested).Should().BeTrue();
+        policy.AreValid(id, ["atelier.read", "east.hang"]).Should().BeFalse();
+        policy.AreValid(id, ["atelier.hang"]).Should().BeFalse();
+        policy.Allowed(id, requested, new() { ["role"] = "viewer" }, new("exhibit")).Should().Equal("atelier.read");
+        policy.Allowed(id, requested, new() { ["role"] = "member" }, new()).Should().Equal("atelier.read");
+        policy.Allowed(id, requested, new() { ["role"] = "member" }, new("exhibit")).Should().Equal(requested);
+        var guide = System.Text.Json.JsonSerializer.Serialize(policy.Guide(id));
+        guide.Should().Contain("Hang works").And.NotContain("exhibit");
+    }
+
+    [Theory]
+    [InlineData("other.read", "Read", "exhibit")]
+    [InlineData("atelier.write", "Write", "exhibit")]
+    [InlineData("atelier.read", " ", "exhibit")]
+    [InlineData("atelier.read", "Read", "absent")]
+    public void Invalid_permission_profiles_fail_closed(string scope, string label, string feature)
+    {
+        var options = Read();
+        options.ProductDescriptors = new Dictionary<string, ProductDescriptor>
+        {
+            ["atelier"] = options.Descriptors["atelier"] with
+            {
+                ConnectorScopes = [new() { Scope = scope, Label = label, Feature = feature }]
+            }
+        };
+        CatalogOptionsValidator.Errors(options).Should().Contain(e => e.Contains("connectorScopes"));
     }
 
     [Fact]

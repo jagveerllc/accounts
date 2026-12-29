@@ -147,7 +147,7 @@ public sealed class InstanceTests
         var registry = factory.Services.GetRequiredService<ConnectorRegistry>();
         registry.Product("https://poetry.example.com/mcp").Should().Be("poems");
         registry.Product("https://arcade.example.com/mcp").Should().Be("arcade");
-        ConnectorPermissions.AreValid(registry.ProductId("poems"), ["ayrport.read"]).Should().BeTrue();
+        registry.Permissions.AreValid(registry.ProductId("poems"), ["ayrport.read"]).Should().BeTrue();
         registry.SupportedScopes.Count(s => s == "ayrport.read").Should().Be(1);
     }
 

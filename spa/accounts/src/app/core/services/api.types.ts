@@ -4,13 +4,18 @@ export type WorkspaceKind = 'personal' | 'team';
 export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'viewer';
 export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
 
-export type ConnectionProduct = 'chaox' | 'caxadia' | 'arxtic' | 'biostox' | 'ayrport' | 'xygnal';
+export interface ScopeDescription {
+  scope: string;
+  label: string;
+  detail?: string | null;
+}
 
 export interface ConnectionRequest {
   clientName: string;
   /** Stable instance key. Product-specific scope names retain the canonical product ID. */
   product: string;
-  productId?: ConnectionProduct;
+  productId?: string;
+  scopeGuide?: ScopeDescription[];
   redirectHost: string;
   redirectUri: string;
   resource: string;
@@ -28,7 +33,8 @@ export interface AppConnection {
   clientName: string;
   /** Stable instance key. Product-specific scope names retain the canonical product ID. */
   product: string;
-  productId?: ConnectionProduct;
+  productId?: string;
+  scopeGuide?: ScopeDescription[];
   workspaceId: string;
   workspaceName: string;
   scopes: string[];

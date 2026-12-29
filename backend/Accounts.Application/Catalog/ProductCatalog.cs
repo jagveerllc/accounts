@@ -34,6 +34,7 @@ public sealed record CatalogProduct(
     IReadOnlyDictionary<string, CatalogProductTier> Tiers,
     IReadOnlyDictionary<string, CatalogMeter> Meters)
 {
+    internal ConnectorScope[]? ConnectorScopes { get; init; }
     public string ProductId { get; init; } = Key;
     public string? ServingFeature { get; init; }
     public bool Publishes(string tier) => ServingFeature != null &&
@@ -149,6 +150,7 @@ public sealed class ProductCatalog
                 m => new CatalogMeter(m.Key.ToLowerInvariant(), key, m.Value.Unit, m.Value.UnitPriceUsd, m.Value.Description)))
         {
             ProductId = descriptor.Id,
+            ConnectorScopes = descriptor.ConnectorScopes,
             ServingFeature = descriptor.ServingFeature,
             PaidFeatures = descriptor.PaidFeatures.ToHashSet(StringComparer.Ordinal),
             LimitRules = new Dictionary<string, LimitRule>(descriptor.LimitRules, StringComparer.Ordinal),

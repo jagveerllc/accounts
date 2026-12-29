@@ -12,6 +12,8 @@ public sealed record ProductDescriptor
     public required string[] Features { get; init; }
     public required string[] Limits { get; init; }
     public required string[] Meters { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConnectorScope[]? ConnectorScopes { get; init; }
     public string? ServingFeature { get; init; }
     public string[] PaidFeatures { get; init; } = [];
     public Dictionary<string, string[]> FeatureRequirements { get; init; } = new(StringComparer.Ordinal);
@@ -50,6 +52,11 @@ public sealed record ProductDescriptor
         if (!Unique(Features) || !Unique(Limits) || !Limits.Contains("members") ||
             Limits.Contains(Jagveer.Platform.Contracts.Accounts.ProductClaim.Usage))
             yield return $"{path} needs unique feature and limit names, including the members limit. Usage is reserved.";
+        if (ConnectorScopes is { Length: > 0 } scopes &&
+            (scopes.Length > 24 || scopes.Any(s => s == null || !s.Valid(key, Features)) ||
+             scopes.Select(s => s.Scope).Distinct(StringComparer.Ordinal).Count() != scopes.Length ||
+             !scopes.Any(s => s.Scope == key + ".read")))
+            yield return $"{path}:connectorScopes requires distinct, explained local scopes, including read, with declared feature gates.";
         if (!Unique(PaidFeatures) || PaidFeatures.Except(Features).Any() ||
             ServingFeature != null && (!Features.Contains(ServingFeature) || PaidFeatures.Contains(ServingFeature)))
             yield return $"{path} must declare each paid feature and a separate serving feature when applicable.";
