@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Accounts.Application.Billing;
 using Accounts.Application.Common;
+using Accounts.Application.Profiles;
 using Accounts.Infrastructure.Persistence;
 using Accounts.Infrastructure.Stripe;
 using Accounts.Domain.Common;
@@ -35,6 +36,8 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         var problem = exception switch
         {
             ValidationException validation => Validation(validation),
+            ProfileSupportUnavailable => Problem(StatusCodes.Status503ServiceUnavailable, "support-unavailable",
+                "Support unavailable", "The support service could not confirm this report. Retry shortly."),
             WorkspaceLimitException limit => WorkspaceLimit(limit),
             DomainException domain => Domain(domain),
             ProblemException refusal => Problem(refusal.Status, refusal.Code, refusal.Title, refusal.Message),

@@ -38,18 +38,41 @@ public sealed class GetReportDecisionsQueryHandler(IAccountsDbContext db) : IReq
 {
     public async Task<ReportDecisionPage> Handle(GetReportDecisionsQuery request, CancellationToken cancellationToken)
     {
-        var events = await db.ReportDecisions.AsNoTracking()
-            .Where(d => d.Id > request.After)
-            .Join(db.ReportCases, d => d.CaseId, c => c.Id, (d, c) => new { Decision = d, Case = c })
-            .Where(x => x.Case.Product == request.Product || x.Case.Kind == ReportCase.ProfileKind)
-            .OrderBy(x => x.Decision.Id).Take(request.Limit)
-            .Select(x => new ReportDecisionEvent(
-                x.Decision.Id, x.Case.Kind, x.Case.ItemId,
-                x.Case.Kind != ReportCase.ProfileKind ? null : db.Workspaces
-                    .Where(w => w.Id == x.Case.ItemId && w.Kind == WorkspaceKind.Personal)
+        // Both writers allocate positions under the same report lock. Union in one statement so
+        // a reader cannot skip one writer while advancing over an event from the other.
+        var legacy = from d in db.ReportDecisions.AsNoTracking()
+                     join c in db.ReportCases on d.CaseId equals c.Id
+                     where d.Id > request.After && (c.Product == request.Product || c.Kind == ReportCase.ProfileKind)
+                     select new
+                     {
+                         d.Id, c.Kind, c.ItemId,
+                         Hidden = d.Hidden || (c.Kind == ReportCase.ProfileKind || c.Kind == ReportCase.AgentKind) &&
+                             db.ProfileRestrictions.Any(r => r.ProfileId == c.ItemId && r.Hidden),
+                         d.DecidedAt
+                     };
+        var projected = from r in db.ProfileRestrictions.AsNoTracking()
+                        join p in db.Profiles on r.ProfileId equals p.Id
+                        where r.FeedId > request.After && (p.Id == p.WorkspaceId ||
+                            db.Agents.Any(a => a.Id == p.Id && a.Product == request.Product) ||
+                            !db.Agents.Any(a => a.Id == p.Id) &&
+                                db.ProfileReaders.Any(reader => reader.ProfileId == p.Id && reader.Product == request.Product))
+                        select new
+                        {
+                            Id = r.FeedId,
+                            Kind = p.Id == p.WorkspaceId ? ReportCase.ProfileKind : ReportCase.AgentKind,
+                            ItemId = r.ProfileId,
+                            Hidden = r.Hidden || db.ProfileRestrictions.Any(other => other.ProfileId == r.ProfileId && other.Hidden) ||
+                                db.ReportCases.Any(c => c.ItemId == r.ProfileId && c.Hidden &&
+                                    (c.Kind == ReportCase.ProfileKind || c.Kind == ReportCase.AgentKind)),
+                            DecidedAt = r.ChangedAt
+                        };
+        var events = await legacy.Concat(projected).OrderBy(e => e.Id).Take(request.Limit)
+            .Select(e => new ReportDecisionEvent(e.Id, e.Kind, e.ItemId,
+                e.Kind != ReportCase.ProfileKind ? null : db.Workspaces
+                    .Where(w => w.Id == e.ItemId && w.Kind == WorkspaceKind.Personal)
                     .SelectMany(w => w.Members).Join(db.Accounts, m => m.AccountId, a => a.Id, (_, a) => a.Sub)
                     .FirstOrDefault(),
-                x.Decision.Hidden, x.Decision.DecidedAt))
+                e.Hidden, e.DecidedAt))
             .ToListAsync(cancellationToken);
         return new ReportDecisionPage(events, events.Count == 0 ? request.After : events[^1].Id);
     }

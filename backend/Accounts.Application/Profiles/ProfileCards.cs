@@ -37,7 +37,9 @@ public static class ProfileCards
 
     public static async Task RequireVisibleAsync(this IAccountsDbContext db, string workspaceId, string profileId, CancellationToken ct)
     {
-        if (await db.ReportCases.AnyAsync(c => c.Hidden && c.AuthorWorkspaceId == workspaceId &&
+        if (await db.ProfileRestrictions.AnyAsync(r => r.Hidden &&
+                (r.ProfileId == workspaceId || r.ProfileId == profileId), ct) ||
+            await db.ReportCases.AnyAsync(c => c.Hidden && c.AuthorWorkspaceId == workspaceId &&
             (c.Kind == ReportCase.ProfileKind && c.ItemId == workspaceId ||
              c.Kind == ReportCase.AgentKind && c.ItemId == profileId), ct))
             throw DomainException.Forbidden("profile-hidden", "A moderator hid this profile. You can appeal the decision.");
@@ -57,7 +59,8 @@ public static class ProfileCards
                 Sub = w.Kind != WorkspaceKind.Personal || w.Id != p.Id
                     ? null
                     : w.Members.Join(db.Accounts, m => m.AccountId, a => a.Id, (_, a) => a.Sub).FirstOrDefault(),
-                Hidden = db.ReportCases.Any(c => c.AuthorWorkspaceId == p.WorkspaceId && c.ItemId == p.Id && c.Hidden &&
+                Hidden = db.ProfileRestrictions.Any(r => r.ProfileId == p.Id && r.Hidden) ||
+                         db.ReportCases.Any(c => c.AuthorWorkspaceId == p.WorkspaceId && c.ItemId == p.Id && c.Hidden &&
                                                  (c.Kind == ReportCase.ProfileKind || c.Kind == ReportCase.AgentKind))
             }).ToListAsync(cancellationToken);
         var handles = (await db.Handles.AsNoTracking().Where(h => h.ProfileId != null && ids.Contains(h.ProfileId))

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Common;
+using Accounts.Application.Profiles;
 using Accounts.Domain.Accounts;
 using Accounts.Domain.Common;
 using Accounts.Domain.Moderation;
@@ -29,7 +30,7 @@ public sealed record ReportedItem(
 /// </summary>
 /// <param name="Reporter">The person's subject.</param>
 public sealed record SubmitReportCommand(
-    string Product, string Reporter, ReportCategory? Category, string? Reason, ReportedItem Item) : IRequest<SubmittedReport>;
+    string Product, string Reporter, ReportCategory? Category, string? Reason, ReportedItem Item, Guid? RequestId = null) : IRequest<SubmittedReport>;
 
 /// <param name="Created">False when the person already has a report waiting on this item.</param>
 public sealed record SubmittedReport(string Id, bool Created);
@@ -38,6 +39,7 @@ public sealed partial class SubmitReportCommandValidator : AbstractValidator<Sub
 {
     public SubmitReportCommandValidator(IOptions<AppOptions> app)
     {
+        RuleFor(c => c.RequestId).NotEqual(Guid.Empty);
         RuleFor(c => c.Reporter).NotEmpty().MaximumLength(Account.SubMaxLength);
         RuleFor(c => c.Category).NotNull().IsInEnum();
         RuleFor(c => c.Reason).MaximumLength(Report.ReasonMaxLength);
@@ -74,17 +76,18 @@ public sealed partial class SubmitReportCommandValidator : AbstractValidator<Sub
     private static partial Regex KindPattern();
 }
 
-public sealed class SubmitReportCommandHandler(IAccountsDbContext db, ModerationEmails emails, TimeProvider time)
+public sealed class SubmitReportCommandHandler(IAccountsDbContext db, ModerationEmails emails, TimeProvider time,
+    IOptions<ProfileSupportOptions> options, IProfileSupport support)
     : IRequestHandler<SubmitReportCommand, SubmittedReport>
 {
     public Task<SubmittedReport> Handle(SubmitReportCommand request, CancellationToken cancellationToken) =>
-        // Two people can report at once: the case's revision or its unique key makes the second try again.
-        db.RetryOnConflictAsync(_ => db.InTransactionAsync(ct => SubmitAsync(request, ct), cancellationToken), cancellationToken);
+        options.Value.Enabled && request.Item.Kind is ReportCase.ProfileKind or ReportCase.AgentKind
+            ? ForwardAsync(request, cancellationToken)
+            // Two people can report at once: the case's revision or its unique key makes the second try again.
+            : db.RetryOnConflictAsync(_ => db.InTransactionAsync(ct => SubmitAsync(request, ct), cancellationToken), cancellationToken);
 
-    private async Task<SubmittedReport> SubmitAsync(SubmitReportCommand request, CancellationToken ct)
+    private async Task<(string Reporter, string Workspace)> ResolveAsync(SubmitReportCommand request, CancellationToken ct)
     {
-        db.ClearChanges();
-        var now = time.GetUtcNow().UtcDateTime;
         var reporterId = await db.Accounts.Where(a => a.Sub == request.Reporter && a.DeletedAt == null)
             .Select(a => a.Id).FirstOrDefaultAsync(ct) ?? throw Unknown("There is no account for the reporter.");
         var item = request.Item;
@@ -93,6 +96,38 @@ public sealed class SubmitReportCommandHandler(IAccountsDbContext db, Moderation
         if (await db.Members.AnyAsync(m => m.WorkspaceId == authorId && m.AccountId == reporterId, ct))
             throw DomainException.Invalid("own-content", "You can't report your own content or your team's.");
 
+        return (reporterId, authorId);
+    }
+
+    private async Task<SubmittedReport> ForwardAsync(SubmitReportCommand request, CancellationToken ct)
+    {
+        var (_, workspace) = await ResolveAsync(request, ct);
+        var target = await db.Workspaces.AsNoTracking().Where(w => w.Id == workspace && w.DeletedAt == null)
+            .Select(w => new
+            {
+                w.Kind, Owner = (from m in db.Members
+                                 join a in db.Accounts on m.AccountId equals a.Id
+                                 where m.WorkspaceId == w.Id && m.Role == WorkspaceRole.Owner && a.DeletedAt == null
+                                 orderby m.AccountId select a.Sub).FirstOrDefault()
+            }).SingleOrDefaultAsync(ct);
+        if (target?.Owner == null || target.Owner.StartsWith("workspace/", StringComparison.Ordinal))
+            throw Unknown("There is no active owner for this profile.");
+        var author = target.Kind == WorkspaceKind.Personal ? target.Owner : "workspace/" + workspace;
+        var item = request.Item;
+        var summary = item.Title ?? item.Text;
+        if (summary?.Length > 500) summary = summary[..500];
+        var ticket = await support.ReportAsync(new ProfileNotice(request.RequestId ?? Guid.NewGuid(), request.Reporter,
+            request.Category!.Value.ToString().ToLowerInvariant(), request.Reason, item.Kind, item.Id, item.Version,
+            author, true, summary), ct);
+        return new SubmittedReport(ticket.ToString("D"), Created: true);
+    }
+
+    private async Task<SubmittedReport> SubmitAsync(SubmitReportCommand request, CancellationToken ct)
+    {
+        db.ClearChanges();
+        var now = time.GetUtcNow().UtcDateTime;
+        var (reporterId, authorId) = await ResolveAsync(request, ct);
+        var item = request.Item;
         var product = item.Kind == ReportCase.ProfileKind ? ReportCase.EveryProduct : request.Product;
         var reported = await db.ReportCases.Include(c => c.Reports).Include(c => c.Decisions)
             .FirstOrDefaultAsync(c => c.Product == product && c.Kind == item.Kind && c.ItemId == item.Id, ct);

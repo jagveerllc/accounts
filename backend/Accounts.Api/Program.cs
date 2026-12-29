@@ -101,6 +101,7 @@ app.MapEntitlementEndpoints();
 app.MapAccountDeletionEndpoints();
 app.MapEmailEndpoints();
 app.MapReportEndpoints();
+app.MapSupportOwnership();
 app.MapBugReportEndpoints();
 app.MapProfileEndpoints();
 

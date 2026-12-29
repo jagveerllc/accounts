@@ -1581,6 +1581,61 @@ namespace Accounts.Infrastructure.Migrations
                     b.ToTable("ProfileRelations", (string)null);
                 });
 
+            modelBuilder.Entity("Accounts.Domain.Profiles.ProfileRestriction", b =>
+                {
+                    b.Property<string>("Source")
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<string>("ProfileId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FeedId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Position")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Source", "ProfileId");
+
+                    b.HasIndex("FeedId")
+                        .IsUnique();
+
+                    b.HasIndex("ProfileId");
+
+                    b.ToTable("ProfileRestrictions", (string)null);
+                });
+
+            modelBuilder.Entity("Accounts.Domain.Profiles.ProfileRestrictionCursor", b =>
+                {
+                    b.Property<string>("Source")
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<long>("Acknowledged")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Epoch")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Position")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Source");
+
+                    b.ToTable("ProfileRestrictionCursors", (string)null);
+                });
+
             modelBuilder.Entity("Accounts.Domain.Profiles.TakenHandle", b =>
                 {
                     b.Property<string>("Name")
@@ -2337,6 +2392,15 @@ namespace Accounts.Infrastructure.Migrations
                     b.HasOne("Accounts.Domain.Profiles.Profile", null)
                         .WithMany()
                         .HasForeignKey("TargetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Accounts.Domain.Profiles.ProfileRestriction", b =>
+                {
+                    b.HasOne("Accounts.Domain.Profiles.Profile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

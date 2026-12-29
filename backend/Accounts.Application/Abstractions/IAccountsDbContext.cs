@@ -135,6 +135,13 @@ public interface IAccountsDbContext
     /// <summary>What the apps have to look at again. Saving a change of a profile, a follow or a block adds to it.</summary>
     DbSet<ProfileChange> ProfileChanges { get; }
 
+    DbSet<ProfileRestriction> ProfileRestrictions { get; }
+
+    DbSet<ProfileRestrictionCursor> ProfileRestrictionCursors { get; }
+
+    /// <summary>Reserve a position on the direct enforcement feed while holding the profile and report locks.</summary>
+    Task<long> NextRestrictionIdAsync(CancellationToken ct);
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

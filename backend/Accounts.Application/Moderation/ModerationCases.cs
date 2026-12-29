@@ -181,7 +181,8 @@ public sealed class ModerationCaseHandlers(
             .ToDictionaryAsync(a => a.Id, a => a.Name, cancellationToken);
         var authors = await AuthorsAsync([item.AuthorWorkspaceId], cancellationToken);
         var own = await db.Members.AnyAsync(m => m.WorkspaceId == item.AuthorWorkspaceId && m.AccountId == moderatorId, cancellationToken);
-        var authorHidden = await db.ReportCases.AnyAsync(
+        var authorHidden = await db.ProfileRestrictions.AnyAsync(
+            r => r.ProfileId == item.AuthorWorkspaceId && r.Hidden, cancellationToken) || await db.ReportCases.AnyAsync(
             c => c.Kind == ReportCase.ProfileKind && c.ItemId == item.AuthorWorkspaceId && c.Hidden, cancellationToken);
         var others = await SummariesAsync(await db.ReportCases.AsNoTracking()
             .Where(c => c.AuthorWorkspaceId == item.AuthorWorkspaceId && c.Id != caseId)

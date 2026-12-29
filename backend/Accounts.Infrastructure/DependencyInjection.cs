@@ -4,6 +4,8 @@ using Accounts.Application.Billing;
 using Accounts.Application.ClaimSync;
 using Accounts.Application.Commerce;
 using Accounts.Application.Email;
+using Accounts.Application.Profiles;
+using Accounts.Infrastructure.Profiles;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Email;
 using Accounts.Infrastructure.Keycloak;
@@ -71,6 +73,24 @@ public static class DependencyInjection
         }
         services.AddSingleton<StripeEventParser>();
         services.AddMarketplace(configuration);
+
+        var support = configuration.GetSection("ProfileSupport");
+        services.AddOptions<ProfileSupportOptions>().Bind(support)
+            .Validate(o => o.Valid(configuration["Administration:SigningKey"]), "Check ProfileSupport endpoint, instance and keys.")
+            .ValidateOnStart();
+        services.AddScoped<IProfileSupport, ProfileSupportClient>();
+        services.AddScoped<ProfileRestrictionProcessor>();
+        if (support.Get<ProfileSupportOptions>() is { Enabled: true })
+        {
+            services.AddHttpClient(ProfileSupportClient.Name, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.MaxResponseContentBufferSize = 512 * 1024;
+            }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
+                new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
+            if (configuration.GetSection(WorkerOptions.SectionName).Get<WorkerOptions>() is not { Enabled: false })
+                services.AddHostedService<ProfileRestrictionWorker>();
+        }
 
         return services;
     }

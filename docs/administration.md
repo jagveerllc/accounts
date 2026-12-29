@@ -142,3 +142,64 @@ their link. The signed-in user routes for requesting membership remain available
 
 Reasons and request IDs are retained with the original Accounts decisions. Stale or altered submissions fail.
 Refresh before a different operation and retry an uncertain operation with the identical request and ID.
+
+## Profile support and visibility
+
+This integration is independently opt-in. Use a dedicated Administration support queue for Accounts with
+`ItemKinds: [profile, agent]`. Apply the migrations first. Configure the private host and match the queue ID.
+
+```yaml
+config:
+  extraAppSettings:
+    ProfileSupport:
+      Enabled: true
+      InstanceId: accounts
+      Origin: https://administration.internal.example.com
+backend:
+  extraEnv:
+    - name: ProfileSupport__ServiceKey
+      valueFrom:
+        secretKeyRef: { name: accounts-support, key: queue }
+    - name: ProfileSupport__OwnerKey
+      valueFrom:
+        secretKeyRef: { name: accounts-support, key: ownership }
+    - name: ProfileSupport__ReviewerKey
+      valueFrom:
+        secretKeyRef: { name: accounts-support, key: independence }
+```
+
+Use three separate base64-encoded 32–64 byte random keys. Keep them separate from provider signing keys.
+The service key matches the private Administration queue. The owner key is shared only with Administration's
+member support surface. The reviewer key is shared only with the private staff surface. Both checks can run
+without forwarding or synchronization. Each endpoint is absent unless its own key is configured.
+Keep the endpoints private, restrict ingress to the relevant service and protect the link in transit. Use HTTPS.
+`ProfileSupport:AllowPrivateHttp` is only for an independently protected private network.
+
+* `POST /internal/support/v1/{instance}/owns` checks current Team ownership. It receives
+  `{subject, workspaceId}` and returns only `{owner}`.
+* `POST /internal/support/v1/{instance}/independent` verifies a current signed-in account is outside
+  the named live workspace. It receives the same shape and returns only `{independent}`.
+* Both endpoints require their own `X-Instance-Key`. Missing subjects and deleted workspaces yield false.
+  Browser requests, bearer tokens and mismatched credentials are refused.
+
+When enabled, profile and agent submissions to `/v1/reports` go to Administration after Accounts verifies
+the reporter, live target, product binding for an agent and independence from the target workspace. Supply
+`requestId` as a fresh UUID and reuse it when retrying. The response ID is the Administration case UUID.
+Accounts forwards a short summary and the submitted reason, omitting images, context and links. Personal
+owners use their sign-in subjects. Team and agent owners use `workspace/<id>` so current authority can be
+resolved on each read. If Administration cannot confirm the report, Accounts returns an error. It does not
+store a second complaint locally. Legacy cases and other kinds of reports keep their original handlers.
+
+At least one replica must run `Worker:Enabled`. The `profile-restrictions` worker reads consecutive decisions
+and checkpoints each page before acknowledging it. A failed acknowledgement is retried. Missing positions
+or a changed feed epoch stop ingestion without releasing a hold. Restore the matching data or reconcile the
+queue and restrictions before restarting. Do not reset a cursor as a shortcut. A deleted target needs no new
+restriction. The ordinary deletion and profile feeds handle removals.
+
+Every active source and existing local case must be clear before access resumes. Accounts keeps only a
+queue ID, profile ID, position, visibility state, time and local feed position for each external restriction.
+The normal profile feed and the direct `/v1/report-decisions` feed carry the outcome. The latter shares the
+original PostgreSQL sequence and lock with existing decisions, preserving old consumer cursors. Team holds
+continue to govern their agents. Agent events remain scoped to the owning product and known former agents.
+Turning synchronization off preserves stored holds and stops future changes. Plan a reconciliation before
+changing the instance ID or retiring the queue.

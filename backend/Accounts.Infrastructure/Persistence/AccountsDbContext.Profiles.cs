@@ -19,6 +19,31 @@ public sealed partial class AccountsDbContext
 
     public DbSet<ProfileChange> ProfileChanges => Set<ProfileChange>();
 
+    public DbSet<ProfileRestriction> ProfileRestrictions => Set<ProfileRestriction>();
+
+    public DbSet<ProfileRestrictionCursor> ProfileRestrictionCursors => Set<ProfileRestrictionCursor>();
+
+    public async Task<long> NextRestrictionIdAsync(CancellationToken ct)
+    {
+        if (Database.CurrentTransaction == null)
+            throw new InvalidOperationException("The decision feed requires a transaction.");
+        // Preserve the existing /v1/report-decisions cursor, including after pruning or deleting the last row.
+        // Always take the profile lock first, just as SaveChanges does for legacy case decisions.
+        await LockFeedAsync<ReportDecision>(ct);
+        if (Database.IsNpgsql())
+            return await Database.SqlQuery<long>($"""
+                SELECT nextval(pg_get_serial_sequence('"ReportDecisions"', 'Id')) AS "Value"
+                """).SingleAsync(ct);
+        // In-memory SQLite test database. Advance the same AUTOINCREMENT counter used by the legacy writer.
+        await Database.ExecuteSqlRawAsync("""
+            INSERT INTO sqlite_sequence(name,seq)
+            SELECT 'ReportDecisions',0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='ReportDecisions');
+            UPDATE sqlite_sequence SET seq = seq + 1 WHERE name='ReportDecisions';
+            """, ct);
+        return await Database.SqlQuery<long>($"SELECT seq AS Value FROM sqlite_sequence WHERE name='ReportDecisions'")
+            .SingleAsync(ct);
+    }
+
     public Task LockProfilesAsync(CancellationToken cancellationToken) => LockFeedAsync<ProfileChange>(cancellationToken);
 
     /// <summary>
@@ -61,6 +86,8 @@ public sealed partial class AccountsDbContext
             // One that is taken back was its owner's before.
             .Concat(ChangeTracker.Entries<TakenHandle>().Where(e => e.State is EntityState.Added or EntityState.Modified)
                 .Select(e => e.State == EntityState.Added ? e.Entity.ProfileId : e.Property(h => h.ProfileId).OriginalValue).OfType<string>())
+            .Concat(ChangeTracker.Entries<ProfileRestriction>()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified).Select(e => e.Entity.ProfileId))
             .Concat(ChangeTracker.Entries<ReportCase>().Where(e =>
                     e.Entity.Kind is ReportCase.ProfileKind or ReportCase.AgentKind &&
                     (e.State == EntityState.Modified && e.Property(c => c.Hidden).IsModified || e.State == EntityState.Added && e.Entity.Hidden))

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Accounts.Api.Endpoints;
 
-public sealed record SubmitReportRequest(string? Reporter, ReportCategory? Category, string? Reason, ReportedItem? Item);
+public sealed record SubmitReportRequest(string? Reporter, ReportCategory? Category, string? Reason, ReportedItem? Item, Guid? RequestId = null);
 
 public sealed record DecisionRequest(string? Version, bool? Hidden, string? Reason);
 
@@ -29,7 +29,7 @@ public static class ReportEndpoints
         apps.MapPost("/reports", async (SubmitReportRequest body, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
         {
             var report = await mediator.Send(
-                new SubmitReportCommand(clients.Product(http.User), body.Reporter ?? "", body.Category, body.Reason, body.Item!), ct);
+                new SubmitReportCommand(clients.Product(http.User), body.Reporter ?? "", body.Category, body.Reason, body.Item!, body.RequestId), ct);
             return Results.Json(new { report.Id }, statusCode: report.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
         }).WithMetadata(new RequestSizeLimitAttribute(MaxReportBytes));
         apps.MapGet("/report-decisions", (long? after, int? limit, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>

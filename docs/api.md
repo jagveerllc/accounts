@@ -939,6 +939,7 @@ Every code the API answers (`scripts/error-codes.test.mjs` compares this table w
 | `already-registered`, `operator-conflict`, `request-reused` | 409 | Operator API: the person already has an account, someone else decided first, or the request ID was used for another decision. |
 | `sign-in-needed` | 403 | What was asked needs a [recent sign-in](#recent-sign-in). |
 | `administration-denied` | 403 | An independent reviewer or permission is required by the [private provider](administration.md). |
+| `support-unavailable` | 503 | Administration could not confirm a profile report. Retry with the same request ID. |
 | `stale-revision` | 409 | Reload the current revision in Administration before submitting a new command. |
 | `operator-required`, `creator-required`, `creator-approval-required`, `verification-required`, `invalid-seller`, `product-check-required` | 403 | Marketplace (`operator-required` also the operator API and the moderators' routes). |
 | `route-unavailable` | 400 | Marketplace: no approved payout route for the creator's country. |
