@@ -19,7 +19,11 @@ public static class SupportOwnershipEndpoints
     public static void MapSupportOwnership(this IEndpointRouteBuilder app)
     {
         var settings = app.ServiceProvider.GetRequiredService<IOptions<ProfileSupportOptions>>().Value;
-        if (settings.OwnerKey != null) Map("owns", settings.OwnerKey);
+        if (settings.OwnerKey != null)
+        {
+            Map("owns", settings.OwnerKey);
+            Map("owned", settings.OwnerKey);
+        }
         if (settings.ReviewerKey != null) Map("independent", settings.ReviewerKey);
 
         void Map(string operation, string key)
@@ -34,20 +38,27 @@ public static class SupportOwnershipEndpoints
                 if (instance != settings.InstanceId || headers.ContainsKey("Origin") || headers.ContainsKey("Sec-Fetch-Site") ||
                     headers.ContainsKey("Authorization") || !CryptographicOperations.FixedTimeEquals(expected, Encoding.UTF8.GetBytes(supplied)))
                     return Results.NotFound();
-                var valid = Ids.IsValid(request.WorkspaceId, Ids.Workspace) && request.Subject is { Length: > 0 and <= 255 } &&
-                    !request.Subject.Any(char.IsControl);
+                var validSubject = request.Subject is { Length: > 0 and <= 255 } && !request.Subject.Any(char.IsControl);
+                var valid = Ids.IsValid(request.WorkspaceId, Ids.Workspace) && validSubject;
                 if (operation == "independent")
                     return Results.Ok(new
                     {
                         independent = valid && await sender.Send(new CheckIndependence(request.Subject!, null, request.WorkspaceId), ct)
                     });
-                var owner = valid &&
-                    await (from w in db.Workspaces.AsNoTracking()
-                           join m in db.Members on w.Id equals m.WorkspaceId
-                           join a in db.Accounts on m.AccountId equals a.Id
-                           where w.Id == request.WorkspaceId && w.DeletedAt == null &&
-                                 m.Role == WorkspaceRole.Owner && a.Sub == request.Subject && a.DeletedAt == null
-                           select w.Id).AnyAsync(ct);
+                var owned = from w in db.Workspaces.AsNoTracking()
+                            join m in db.Members on w.Id equals m.WorkspaceId
+                            join a in db.Accounts on m.AccountId equals a.Id
+                            where w.DeletedAt == null && m.Role == WorkspaceRole.Owner &&
+                                a.Sub == request.Subject && a.DeletedAt == null
+                            select w.Id;
+                if (operation == "owned")
+                {
+                    if (!validSubject || request.WorkspaceId != null && !valid) return Results.BadRequest();
+                    if (request.WorkspaceId != null) owned = owned.Where(id => string.Compare(id, request.WorkspaceId) > 0);
+                    var page = await owned.OrderBy(id => id).Take(101).ToArrayAsync(ct);
+                    return Results.Ok(new { ids = page.Take(100), more = page.Length > 100 });
+                }
+                var owner = valid && await owned.AnyAsync(id => id == request.WorkspaceId, ct);
                 return Results.Ok(new { owner });
             }).ExcludeFromDescription().WithMetadata(new RequestSizeLimitAttribute(2048));
         }

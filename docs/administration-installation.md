@@ -52,3 +52,15 @@ the server-only `HistoryOnly` IDs allow authorized participants to access existi
 when the instance is missing from the public intake form. Without member sign-in, provide a
 staffed fallback for case access and appeals before enabling private in-app routing. The renderer
 rejects links and custom navigation targeting either private host.
+
+## Discover owner decisions
+
+Set `ProfileSupport:OwnerKey` for the public Support server and a distinct
+`ProfileSupport:ReviewerKey` for the private reviewer service. Keep both independent of
+the reporting service credential. Only expose the internal routes over private HTTPS.
+`POST /internal/support/v1/{instance}/owned` uses the owner key and receives the authenticated
+subject plus a nullable `workspaceId` cursor. It returns only up to 100 current owner workspace
+IDs and a `more` flag. No member details, case data or contact information are exchanged.
+The Support service uses the result to locate decisions and rechecks `/owns` on each read,
+download and appeal. A role change must take effect without waiting for an account token refresh.
+Verify owner access and non-owner denial in the intended deployment.
