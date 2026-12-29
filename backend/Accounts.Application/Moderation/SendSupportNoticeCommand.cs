@@ -69,7 +69,8 @@ public sealed class SendSupportNoticeCommandHandler(IAccountsDbContext db, AppEm
         if (!subject.StartsWith(team, StringComparison.Ordinal))
             return db.Accounts.Where(a => a.Sub == subject && a.DeletedAt == null).Select(a => a.Id).ToListAsync(ct);
         var id = subject[team.Length..];
-        return db.Members.Where(m => m.WorkspaceId == id && (m.Role == WorkspaceRole.Owner || m.Role == WorkspaceRole.Admin))
+        return db.Members.Where(m => m.WorkspaceId == id && (m.Role == WorkspaceRole.Owner || m.Role == WorkspaceRole.Admin) &&
+                db.Workspaces.Any(w => w.Id == id && w.DeletedAt == null) && db.Accounts.Any(a => a.Id == m.AccountId && a.DeletedAt == null))
             .Select(m => m.AccountId).ToListAsync(ct);
     }
 

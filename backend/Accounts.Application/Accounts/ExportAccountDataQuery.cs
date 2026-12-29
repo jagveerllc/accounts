@@ -527,6 +527,7 @@ public sealed class ExportAccountDataQueryHandler : IRequestHandler<ExportAccoun
             if (order.Bought)
             {
                 WriteNullable(json, "refundRequestedAt", order.RefundRequestedAt is { } asked ? Time(asked) : null);
+                WriteNullable(json, "taxRegion", order.TaxRegion);
             }
             else
             {

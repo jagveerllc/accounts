@@ -4,6 +4,14 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.36.2 (2026-12-29)
+
+- What a creator owes after a refund is also taken back when they only make small sales: their shares wait until together they cover it.
+- A payment for a creator's title waits for the operator when the billing address is outside the country the buyer confirmed. Checkout asks for
+  the address where automatic tax doesn't.
+- The account export has the state that a purchase was taxed in. The figures beside a tax return count chargebacks too.
+- Notices to a team no longer go to people whose account, or whose team, is deleted.
+
 ## 0.36.0 (2026-12-29)
 
 - One person who runs an installation alone can take both steps of every review with `Administration:SoleOperator`: people, prices, creators,

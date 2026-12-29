@@ -31,6 +31,8 @@ const REASONS: Record<HoldReason, string> = {
     'The creator’s share was taken back and is due again. Sending it again uses your own Stripe balance.',
   rounding: 'What is left to settle is less than the smallest amount Stripe can move.',
   overlap: 'The buyer paid twice for the same access. Refund one payment and release the other.',
+  country:
+    'The billing address is outside the country you sell in. Refund the payment, or release it.',
   refused: 'Stripe refused the transfer or never received it. The audit log has the details.',
   'refund-and-dispute':
     'The payment was both refunded and disputed. Check in Stripe how much went back to the buyer.',

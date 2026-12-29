@@ -140,7 +140,11 @@ public sealed partial class MarketStore : IMarketEventRouter
                 var charge = Text(intent,"latest_charge") ?? throw new InvalidDataException();
                 var tax = session.GetProperty("total_details").GetProperty("amount_tax").GetInt64();
                 var paid = await stripe.Charge(charge,tax,null,null,ct);
-                await Apply(order,paid with { TaxRegion = tax > 0 ? MarketplaceStripe.TaxRegion(session) : null },ct);
+                await Apply(order,paid with
+                {
+                    TaxRegion = tax > 0 ? MarketplaceStripe.TaxRegion(session) : null,
+                    BuyerCountry = Text(session,"customer_details","address","country")
+                },ct);
             }
         }
         else if (Text(session,"status") == "complete" && order.Terms.Offer.Recurring &&
@@ -374,6 +378,18 @@ public sealed partial class MarketStore : IMarketEventRouter
                   SELECT 'system','review-recovery',charge,'overlap' FROM held
                 """,order.Id);
             await overlap.ExecuteNonQueryAsync(ct);
+        }
+        if (terms.Creator?.BuyerCountry is { } said && c.BuyerCountry is { } country && country != said && a.BuyerNet > 0)
+        {
+            // Not one of the countries we sell in, whatever the buyer confirmed. An operator refunds or releases it.
+            await using var abroad = Sql(db,"""
+                WITH held AS (
+                  UPDATE market_payments SET review=true,hold='country',review_since=now()
+                  WHERE charge=$1 AND NOT review AND NOT released RETURNING charge)
+                INSERT INTO market_audit(actor,action,reference,note)
+                  SELECT 'system','review-recovery',charge,'country' FROM held
+                """,c.Id);
+            await abroad.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
     }

@@ -37,6 +37,9 @@ public sealed record ChargeState(string Id, string Currency, long Amount, long R
 {
     /// <summary>Where the tax was due, such as <c>US-WA</c>. Null without tax: nobody needs to know where the buyer lives then.</summary>
     public string? TaxRegion { get; init; }
+
+    /// <summary>The country of the billing address given to Stripe, to compare with what the buyer said. It isn't stored.</summary>
+    public string? BuyerCountry { get; init; }
 }
 
 /// <summary>
@@ -229,6 +232,8 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             fields["line_items[0][price_data][product_data][tax_code]"] = TaxCode(offer, creator);
             // The creator pays the processing fee, so nobody can choose a method that costs a multiple of a card.
             fields["allowed_payment_method_types[0]"] = "card";
+            // Creators' titles are sold in one country. With automatic tax Stripe asks for the country and the postal code anyway.
+            if (!terms.AutomaticTax) fields["billing_address_collection"] = "required";
             // At most 10 of the 22 characters on a bank statement: the account's own prefix can have the other 10.
             var statement = string.Concat(offer.Product.Where(char.IsAsciiLetterOrDigit).Take(10)).ToUpperInvariant();
             if (statement.Any(char.IsAsciiLetter)) fields["payment_intent_data[statement_descriptor_suffix]"] = statement;

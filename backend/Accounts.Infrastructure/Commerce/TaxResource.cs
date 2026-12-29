@@ -62,11 +62,12 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
         if (period.Task.Region is { Length: > 0 } region)
         {
             var sales = await db.Database.SqlQuery<Sales>($"""
-                SELECT count(*)::int AS "Payments",coalesce(sum(gross-tax),0)::bigint AS "Net",coalesce(sum(tax),0)::bigint AS "Tax",
-                  coalesce(sum(refunded),0)::bigint AS "Returned"
-                FROM market_payments WHERE tax_region={region} AND paid_at>={from} AND paid_at<{to}
+                SELECT count(*)::int AS "Payments",coalesce(sum(p.gross-p.tax),0)::bigint AS "Net",coalesce(sum(p.tax),0)::bigint AS "Tax",
+                  coalesce(sum(coalesce(p.remedy_total,greatest(p.refunded,p.disputed))),0)::bigint AS "Returned"
+                FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+                WHERE o.terms ? 'creator' AND p.tax_region={region} AND p.paid_at>={from} AND p.paid_at<{to}
                 """).SingleAsync(ct);
-            return $"Creators' sales in {region}: {sales.Payments}, {Usd(sales.Net)} before tax, {Usd(sales.Tax)} tax collected, {Usd(sales.Returned)} refunded";
+            return $"Creators' sales in {region}: {sales.Payments}, {Usd(sales.Net)} before tax, {Usd(sales.Tax)} tax collected, {Usd(sales.Returned)} returned to buyers";
         }
         // Who needs a form depends on the year, the state and the kind of income: the provider's list decides.
         var creators = await db.Database.SqlQuery<int>($"""

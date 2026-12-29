@@ -32,6 +32,9 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public int ProcessingFee { get; init; }
     /// <summary>Sales tax on top of the price, due in Washington.</summary>
     public int Tax { get; init; }
+
+    /// <summary>The country of the billing address the buyer gave to Stripe.</summary>
+    public string BuyerCountry { get; init; } = "US";
     public bool CanDeliver { get; set; } = true;
     public bool EnabledForPayouts { get; set; } = true;
     public bool FullAgreement { get; set; } = true;
@@ -192,6 +195,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 url = Open ? "https://checkout.stripe.com/c/pay/cs_story" : null,
                 payment_status = Expired && PaidAtExpiry ? "paid" : Expired || Open || Unpaid ? "unpaid" : "paid", payment_intent = Recurring ? null : "pi_story",
                 subscription = Recurring ? "sub_story" : null, invoice = Recurring ? "in_story" : null,
+                customer_details = new { address = new { country = BuyerCountry } },
                 total_details = new
                 {
                     amount_tax = Tax,

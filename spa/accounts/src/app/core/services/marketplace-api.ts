@@ -148,6 +148,7 @@ export type HoldReason =
   | 'recovery'
   | 'rounding'
   | 'overlap'
+  | 'country'
   | 'refused'
   | 'refund-and-dispute'
   | 'partial-dispute'

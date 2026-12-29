@@ -69,6 +69,7 @@ Accounts stops settling a payment when it can't tell what is right, and shows it
 | `partial-refund`, `partial-dispute` | Part of a taxed payment went back to the buyer. The creator's share assumes that the operator keeps all of the tax. |
 | `refund-and-dispute` | Both happened. Accounts uses the larger amount until finance verifies how much the credits overlap. |
 | `overlap` | The same buyer holds two paid orders for one resource, for example after a refund failed. |
+| `country` | The buyer of a creator's title or tip gave Stripe a billing address in another country than the one they confirmed. |
 | `recovery` | The creator's share was taken back and is due again, for example after a won dispute. Stripe doesn't allow a second transfer from the original charge, so this one comes from your own balance. |
 | `rounding` | What is left is less than the smallest unit of the settlement currency. |
 | `refused` | Stripe refused the transfer or a recovery, or an unconfirmed one turned out not to exist. The audit log has Stripe's reason. A share that your own Stripe balance didn't cover isn't held: it is tried again every three hours. |

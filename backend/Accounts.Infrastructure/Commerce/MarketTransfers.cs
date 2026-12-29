@@ -206,8 +206,9 @@ public sealed partial class MarketStore
         if (!_policy.ReleaseTransfers) return false;
         // Qualify mature USD balances together. Moving the first charge must not strand the
         // rest of the same group below the threshold. Qualification does not bypass holds or
-        // any subsequent seller, refund, dispute or transfer checks.
-        await Query("""
+        // any subsequent seller, refund, dispute or transfer checks. What a creator owes back, because their Stripe
+        // balance was empty, has to be covered too: smaller shares would go to their bank, and the debt would stay.
+        await Query($"""
             WITH eligible AS MATERIALIZED (
               SELECT p.charge,o.seller,p.payable-p.transferred-p.written_off AS amount,
                 (o.terms->'creator'->'policy'->>'payoutCents')::bigint AS minimum
@@ -216,9 +217,15 @@ public sealed partial class MarketStore
                 NOT p.review AND NOT p.pending AND (p.disputed=0 OR p.released) AND p.release_at<=now() AND
                 p.payable>p.transferred+p.written_off
               ORDER BY p.charge FOR UPDATE OF p
-            ), totals AS (SELECT seller,sum(amount) AS available FROM eligible GROUP BY seller)
+            ), totals AS (SELECT seller,sum(amount) AS available FROM eligible GROUP BY seller),
+            debts AS (
+              SELECT o.seller,sum(p.transferred+p.written_off-p.payable) AS owed
+              FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+              WHERE p.currency='usd' AND {Refused}
+              GROUP BY o.seller)
             UPDATE market_payments p SET payout_qualified_at=now()
-            FROM eligible e JOIN totals t USING(seller) WHERE p.charge=e.charge AND t.available>=e.minimum
+            FROM eligible e JOIN totals t USING(seller) LEFT JOIN debts d USING(seller)
+            WHERE p.charge=e.charge AND t.available>=greatest(e.minimum,d.owed)
             """,ct);
         Guid orderId;
         string charge;
@@ -333,27 +340,39 @@ public sealed partial class MarketStore
             await audit.ExecuteNonQueryAsync(ct);
         }
         await tx.CommitAsync(ct);
-        if (m.Amount > 0) await RetryRecoveries(m.Charge,m.Amount,ct);
+        if (m.Amount > 0) await RetryRecoveries(m.Charge,ct);
     }
 
-    /// <summary>
-    /// A creator who just received <paramref name="sent"/> has that much in their Stripe balance until it goes to their
-    /// bank. Reversals that Stripe refused earlier, because the balance was empty, are tried again now, the oldest first.
-    /// </summary>
-    internal Task<object?> RetryRecoveries(string charge,long sent,CancellationToken ct) => Query("""
-        WITH owed AS (
-          SELECT p.charge,sum(p.transferred+p.written_off-p.payable) OVER (ORDER BY p.review_since,p.charge) AS total
-          FROM market_payments p JOIN market_orders o ON o.id=p.order_id
-          JOIN market_payments paid ON paid.charge=$1 AND paid.currency=p.currency
-          JOIN market_orders sale ON sale.id=paid.order_id AND sale.seller=o.seller
-          WHERE p.review AND p.hold='refused' AND p.payable<p.transferred+p.written_off AND NOT p.pending
+    /// <summary>A payment <c>p</c> whose share the creator owes back: Stripe refused the reversal, and nobody has decided anything else.</summary>
+    private const string Refused = """
+        p.review AND p.hold='refused' AND p.payable<p.transferred+p.written_off AND NOT p.pending
             AND p.refund_requested_at IS NULL
-            AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)),
+            AND NOT EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)
+        """;
+
+    /// <summary>
+    /// What a creator received within a day is in their Stripe balance until it goes to their bank. Reversals that Stripe
+    /// refused earlier, because the balance was empty, are tried again as soon as what arrived since then covers them, the
+    /// oldest first.
+    /// </summary>
+    /// <param name="charge">A payment whose share was just sent.</param>
+    internal Task<object?> RetryRecoveries(string charge,CancellationToken ct) => Query($"""
+        WITH sale AS (
+          SELECT o.seller,p.currency FROM market_payments p JOIN market_orders o ON o.id=p.order_id WHERE p.charge=$1),
+        owed AS (
+          SELECT p.charge,p.review_since,sum(p.transferred+p.written_off-p.payable) OVER (ORDER BY p.review_since,p.charge) AS total
+          FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+          JOIN sale ON sale.seller=o.seller AND sale.currency=p.currency
+          WHERE {Refused}),
+        sent AS (
+          SELECT coalesce(sum(m.amount),0) AS total FROM market_moves m JOIN market_payments p ON p.charge=m.charge
+          JOIN market_orders o ON o.id=p.order_id JOIN sale ON sale.seller=o.seller AND sale.currency=p.currency
+          WHERE m.provider_id IS NOT NULL AND m.created_at>greatest(now()-interval '1 day',(SELECT max(review_since) FROM owed))),
         retried AS (
           UPDATE market_payments p SET review=false,hold=NULL,review_since=NULL,retry_at=now()
-          FROM owed WHERE p.charge=owed.charge AND owed.total<=$2 AND p.review AND p.hold='refused' RETURNING p.charge)
+          FROM owed,sent WHERE p.charge=owed.charge AND owed.total<=sent.total AND p.review AND p.hold='refused' RETURNING p.charge)
         INSERT INTO market_audit(actor,action,reference,note) SELECT 'system','retry-recovery',charge,$1 FROM retried
-        """,ct,charge,sent);
+        """,ct,charge);
 
     /// <summary>
     /// Keeps what buyers paid and creators haven't received in the operator's Stripe balance, as the minimum that

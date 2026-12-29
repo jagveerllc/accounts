@@ -106,20 +106,50 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE review AND hold='refused' AND transferred=1712 AND payable=0"));
         stub.RefuseMoney = null;
 
-        // Another sale's share, first too small for the debt, then large enough.
-        await db.ScalarAsync("""
+        // Small sales: together they pass the payout minimum, but don't cover the debt yet. So nothing is sent.
+        async Task Sell(string charge, long share) => await db.ScalarAsync($"""
             INSERT INTO market_payments(charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,release_at,review,entitled,retry_at)
-              SELECT 'ch_next',order_id,currency,gross,tax,0,0,1712,paid_at,release_at,false,entitled,now()+interval '1 day'
+              SELECT '{charge}',order_id,currency,gross,tax,0,0,{share},paid_at,release_at,false,entitled,now()+interval '1 day'
               FROM market_payments WHERE charge='ch_story'
             """);
-        foreach (var (sent, retried) in new[] { (1711, 0), (1712, 1) })
+        const string sending = "SELECT count(*) FROM market_payments WHERE charge LIKE 'ch_next%' AND payout_qualified_at IS NOT NULL";
+        await db.ScalarAsync("""UPDATE market_orders SET terms=jsonb_set(terms,'{creator,policy,payoutCents}','500')""");
+        await Sell("ch_next1", 900);
+        await Sell("ch_next2", 811);
+        await Settle(setup);
+        Assert.Equal(0, await db.ScalarAsync(sending));
+        await Sell("ch_next3", 1);
+        await Settle(setup);
+        Assert.Equal(3, await db.ScalarAsync(sending));
+
+        // Each share alone is smaller than the debt. It is taken back once all of them have arrived.
+        foreach (var (charge, share, retried) in new[] { ("ch_next1", 900, 0), ("ch_next2", 811, 0), ("ch_next3", 1, 1) })
         {
-            await setup.Factory.WithScopeAsync(async sp => await sp.GetRequiredService<MarketStore>().RetryRecoveries("ch_next", sent, CancellationToken.None));
+            await db.ScalarAsync($"""
+                INSERT INTO market_moves(id,charge,provider_id,amount,retry_at,currency,settlement,from_balance)
+                VALUES(gen_random_uuid(),'{charge}','tr_{charge}',{share},now(),'usd',{share},false)
+                """);
+            await setup.Factory.WithScopeAsync(async sp => await sp.GetRequiredService<MarketStore>().RetryRecoveries(charge, CancellationToken.None));
             Assert.Equal(retried, await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='retry-recovery' AND reference='ch_story'"));
         }
         Assert.True(await Settle(setup));
         Assert.Equal(0, await db.ScalarAsync("SELECT transferred FROM market_payments WHERE charge='ch_story' AND NOT review"));
         Assert.Equal("1712", stub.Calls.Last(c => c.Path == "/v1/transfers/tr_story/reversals").Field("amount"));
+    }
+
+    [PostgresFact]
+    public async Task Creator_settlement_waits_when_the_buyers_address_is_in_another_country()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), ProcessingFee = 88, Open = true, BuyerCountry = "CA" };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        await PayCreator(setup, stub, client);
+        Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE review AND hold='country'"));
+        await SettleNow(setup, db, expected: false);
+        Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/transfers");
+        // Without automatic tax, Stripe asks for the address only because we say so.
+        Assert.Equal("required", stub.Calls.Single(c => c.Path == "/v1/checkout/sessions" && c.Body.Length > 0).Field("billing_address_collection"));
     }
 
     [PostgresFact]
