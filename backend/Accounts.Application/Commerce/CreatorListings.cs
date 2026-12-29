@@ -71,13 +71,16 @@ public static class ListingRules
     /// An offer is on sale at once when a review approved exactly this, and waits for one otherwise. The state
     /// "active" doesn't promise a sale: a quote also needs the seller's payouts, and a product that delivers the title.
     /// </summary>
-    public static string NextState(string state, string? action, bool approved) => (state, action) switch
+    public static string NextState(string state, string? action, bool approved)
     {
-        ("suspended", _) =>
-            throw DomainException.Forbidden("creator-approval-required", "Contact the operator about this suspended listing."),
-        (_, "offer") => approved ? "active" : "pending",
-        ("pending" or "active" or "paused" or "rejected", "price") => state,
-        ("active", "pause") => "paused",
-        _ => throw Changed()
-    };
+        if (state == "suspended")
+            throw DomainException.Forbidden("creator-approval-required", "Contact the operator about this suspended listing.");
+        return (state, action) switch
+        {
+            (_, "offer") => approved ? "active" : "pending",
+            ("pending" or "active" or "paused" or "rejected", "price") => state,
+            ("active", "pause") => "paused",
+            _ => throw Changed()
+        };
+    }
 }
