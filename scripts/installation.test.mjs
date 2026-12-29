@@ -483,6 +483,9 @@ test('optional independent Administration and Support deployment carries no app 
   for (const instance of Object.values(hidden.instances)) instance.listed = false;
   const publicQueues = build(hidden)['administration-support.template.json'].Support.Queues;
   assert.deepEqual(publicQueues, [{ Id: 'general', Name: 'General support' }]);
+  assert.deepEqual(build(hidden)['administration-support.template.json'].Support.HistoryOnly, idsOf(input));
+  hidden.administration.memberSignIn = false;
+  assert.equal(build(hidden)['administration-support.template.json'].Support.HistoryOnly, undefined);
   for (const config of [
     { links: { support: admin.internalOrigin + '/secret' } },
     { navigation: { customLinks: [{ label: 'Staff', url: admin.operatorOrigin + '/desk' }] } },

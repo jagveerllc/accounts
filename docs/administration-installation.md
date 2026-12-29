@@ -47,6 +47,8 @@ issuer, clients, image and database backup prefix in `operations.json`. Store th
 
 The public directory includes a general intake option. It lists individual instances only when
 installation admission and instance admission are open and the instance is listed. Never identify
-private installations in the general queue name. For private instances, use a protected Support
-deployment for member history and owner appeals before enabling in-app routing there. The renderer
+private installations in the general queue name. With member sign-in enabled,
+the server-only `HistoryOnly` IDs allow authorized participants to access existing cases even
+when the instance is missing from the public intake form. Without member sign-in, provide a
+staffed fallback for case access and appeals before enabling private in-app routing. The renderer
 rejects links and custom navigation targeting either private host.

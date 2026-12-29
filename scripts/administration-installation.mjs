@@ -45,7 +45,10 @@ export function administrationFiles(input, files) {
   files['administration-migrate.template.json'] = { Administration: common };
   files['administration-support.template.json'] = {
     Administration: common, Support: { ...enabled, Public: true, Queues: publicQueues,
-      ...(admin.memberSignIn && { MemberClientId: 'support', MemberAudience: 'support-api' }) },
+      ...(admin.memberSignIn && {
+        MemberClientId: 'support', MemberAudience: 'support-api',
+        HistoryOnly: queues.map(q => q.Id).filter(id => !publicQueues.some(q => q.Id === id)),
+      }) },
   };
   files['administration.values.json'] = {
     image, registrationSecret: secret('operator'), supportSecret: secret('support'), migrationSecret: secret('migrate'),
