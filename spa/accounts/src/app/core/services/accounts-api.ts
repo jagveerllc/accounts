@@ -62,6 +62,14 @@ export class AccountsApi {
   private readonly http = inject(HttpClient);
   private readonly silent = inlineErrors();
 
+  invitationConsent(request: boolean): Observable<{ state: 'blocked' | 'requested' }> {
+    return this.http.post<{ state: 'blocked' | 'requested' }>(
+      '/api/me/invitation-consent',
+      { request },
+      this.silent
+    );
+  }
+
   me(): Observable<Me> {
     return this.http.get<Me>('/api/me');
   }

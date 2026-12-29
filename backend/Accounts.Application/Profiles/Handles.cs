@@ -1,5 +1,7 @@
 using Accounts.Application.Abstractions;
 using Accounts.Application.Common;
+using Accounts.Application.Administration;
+using Microsoft.Extensions.Options;
 using Accounts.Application.Catalog;
 using Accounts.Application.Entitlements;
 using Accounts.Domain.Common;
@@ -33,7 +35,8 @@ public sealed class ReservedHandles
 /// Who may have which handle (saas-design.md 12.19). Every handle anyone ever chose stays taken. The unique keys have the last
 /// word, so callers retry a race.
 /// </summary>
-public sealed class Handles(IAccountsDbContext db, ReservedHandles reserved, OperatorAccess operators, TimeProvider time, PrivacyHashes hashes)
+public sealed class Handles(IAccountsDbContext db, ReservedHandles reserved, OperatorAccess operators, TimeProvider time, PrivacyHashes hashes,
+    IOptions<AdministrationOptions> administration)
 {
     private const string SuffixAlphabet = "abcdefghjkmnpqrstuvwxyz23456789";
 
@@ -60,7 +63,7 @@ public sealed class Handles(IAccountsDbContext db, ReservedHandles reserved, Ope
     {
         if (!Slugs.IsValid(handle))
             return DomainException.Invalid("invalid-handle", Slugs.Rules);
-        if (reserved.Contains(handle) && !operators.IsOperator(actorSub))
+        if (reserved.Contains(handle) && !await CanUseReservedAsync(handle, profileId, actorSub, cancellationToken))
             return DomainException.Invalid("handle-reserved", $"\"{handle}\" is reserved. Choose another handle.");
         return await IsTakenAsync(handle, profileId, cancellationToken)
             ? DomainException.Conflict("handle-taken", $"\"{handle}\" is taken. Choose another handle.")
@@ -107,7 +110,16 @@ public sealed class Handles(IAccountsDbContext db, ReservedHandles reserved, Ope
             .ExecuteDeleteAsync(cancellationToken);
     }
 
-    private async Task<bool> IsTakenAsync(string handle, string? profileId, CancellationToken cancellationToken)
+    private Task<bool> CanUseReservedAsync(string handle, string? profileId, string actorSub, CancellationToken ct)
+    {
+        if (!administration.Value.ManageIdentity) return Task.FromResult(operators.IsOperator(actorSub));
+        if (profileId == null || Slugs.IsReserved(handle)) return Task.FromResult(false);
+        var since = time.GetUtcNow().UtcDateTime.AddHours(-24);
+        return db.StaffDecisions.AnyAsync(d => d.Resource == "profiles" && d.Target == profileId &&
+            d.Action == "reserve" && d.Stage == "approved" && d.Value == handle && d.RecordedAt > since, ct);
+    }
+
+    internal async Task<bool> IsTakenAsync(string handle, string? profileId, CancellationToken cancellationToken)
     {
         var candidates = hashes.Handle(handle);
         return await db.Handles.AnyAsync(h => candidates.Contains(h.Name) || h.Name == handle && (h.ProfileId == null || h.ProfileId != profileId), cancellationToken) ||

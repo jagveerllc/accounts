@@ -48,6 +48,8 @@ internal sealed class TakenHandleConfiguration : IEntityTypeConfiguration<TakenH
     {
         handle.ToTable("Handles");
         handle.HasKey(h => h.Name);
+        handle.HasIndex(h => h.ReclaimedBy).IsUnique();
+        handle.Property(h => h.ReclaimedBy).IsConcurrencyToken();
         handle.Property(h => h.Name).HasMaxLength(TakenHandle.NameMaxLength);
         handle.Property(h => h.ProfileId).HasMaxLength(Ids.MaxLength);
         // The handle stays taken when its owner is gone.

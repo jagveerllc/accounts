@@ -17,6 +17,14 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     protected IAccountsDbContext Database => db;
     protected DateTime Now => time.GetUtcNow().UtcDateTime;
     protected virtual bool External => false;
+
+    /// <summary>Only known rejections before dispatch. Do not use for unknown provider outcomes.</summary>
+    protected sealed class NotDispatched(DomainException failure) : Exception(failure.Message, failure)
+    {
+        public DomainException Failure => failure;
+    }
+
+    protected abstract Task<bool> IndependentAsync(string? scopeId, string actor, CancellationToken ct);
     private IQueryable<StaffDecision> History => db.StaffDecisions.AsNoTracking().Where(d => d.Resource == Description.Id);
     protected static DomainException Stale() =>
         DomainException.Conflict("stale-revision", "Review this target again. The decision or its eligibility has changed.");
@@ -59,31 +67,39 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         if (cursor != null && (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out offset) ||
             offset > 1_000_000)) throw Invalid();
         var targets = await TargetsAsync(query, ct);
+        const int size = 20;
         var rows = new List<AdminItem>();
+        var ids = targets.Select(t => t.Id).ToArray();
         var pending = await History.Where(d => d.Stage == "requested" && !History.Any(next => next.Previous == d.Id) &&
-            (query == "" || d.Target == query)).OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).Take(200).ToListAsync(ct);
+            (query == "" || d.Target == query || ids.Contains(d.Target))).OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).Take(200).ToListAsync(ct);
         foreach (var entry in pending)
         {
             var actions = new List<string>();
             var target = targets.FirstOrDefault(t => t.Id == entry.Target);
             var expired = entry.RecordedAt.AddHours(24) <= Now;
             var eligible = target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
-            if (entry.ActorId != actor && eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
-            if (Can(grant, "reject")) actions.Add("reject");
+            if (entry.ActorId != actor)
+            {
+                if (eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
+                if (Can(grant, "reject")) actions.Add("reject");
+            }
             var review = $"{entry.RecordedAt:O} · {entry.Value} · {target?.Values["details"]}";
             if (review.Length > 2000) actions.Remove("approve");
             rows.Add(Row(ReviewId(entry), entry.Fingerprint, "Review", target?.Values["target"] ?? entry.Target,
                 expired ? "Expired" : eligible ? "Awaiting independent review" : "Search exact ID or refresh",
                 review.Length > 2000 ? review[..1999] + "…" : review,
-                actions.ToArray(), entry.Action, entry.ActorId, entry.Reason));
+                actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId });
         }
         rows.AddRange(targets.Select(t => t with { Actions = t.Actions.Where(a => Can(grant, a)).ToArray() }));
-        var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query))
+        var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
             .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
         rows.AddRange(audit.Select(d => Row(ReviewId(d), d.Fingerprint, "Audit", d.Target, d.Stage,
             $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason)));
-        const int size = 20;
-        return new(rows.Skip(offset).Take(size).ToArray(), offset + size < rows.Count
+        var page = rows.Skip(offset).Take(size).ToArray();
+        for (var i = 0; i < page.Length; i++)
+            if (page[i].Actions.Length > 0 && !await IndependentAsync(page[i].ScopeId, actor, ct))
+                page[i] = page[i] with { Actions = [] };
+        return new(page, offset + size < rows.Count
             ? (offset + size).ToString(CultureInfo.InvariantCulture) : null);
     }
 
@@ -122,7 +138,12 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 stage = action == "reject" ? "rejected" : External ? "dispatch" : "approved";
                 (operation, target, revision, value) = (source.Action, source.Target, source.Revision, source.Value);
             }
-            if (stage != "rejected")
+            var scope = source?.ScopeId;
+            if (stage == "rejected")
+            {
+                if (source!.ActorId == actor || !await IndependentAsync(scope, actor, token)) throw Denied();
+            }
+            else
             {
                 if (source != null)
                 {
@@ -135,7 +156,9 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 }
                 if (!External) await db.LockProfilesAsync(token);
                 var item = await VerifyAsync(target, operation, value, source == null ? [actor] : [actor, source.ActorId], token);
-                if (item.Id != target || item.Revision != revision || !item.Actions.Contains(operation)) throw Stale();
+                if (item.Id != target || item.Revision != revision || !item.Actions.Contains(operation) ||
+                    source != null && item.ScopeId != source.ScopeId) throw Stale();
+                scope = item.ScopeId;
                 if (External && await History.AnyAsync(e => e.Stage == "dispatch" &&
                     e.Target == target && e.Revision == revision, token)) throw Stale();
             }
@@ -143,7 +166,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var entry = new StaffDecision
             {
                 Id = change.RequestId, Previous = source?.Id, Resource = Description.Id, ActorId = actor,
-                Action = operation, Stage = stage, Target = target, Revision = revision, Value = value,
+                Action = operation, Stage = stage, Target = target, ScopeId = scope, Revision = revision, Value = value,
                 Reason = change.Reason, Fingerprint = fingerprint, RecordedAt = Now
             };
             db.StaffDecisions.Add(entry);
@@ -155,14 +178,25 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         if (outcome.Dispatch)
         {
             // Never hold an EF transaction over a payment call. Unknown outcomes require reconciliation.
-            await ApplyAsync(saved, saved.ActorId, ct);
+            DomainException? failure = null;
+            try
+            {
+                await ApplyAsync(saved, saved.ActorId, ct);
+            }
+            catch (NotDispatched ex)
+            {
+                failure = ex.Failure;
+            }
             db.StaffDecisions.Add(new StaffDecision
             {
                 Id = Guid.NewGuid(), Previous = saved.Id, Resource = saved.Resource, ActorId = saved.ActorId,
-                Action = saved.Action, Stage = "confirmed", Target = saved.Target, Revision = saved.Revision,
-                Reason = "Provider operation confirmed", Fingerprint = fingerprint, RecordedAt = Now
+                Action = saved.Action, Stage = failure == null ? "confirmed" : "aborted",
+                Target = saved.Target, ScopeId = saved.ScopeId, Revision = saved.Revision,
+                Reason = failure == null ? "Provider operation confirmed" : "Rejected before dispatch",
+                Fingerprint = fingerprint, RecordedAt = Now
             });
             await db.SaveChangesAsync(ct);
+            if (failure != null) throw failure;
         }
         return new(change.RequestId, "applied", saved.Stage switch
         {

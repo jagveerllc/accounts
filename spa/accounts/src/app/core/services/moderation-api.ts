@@ -66,6 +66,8 @@ export interface ModerationCase extends Omit<CaseSummary, 'reports' | 'summary'>
   own: boolean;
   /** False for their own while another moderator could decide. */
   canDecide: boolean;
+  identityDelegated?: boolean;
+  accessDelegated?: boolean;
   /** The author is suspended. */
   authorHidden: boolean;
   reports: CaseReport[];

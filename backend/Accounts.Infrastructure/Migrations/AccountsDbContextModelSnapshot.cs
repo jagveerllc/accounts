@@ -1066,6 +1066,10 @@ namespace Accounts.Infrastructure.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("ScopeId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Stage")
                         .IsRequired()
                         .HasMaxLength(24)
@@ -1224,6 +1228,7 @@ namespace Accounts.Infrastructure.Migrations
                         .HasColumnType("character varying(64)");
 
                     b.Property<DateTime?>("BlockedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("InvitedThatDay")
@@ -1232,6 +1237,10 @@ namespace Accounts.Infrastructure.Migrations
                     b.Property<DateTime>("LastInvitedAt")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("Reinstatement")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
 
                     b.Property<string>("UnsubscribeToken")
                         .IsRequired()
@@ -1242,6 +1251,9 @@ namespace Accounts.Infrastructure.Migrations
 
                     b.HasIndex("LastInvitedAt")
                         .HasFilter("\"BlockedAt\" IS NULL");
+
+                    b.HasIndex("Reinstatement")
+                        .IsUnique();
 
                     b.HasIndex("UnsubscribeToken")
                         .IsUnique();
@@ -1715,12 +1727,19 @@ namespace Accounts.Infrastructure.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<Guid?>("ReclaimedBy")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("TakenAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Name");
 
                     b.HasIndex("ProfileId");
+
+                    b.HasIndex("ReclaimedBy")
+                        .IsUnique();
 
                     b.ToTable("Handles", (string)null);
                 });

@@ -1,4 +1,7 @@
 using Accounts.Api.Auth;
+using Accounts.Application.Administration;
+using Accounts.Domain.Common;
+using Microsoft.Extensions.Options;
 using Accounts.Application.Profiles;
 using Accounts.Domain.Profiles;
 using MediatR;
@@ -8,6 +11,8 @@ namespace Accounts.Api.Endpoints;
 public sealed record KnowProfilesRequest(IReadOnlyList<string>? Ids);
 
 public sealed record EditProfileRequest(string? Name, string? Bio, IReadOnlyList<string>? Links);
+
+public sealed record InvitationPreference(bool? Request);
 
 public sealed record ChangeHandleRequest(string? Handle);
 
@@ -81,6 +86,17 @@ public static class ProfileEndpoints
                 mediator.Send(new CheckHandleQuery(http.AccountId(), http.User.Sub()!, handle, profileId), ct))
             .RequireRateLimiting(RateLimits.Directory).WithTags("Profiles");
 
+        if (((IEndpointRouteBuilder)signedIn).ServiceProvider.GetRequiredService<IOptions<AdministrationOptions>>().Value.ManageIdentity)
+        {
+            signedIn.MapPost("/me/invitation-consent", async (HttpContext http, InvitationPreference body,
+                InvitationConsent consent, CancellationToken ct) =>
+            {
+                http.RequireRecent();
+                var requested = body.Request ?? throw DomainException.Invalid("validation", "Choose whether to request invitations.");
+                return Results.Ok(new { state = await consent.SetAsync(http.AccountId(), requested, ct) });
+            }).RequireRateLimiting(RateLimits.Writes).WithTags("Profiles");
+            return;
+        }
         var moderation = signedIn.MapGroup("/moderation/profiles/{id}").WithTags("Moderation")
             .AddEndpointFilter((context, next) =>
             {

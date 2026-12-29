@@ -83,6 +83,7 @@ export interface Me {
   /** Instance admission and access decisions, independent of workspace ownership. */
   operator?: boolean;
   accessDelegated?: boolean;
+  invitationConsent?: 'blocked' | 'requested';
   /** An app lets people in one by one, or this person decides who gets in. */
   appAccess?: boolean;
   id: string;

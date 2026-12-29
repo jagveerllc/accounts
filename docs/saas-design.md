@@ -380,9 +380,9 @@ shares what, with the sender's verified address. An address gets at most five a 
 with a verified address sends at most 50 in 24 hours, to Teams and from the apps together. Each has a link that turns off all invitations to the address, without an account.
 For that, Accounts keeps a keyed HMAC-SHA256 digest of each invited address (`InvitedAddresses`): for 30 days after the last invitation,
 or for as long as the address wants none. The address itself is in the outbox until the email is sent or dropped, two days at
-most. To let invitations through again at the owner's request, an operator deletes the row:
-`DELETE FROM "InvitedAddresses" WHERE "AddressHash" = encode(sha256('guest@example.com'), 'hex');` with the address in lower
-case.
+most. With [delegated identity decisions](administration.md#exceptional-identity-decisions), an owner who verifies
+the address and signs in recently can request future invitation emails in the account center. Two independent
+reviewers must approve while that request is current. Without a verified, approved request the block remains.
 
 **Bug reports.** "Report a bug" is in the person's menu in every app and in the account center, once the installation has an
 address for them (`BugReports:Email`, one for all). A dialog takes what went wrong, with a picture of the page and the browser's
@@ -452,12 +452,11 @@ center. An app shows them, and never has a name, bio, follow or block of its own
   not their name, not their email, not what they made. Nothing on a profile is ever taken from sign-in.
 - **A handle is nobody else's for good.** Whoever changes theirs keeps the old one, and it leads to the new one. The first change
   is free; after that a handle stays for 30 days, so that nobody can use up names, and neither can new Teams (12.4). The handles
-  of someone who left stay taken as hashes. An operator can free the handle of a deleted Team, or one that a moderator took back,
-  when nobody knows it:
-  `UPDATE "Workspaces" SET "Slug" = 'deleted-' || substr("Id", 4) WHERE "Slug" = 'acme' AND "DeletedAt" IS NOT NULL;`
-  `DELETE FROM "Handles" WHERE "Name" = 'acme' AND "ProfileId" IS NULL;`
+  of someone who left stay taken as hashes. Reclamation retires a name. Only an independently reviewed, previously
+  unpublished personal handle with documented provenance can qualify for a [separate release](administration.md#exceptional-identity-decisions).
 - **Reserved** are words that sound like the people who run the installation (`admin`, `support`, `official`), words in the apps'
-  addresses, and the names of the installation and its products, alone or in front of a hyphen. Operators can take them.
+  addresses, and the names of the installation and its products, alone or in front of a hyphen. Legacy operators can take them. With
+  delegated identity decisions, a specific profile can receive a 24-hour exception for an eligible brand name.
 - **A profile** has a name (a person's is optional, a Team's and an agent's are the ones they have), a bio, up to four links and a
   picture. A name is one line in which everything can be seen: nothing invisible, and nothing that turns the text beside it.
   The browser cuts and encodes the picture. The server never decodes it.

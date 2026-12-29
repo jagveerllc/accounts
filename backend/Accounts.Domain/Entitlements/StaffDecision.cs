@@ -11,6 +11,8 @@ public sealed class StaffDecision
     public required string ActorId { get; init; }
     public required string Target { get; init; }
     public required string Revision { get; init; }
+    /// <summary>Original workspace, order or account reference for independent second review, including rejection.</summary>
+    public string? ScopeId { get; init; }
     public string? Value { get; init; }
     public required string Reason { get; init; }
     public required string Fingerprint { get; init; }

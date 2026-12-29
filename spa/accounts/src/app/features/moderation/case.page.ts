@@ -149,7 +149,9 @@ import { ClearProfileSection } from './clear-profile.section';
 
         <section class="card mt-6" aria-labelledby="decide-title">
           <h2 class="section-title" id="decide-title">Decide</h2>
-          @if (c.canDecide) {
+          @if (c.identityDelegated && c.kind === 'profile') {
+            <p class="hint mt-3">Profile decisions are reviewed in Administration.</p>
+          } @else if (c.canDecide) {
             @if (c.own) {
               <p class="hint mt-3">
                 This is yours or your team's. You decide because there is no other moderator.
@@ -192,7 +194,7 @@ import { ClearProfileSection } from './clear-profile.section';
                     Keep the suspension
                   </button>
                 }
-                @if (!c.own) {
+                @if (!c.own && !c.identityDelegated) {
                   <button
                     type="button"
                     class="btn btn-danger-subtle"
@@ -202,21 +204,23 @@ import { ClearProfileSection } from './clear-profile.section';
                   </button>
                 }
               </div>
-              @if (!c.own) {
+              @if (!c.own && !c.identityDelegated) {
                 <p class="hint mt-3">
                   {{
                     c.authorHidden
                       ? 'Suspended: everything they published is hidden in every app.'
                       : 'Suspending hides everything they published in every app, and they can’t publish more.'
                   }}
-                  Their private work, and what they shared with named people, stays open. To stop an
-                  app for them completely, use
-                  <a
-                    class="link"
-                    routerLink="/operator"
-                    [queryParams]="{ workspace: c.author.workspaceId }"
-                    >Instance access</a
-                  >.
+                  Their private work, and what they shared with named people, stays open.
+                  @if (!c.accessDelegated) {
+                    To stop an app for them completely, use
+                    <a
+                      class="link"
+                      routerLink="/operator"
+                      [queryParams]="{ workspace: c.author.workspaceId }"
+                      >Instance access</a
+                    >.
+                  }
                 </p>
               }
             </fieldset>
@@ -225,7 +229,7 @@ import { ClearProfileSection } from './clear-profile.section';
           }
         </section>
 
-        @if (!c.own) {
+        @if (!c.own && !c.identityDelegated) {
           <app-clear-profile [profileId]="c.kind === 'agent' ? c.itemId : c.author.workspaceId" />
         }
 

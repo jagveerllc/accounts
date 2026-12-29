@@ -34,6 +34,7 @@ const problem = (status: number, code: string, detail = 'Refused.') =>
 
 async function render(
   options: {
+    consent?: 'blocked' | 'requested';
     preview?: AccountDeletionPreview;
     deleteAccount?: ReturnType<typeof vi.fn>;
     query?: Record<string, string>;
@@ -45,6 +46,9 @@ async function render(
     accountDeletion: vi.fn(() => of(options.preview ?? preview())),
     deleteAccount: options.deleteAccount ?? vi.fn(() => of(undefined)),
     exportAccountData: vi.fn(),
+    invitationConsent: vi.fn((request: boolean) =>
+      of({ state: request ? 'requested' : 'blocked' })
+    ),
   };
   const auth = {
     login: vi.fn().mockResolvedValue(undefined),
@@ -63,7 +67,10 @@ async function render(
       { provide: AuthService, useValue: auth },
       {
         provide: WorkspaceStore,
-        useValue: { me: () => ({ name: 'Ada', email: 'ada@example.com' }) },
+        useValue: {
+          me: () => ({ name: 'Ada', email: 'ada@example.com', invitationConsent: options.consent }),
+          refresh: vi.fn(),
+        },
       },
       {
         provide: ActivatedRoute,
@@ -94,6 +101,17 @@ async function render(
 }
 
 describe('AccountPage', () => {
+  it.each(['blocked', 'requested'] as const)(
+    'only updates invitation preference %s when clicked',
+    async (consent) => {
+      const { api, button, settle } = await render({ consent });
+      expect(api.invitationConsent).not.toHaveBeenCalled();
+      button('invite-consent').click();
+      await settle();
+      expect(api.invitationConsent).toHaveBeenCalledWith(consent === 'blocked');
+    }
+  );
+
   it('keeps the route to revoke existing connections while new connections are paused', async () => {
     const { el } = await render({ connectorsEnabled: false });
     expect(el.querySelector('a[href^="/account/connections"]')?.textContent).toContain('paused');

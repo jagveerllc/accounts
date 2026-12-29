@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Catalog;
+using Accounts.Application.Administration;
 using Accounts.Application.Profiles;
 using Accounts.Application.Workspaces;
 using Accounts.Domain.Common;
@@ -30,6 +31,9 @@ public sealed record MeDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AccessDelegated { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InvitationConsent { get; init; }
+
     /// <summary>An app has to let people in one by one, or this person decides who gets in: the App access page is of use.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AppAccess { get; init; }
@@ -39,7 +43,8 @@ public sealed record MeDto(
 public sealed record GetMeQuery(string AccountId) : IRequest<MeDto>;
 
 public sealed class GetMeQueryHandler(
-    IAccountsDbContext db, IMediator mediator, ProductCatalog catalog, IOptions<AdmissionOptions> admission) : IRequestHandler<GetMeQuery, MeDto>
+    IAccountsDbContext db, IMediator mediator, ProductCatalog catalog, IOptions<AdmissionOptions> admission,
+    IOptions<AdministrationOptions> administration, InvitationConsent consent) : IRequestHandler<GetMeQuery, MeDto>
 {
     public async Task<MeDto> Handle(GetMeQuery request, CancellationToken cancellationToken)
     {
@@ -51,6 +56,8 @@ public sealed class GetMeQueryHandler(
             Handle = (await db.CardAsync(workspaces.First(w => w.Kind == WorkspaceKind.Personal).Id, cancellationToken)).Handle,
             Operator = admission.Value.IsOperator(account.Sub),
             AccessDelegated = admission.Value.ManagedAccess,
+            InvitationConsent = administration.Value.ManageIdentity && account.EmailVerified
+                ? await consent.StateAsync(account.Id, cancellationToken) : null,
             AppAccess = catalog.Products.Values.Any(p =>
                 p.CommerceState != "retired" && (!p.OpenToAll || p.Operators.Contains(account.Sub)))
         };

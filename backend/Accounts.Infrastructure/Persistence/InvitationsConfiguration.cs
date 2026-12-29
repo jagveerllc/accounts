@@ -38,6 +38,9 @@ internal sealed class InvitedAddressConfiguration : IEntityTypeConfiguration<Inv
         address.HasIndex(a => a.LastInvitedAt).HasFilter("\"BlockedAt\" IS NULL");
         // Two invitations at once are both counted.
         address.Property(a => a.LastInvitedAt).IsConcurrencyToken();
+        address.Property(a => a.Reinstatement).IsConcurrencyToken();
+        address.Property(a => a.BlockedAt).IsConcurrencyToken();
+        address.HasIndex(a => a.Reinstatement).IsUnique();
         address.Ignore(a => a.IsBlocked);
     }
 }

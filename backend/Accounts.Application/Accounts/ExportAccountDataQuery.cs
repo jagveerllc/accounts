@@ -100,6 +100,20 @@ public sealed class ExportAccountDataQueryHandler : IRequestHandler<ExportAccoun
         json.WriteEndObject();
         json.WriteEndObject();
 
+        // Include the verified owner's invitation requests and outcomes without staff identities or case notes.
+        json.WriteStartArray("invitationPreferences");
+        await foreach (var entry in _db.StaffDecisions.AsNoTracking().Where(d => d.Target == account.Id &&
+                           (d.Resource == "invitation-consent" && d.ActorId == account.Id ||
+                            d.Resource == "invitations" && (d.Stage == "approved" || d.Stage == "rejected")))
+                       .OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            json.WriteStartObject();
+            json.WriteString("status", entry.Stage);
+            json.WriteString("at", Time(entry.RecordedAt));
+            json.WriteEndObject();
+        }
+        json.WriteEndArray();
+
         json.WriteStartArray("settings");
         await foreach (var setting in _db.AccountSettings.AsNoTracking().Where(s => s.AccountId == account.Id)
                            .OrderBy(s => s.Product).ThenBy(s => s.Key).AsAsyncEnumerable().WithCancellation(cancellationToken))

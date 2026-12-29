@@ -1,5 +1,7 @@
 using System.Text.Json;
-using Accounts.Application.Abstractions;
+using Accounts.Infrastructure.Persistence;
+using Accounts.Domain.Common;
+using Microsoft.EntityFrameworkCore;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
@@ -10,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Only the existing, test-mode marketplace operations. No arbitrary provider request or amount.</summary>
-public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
+public sealed class MarketplaceResource(AccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
     IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe)
     : ReviewedResource(db, options, time, Definition)
 {
@@ -35,11 +37,11 @@ public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<Administ
     private static string Id(JsonElement item) =>
         CatalogProposal.Digest(new { kind = item.GetProperty("kind").GetString(), reference = item.GetProperty("reference").GetString() });
 
-    private AdminItem QueueRow(JsonElement item)
+    private AdminItem QueueRow(JsonElement item, int aborted)
     {
         var kind = item.GetProperty("kind").GetString()!;
         var payment = item.GetProperty("payment");
-        string[] operations = kind switch
+        string[] operations = !item.GetProperty("ready").GetBoolean() ? [] : kind switch
         {
             "payment" when payment.GetProperty("reason").GetString() != "pending" =>
                 payment.GetProperty("gross").GetInt64() > payment.GetProperty("refunded").GetInt64()
@@ -51,8 +53,10 @@ public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<Administ
             _ => []
         };
         var scope = policy.Value;
-        var revision = CatalogProposal.Digest(new { item, scope.PlatformAccount, scope.InstallationId, scope.Live });
-        return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!, "Pending", Detail(item), operations);
+        var revision = CatalogProposal.Digest(new { item, scope.PlatformAccount, scope.InstallationId, scope.Live, aborted });
+        return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!,
+            operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations)
+            with { ScopeId = item.GetProperty("order_id").GetString() ?? "event-" + Id(item) };
     }
 
     private static string Detail(JsonElement item)
@@ -64,7 +68,12 @@ public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<Administ
     protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
     {
         RequireTest();
-        var rows = (await store.Queue(ct)).EnumerateArray().Select(QueueRow).ToList();
+        var queue = (await store.Queue(ct, readiness: true)).EnumerateArray().ToArray();
+        var ids = queue.Select(Id).ToArray();
+        var aborted = await Database.StaffDecisions.Where(d => d.Resource == "marketplace" &&
+            d.Stage == "aborted" && ids.Contains(d.Target)).GroupBy(d => d.Target)
+            .Select(g => new { Key = g.Key, Count = g.Count() }).ToDictionaryAsync(d => d.Key, d => d.Count, ct);
+        var rows = queue.Select(item => QueueRow(item, aborted.GetValueOrDefault(Id(item)))).ToList();
         foreach (var kind in new[] { "Order", "Operator audit" })
         {
             var history = kind == "Order" ? await store.History("", true, ct) : await store.Audit(ct);
@@ -80,10 +89,34 @@ public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<Administ
             row.Values["details"].Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
+    protected override async Task<bool> IndependentAsync(string? scopeId, string actor, CancellationToken ct)
+    {
+        if (scopeId?.StartsWith("event-", StringComparison.Ordinal) == true)
+        {
+            // An uncorrelated event may have acquired an order since the request.
+            var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == scopeId[6..]);
+            if (row.ValueKind != JsonValueKind.Object || row.GetProperty("kind").GetString() != "event") return false;
+            scopeId = row.GetProperty("order_id").GetString();
+            if (scopeId == null) return true;
+        }
+        if (!Guid.TryParse(scopeId, out var id)) return false;
+        var order = await store.OrderAsync(id, ct);
+        return order != null && !order.Terms.Live && order.Terms.Installation == policy.Value.InstallationId &&
+               order.Buyer != actor && order.Seller != actor;
+    }
+
+    private async Task<AdminItem> Current(JsonElement row, CancellationToken ct)
+    {
+        var target = Id(row);
+        var aborted = await Database.StaffDecisions.CountAsync(d =>
+            d.Resource == "marketplace" && d.Stage == "aborted" && d.Target == target, ct);
+        return QueueRow(row, aborted);
+    }
+
     private async Task<JsonElement> Target(string target, string[] staff, CancellationToken ct)
     {
         RequireTest();
-        var row = (await store.Queue(ct)).EnumerateArray().FirstOrDefault(r => Id(r) == target);
+        var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == target);
         if (row.ValueKind != JsonValueKind.Object) throw Stale();
         if (row.GetProperty("order_id") is { ValueKind: JsonValueKind.String } id)
         {
@@ -98,40 +131,73 @@ public sealed class MarketplaceResource(IAccountsDbContext db, IOptions<Administ
         string[] staffIds, CancellationToken ct)
     {
         if (value != null && !value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw Invalid();
-        return QueueRow(await Target(target, staffIds, ct));
+        // These locks are held only through the short EF transaction that records the decision.
+        // Re-read readiness after waiting for a payment worker or an earlier reviewer to finish.
+        var row = await Target(target, staffIds, ct);
+        var reference = row.GetProperty("reference").GetString()!;
+        FormattableString sql = row.GetProperty("kind").GetString() switch
+        {
+            "event" => $"SELECT FROM market_inbox WHERE event_id={reference} FOR UPDATE",
+            "movement" => $"SELECT FROM market_moves WHERE id={Guid.Parse(reference)} FOR UPDATE",
+            "payment" => $"SELECT FROM market_payments WHERE charge={reference} FOR UPDATE",
+            "checkout" => $"SELECT FROM market_orders WHERE id={Guid.Parse(reference)} FOR UPDATE",
+            "refund-request" => $"SELECT FROM market_audit WHERE action='refund-request' AND reference={reference} FOR UPDATE",
+            _ => throw Invalid()
+        };
+        await ((AccountsDbContext)Database).Database.ExecuteSqlAsync(sql, ct);
+        return await Current(await Target(target, staffIds, ct), ct);
     }
 
     protected override async Task ApplyAsync(StaffDecision request, string approver, CancellationToken ct)
     {
-        var row = await Target(request.Target, [approver], ct);
-        var item = QueueRow(row);
-        if (item.Revision != request.Revision || !item.Actions.Contains(request.Action)) throw Stale();
+        JsonElement row;
+        AdminItem item;
+        try
+        {
+            row = await Target(request.Target, [approver], ct);
+            item = await Current(row, ct);
+            if (item.Revision != request.Revision || !item.Actions.Contains(request.Action)) throw Stale();
+        }
+        catch (DomainException ex)
+        {
+            throw new NotDispatched(ex);
+        }
         var reference = item.Values["target"];
         var payment = row.GetProperty("payment");
-        switch (request.Action)
+        try
         {
-            case "release":
-                await store.ReleasePayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, ct);
-                return;
-            case "refund":
-                await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
-                return;
-            case "resolve":
-                if (await store.ResolveRefund(approver, reference, request.Reason, ct)) return;
-                break;
-            case "retry":
-                if (await store.Requeue(approver, reference, ct)) return;
-                break;
-            case "recover":
-                if (await store.RecoverCheckout(approver, Guid.Parse(reference), request.Value!, stripe, ct)) return;
-                break;
-            case "confirm":
-                if (await store.ConfirmMovement(approver, Guid.Parse(reference), request.Value!, stripe, ct)) return;
-                break;
-            case "check":
-                if (await store.LookUpMovement(approver, Guid.Parse(reference), stripe, ct) is not null) return;
-                break;
+            switch (request.Action)
+            {
+                case "release":
+                    await store.ReleasePayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, ct);
+                    return;
+                case "refund":
+                    await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
+                    return;
+                case "resolve":
+                    if (await store.ResolveRefund(approver, reference, request.Reason, ct)) return;
+                    break;
+                case "retry":
+                    if (await store.Requeue(approver, reference, ct)) return;
+                    break;
+                case "recover":
+                    if (await store.RecoverCheckout(approver, Guid.Parse(reference), request.Value!, stripe, ct)) return;
+                    break;
+                case "confirm":
+                    if (await store.ConfirmMovement(approver, Guid.Parse(reference), request.Value!, stripe, ct)) return;
+                    break;
+                case "check":
+                    if (await store.LookUpMovement(approver, Guid.Parse(reference), stripe, ct) is not null) return;
+                    break;
+            }
         }
+        catch (DomainException ex) when (ex.Code is "payment-not-held" or "payment-pending" or "transfer-unconfirmed"
+            or "payment-changed" or "payment-refunded" or "transfer-pending")
+        {
+            // MarketStore only raises these precondition errors before any provider operation.
+            throw new NotDispatched(ex);
+        }
+        if (request.Action is "resolve" or "retry") throw new NotDispatched(Stale());
         throw Stale();
     }
 }

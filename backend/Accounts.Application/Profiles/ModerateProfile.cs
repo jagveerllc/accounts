@@ -37,7 +37,11 @@ public sealed record GetProfileForModeratorQuery(string Sub, string ProfileId) :
 /// </param>
 public sealed record ClearProfileCommand(
     string Sub, string AccountId, string ProfileId, IReadOnlyList<ProfilePart> Parts, IReadOnlyList<string> Handles, string Reason)
-    : IRequest<ProfileDto>;
+    : IRequest<ProfileDto>
+{
+    // Never bound from HTTP. Set only by the independent approval path in IdentityResource.
+    internal Guid? ReviewId { get; init; }
+}
 
 public sealed class ClearProfileCommandValidator : AbstractValidator<ClearProfileCommand>
 {
@@ -63,7 +67,11 @@ public sealed class ModerateProfileHandlers(
 
     public async Task<ProfileDto> Handle(ClearProfileCommand request, CancellationToken cancellationToken)
     {
-        operators.RequireOperator(request.Sub);
+        if (request.ReviewId is not { } review) operators.RequireOperator(request.Sub);
+        else if (!await db.StaffDecisions.AnyAsync(d => d.Previous == review && d.Stage == "approved" &&
+                     d.Resource == "profiles" && d.Target == request.ProfileId && d.ActorId == request.AccountId &&
+                     (d.Action == "clear" || d.Action == "reclaim"), cancellationToken))
+            throw DomainException.Forbidden("administration-denied", "A matching profile approval is required.");
         var now = time.GetUtcNow().UtcDateTime;
         await db.RetryOnConflictAsync(_ => db.InTransactionAsync(async ct =>
         {
@@ -80,7 +88,7 @@ public sealed class ModerateProfileHandlers(
                 parts.Contains(ProfilePart.Links) ? null : profile.Links);
             var takenBack = await db.Handles.Where(h => h.ProfileId == card.Id && request.Handles.Contains(h.Name)).OrderBy(h => h.Name).ToListAsync(ct);
             foreach (var handle in takenBack)
-                handle.TakeBack();
+                handle.TakeBack(request.ReviewId);
             if (takenBack.Exists(h => h.Name == card.Handle))
             {
                 if (workspace.Agents.FirstOrDefault(a => a.Id == card.Id) is { } agent)
@@ -105,8 +113,9 @@ public sealed class ModerateProfileHandlers(
                 what + " was changed by a moderator",
                 $"Removed: {string.Join(", ", removed)}.\n\n{request.Reason.Trim()}",
                 null, new AppEmailAction("Open the profile", app.Value.BuildUrl("/profiles/" + card.Id)));
+            var receipt = request.ReviewId?.ToString("N") ?? now.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
             db.NotificationEmails.AddRange(workspace.Members.Where(m => m.Role.CanManageMembers()).Select(m => NotificationEmail.FromApp(
-                NotificationKind.AppNotice, ReportCase.EveryProduct, m.AccountId, $"profile-cleared:{card.Id}:{now.Ticks}:{m.AccountId}",
+                NotificationKind.AppNotice, ReportCase.EveryProduct, m.AccountId, $"profile-cleared:{card.Id}:{receipt}:{m.AccountId}",
                 JsonSerializer.Serialize(content), now)));
             db.ProfileClearances.Add(ProfileClearance.Create(card.Id, request.AccountId, string.Join(",", parts.Order()),
                 takenBack.Count, request.Reason.Trim(), now));

@@ -36,10 +36,25 @@ public sealed class InvitedAddress
     /// <summary>The invitations on the day of <see cref="LastInvitedAt"/>.</summary>
     public int InvitedThatDay { get; private set; }
 
-    /// <summary>Since when its owner wants no invitations. It ends when an operator deletes the row, at the owner's request.</summary>
+    /// <summary>Since when its owner wants no invitations. Only an independently reviewed request by the verified owner can lift it.</summary>
     public DateTime? BlockedAt { get; private set; }
 
     public bool IsBlocked => BlockedAt.HasValue;
+    public Guid? Reinstatement { get; private set; }
+
+    public void RequestReinstatement(Guid? consent)
+    {
+        if (!IsBlocked) throw DomainException.Conflict("stale-revision", "The invitation preference changed.");
+        Reinstatement = consent;
+    }
+
+    public void Reinstate(Guid consent)
+    {
+        if (!IsBlocked || Reinstatement != consent || consent == Guid.Empty)
+            throw DomainException.Conflict("stale-revision", "The invitation preference changed.");
+        BlockedAt = null;
+        Reinstatement = null;
+    }
 
     public static InvitedAddress Create(string addressHash, string unsubscribeToken, DateTime now) =>
         new() { AddressHash = addressHash, UnsubscribeToken = unsubscribeToken, LastInvitedAt = now };
@@ -57,5 +72,9 @@ public sealed class InvitedAddress
         LastInvitedAt = now;
     }
 
-    public void Block(DateTime now) => BlockedAt ??= now;
+    public void Block(DateTime now)
+    {
+        BlockedAt ??= now;
+        Reinstatement = null;
+    }
 }

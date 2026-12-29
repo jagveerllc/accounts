@@ -1,4 +1,7 @@
 using System.Linq.Expressions;
+using Accounts.Application.Administration;
+using Microsoft.Extensions.Options;
+using System.Text.Json.Serialization;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Common;
 using Accounts.Application.Entitlements;
@@ -42,7 +45,13 @@ public sealed record CaseDto(
     string Id, string Product, string Kind, string ItemId, string Version, string? Url, string? Title, string? Text, string? Context,
     IReadOnlyList<ReportedImage> Images, CaseState State, bool Hidden, bool Urgent, DateTime OpenedAt, DateTime? ClosedAt, bool Own, bool CanDecide,
     CaseAuthorDto Author, bool AuthorHidden, IReadOnlyList<CaseReportDto> Reports, IReadOnlyList<CaseDecisionDto> Decisions,
-    IReadOnlyList<CaseSummaryDto> OtherCases);
+    IReadOnlyList<CaseSummaryDto> OtherCases)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IdentityDelegated { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AccessDelegated { get; init; }
+}
 
 /// <summary>
 /// The moderators' list: cases that wait (open and appealed), the urgent ones and then the longest waiting first, or with
@@ -61,7 +70,11 @@ public sealed record GetCaseQuery(string Sub, string AccountId, string CaseId) :
 public sealed record DecideCaseCommand(string Sub, string AccountId, string CaseId, string? Version, bool? Hidden, string Reason) : IRequest<CaseDto>;
 
 /// <summary>The same decision about a person or a Team as a whole: suspends them in every app, reported or not.</summary>
-public sealed record DecideProfileCommand(string Sub, string AccountId, string WorkspaceId, bool? Hidden, string Reason) : IRequest<CaseDto>;
+public sealed record DecideProfileCommand(string Sub, string AccountId, string WorkspaceId, bool? Hidden, string Reason) : IRequest<CaseDto>
+{
+    // Never bound from HTTP. Set only by the independent approval path in IdentityResource.
+    internal Guid? ReviewId { get; init; }
+}
 
 public sealed class DecideCaseCommandValidator : AbstractValidator<DecideCaseCommand>
 {
@@ -83,7 +96,8 @@ public sealed class DecideProfileCommandValidator : AbstractValidator<DecideProf
 }
 
 public sealed class ModerationCaseHandlers(
-    IAccountsDbContext db, OperatorAccess operators, Moderators moderators, ModerationEmails emails, TimeProvider time) :
+    IAccountsDbContext db, OperatorAccess operators, Moderators moderators, ModerationEmails emails, TimeProvider time,
+    IOptions<AdministrationOptions> administration) :
     IRequestHandler<ListCasesQuery, ListPage<CaseSummaryDto>>,
     IRequestHandler<GetCaseQuery, CaseDto>,
     IRequestHandler<DecideCaseCommand, CaseDto>,
@@ -130,6 +144,8 @@ public sealed class ModerationCaseHandlers(
         {
             var item = await db.ReportCases.Include(c => c.Reports).Include(c => c.Decisions)
                 .FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken) ?? throw NotFound();
+            if (item.Kind == ReportCase.ProfileKind && administration.Value.ManageIdentity)
+                throw DomainException.Forbidden("administration-denied", "Profile decisions are managed by Administration.");
             if (item.Version != request.Version)
                 throw DomainException.Conflict("case-changed", "Someone reported a newer version of this. Look at it before you decide.");
             return await DecideAsync(item, request.AccountId, request.Hidden!.Value, request.Reason, cancellationToken);
@@ -139,7 +155,11 @@ public sealed class ModerationCaseHandlers(
 
     public async Task<CaseDto> Handle(DecideProfileCommand request, CancellationToken cancellationToken)
     {
-        operators.RequireOperator(request.Sub);
+        if (request.ReviewId is not { } review) operators.RequireOperator(request.Sub);
+        else if (!await db.StaffDecisions.AnyAsync(d => d.Previous == review && d.Stage == "approved" &&
+                     d.Resource == "profiles" && d.Target == request.WorkspaceId && d.ActorId == request.AccountId &&
+                     d.Action == (request.Hidden == true ? "hide" : "restore"), cancellationToken))
+            throw DomainException.Forbidden("administration-denied", "A matching profile approval is required.");
         var id = await db.RetryOnConflictAsync(async _ =>
         {
             if (!await db.Workspaces.AnyAsync(w => w.Id == request.WorkspaceId && w.DeletedAt == null, cancellationToken))
@@ -197,7 +217,11 @@ public sealed class ModerationCaseHandlers(
             item.Decisions.OrderByDescending(d => d.Id).Select(d => new CaseDecisionDto(
                 d.Id, d.Hidden, d.Reason, d.ModeratorAccountId is { } moderator ? names[moderator] : null, d.DecidedAt,
                 d.Appeal is { } appeal ? new CaseAppealDto(names[appeal.AccountId], appeal.Text, appeal.CreatedAt) : null)).ToList(),
-            others);
+            others)
+        {
+            IdentityDelegated = administration.Value.ManageIdentity,
+            AccessDelegated = administration.Value.ManageAccess
+        };
     }
 
     private async Task<List<CaseSummaryDto>> SummariesAsync(IReadOnlyList<CaseRow> rows, CancellationToken cancellationToken)

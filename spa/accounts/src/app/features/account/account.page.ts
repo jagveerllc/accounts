@@ -72,6 +72,32 @@ export const DELETE_RETURN_URL = '/account?delete=1';
               <a routerLink="/welcome" class="btn btn-secondary btn-sm mt-4">Choose your handle</a>
             }
           </section>
+          @if (me.invitationConsent; as state) {
+            <section class="card mt-6" aria-labelledby="invite-title">
+              <h2 class="section-title" id="invite-title">Invitation emails</h2>
+              <p class="mt-1 text-sm text-fg-2" role="status">
+                @if (state === 'requested') {
+                  Your request is under review for up to 24 hours. Invitation emails stay blocked
+                  until approval.
+                } @else {
+                  Invitation emails to {{ me.email }} are blocked. You can ask to receive future
+                  team and app invitations again. Reviewers have 24 hours to approve your request.
+                }
+              </p>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm mt-4"
+                [disabled]="savingConsent()"
+                (click)="requestInvitations(state === 'blocked')"
+                data-testid="invite-consent"
+              >
+                {{ state === 'requested' ? 'Withdraw request' : 'Request invitation emails' }}
+              </button>
+              @if (consentError(); as message) {
+                <p class="mt-3 text-sm text-danger-fg" role="alert">{{ message }}</p>
+              }
+            </section>
+          }
         }
 
         <section class="card mt-6" aria-labelledby="security-title" data-testid="security-section">
@@ -343,6 +369,26 @@ export class AccountPage {
     "To delete your account you need to have signed in within the last 15 minutes. You'll come back here.";
   readonly typed = signal('');
   readonly problem = errorMessage;
+  readonly savingConsent = signal(false);
+  readonly consentError = signal('');
+
+  async requestInvitations(request: boolean): Promise<void> {
+    if (this.savingConsent()) return;
+    this.savingConsent.set(true);
+    this.consentError.set('');
+    try {
+      await firstValueFrom(this.api.invitationConsent(request));
+      await this.store.refresh();
+    } catch (error) {
+      if (problemCode(error) === 'sign-in-needed') {
+        await this.auth.login('/account', { reauthenticate: true });
+      } else {
+        this.consentError.set(errorMessage(error));
+      }
+    } finally {
+      this.savingConsent.set(false);
+    }
+  }
 
   readonly confirms = computed(() => {
     const expected = this.preview()?.confirmation ?? '';

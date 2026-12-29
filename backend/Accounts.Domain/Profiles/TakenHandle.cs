@@ -29,7 +29,14 @@ public sealed class TakenHandle
 
     public void TakeAgain(DateTime now) => TakenAt = now;
 
-    public void TakeBack() => ProfileId = null;
+    /// <summary>Provenance for a reviewed reclamation. Existing orphans have no safe release path.</summary>
+    public Guid? ReclaimedBy { get; private set; }
+
+    public void TakeBack(Guid? decision = null)
+    {
+        ProfileId = null;
+        ReclaimedBy = decision;
+    }
 
     /// <summary>What stays of a deleted person's handle: it can't be read, but nobody can take the handle again.</summary>
     public TakenHandle Scrambled(string hash) => new() { Name = hash, TakenAt = TakenAt };

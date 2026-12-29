@@ -49,6 +49,12 @@ internal static class AdministrationEndpoints
             services.AddScoped<IAdministrationResource, MembershipResource>();
             services.AddScoped<IAdministrationResource, EntitlementResource>();
         }
+        services.AddScoped<InvitationConsent>();
+        if (settings is { Enabled: true, ManageIdentity: true })
+        {
+            services.AddScoped<IAdministrationResource, IdentityResource>();
+            services.AddScoped<IAdministrationResource, InvitationResource>();
+        }
         if (settings is { Enabled: true, ManageMarketplace: true })
             services.AddScoped<IAdministrationResource, MarketplaceResource>();
         return services;

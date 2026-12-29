@@ -1,4 +1,6 @@
 using Accounts.Api.Auth;
+using Accounts.Application.Administration;
+using Microsoft.Extensions.Options;
 using Accounts.Application.Moderation;
 using Accounts.Domain.Moderation;
 using MediatR;
@@ -53,9 +55,10 @@ public static class ReportEndpoints
         cases.MapPut("/cases/{id}", (string id, DecisionRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
                 mediator.Send(new DecideCaseCommand(http.User.Sub()!, http.AccountId(), id, body.Version, body.Hidden, body.Reason ?? ""), ct))
             .RequireRateLimiting(RateLimits.Writes);
-        cases.MapPut("/profiles/{workspaceId}", (string workspaceId, DecisionRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
-                mediator.Send(new DecideProfileCommand(http.User.Sub()!, http.AccountId(), workspaceId, body.Hidden, body.Reason ?? ""), ct))
-            .RequireRateLimiting(RateLimits.Writes);
+        if (!((IEndpointRouteBuilder)signedIn).ServiceProvider.GetRequiredService<IOptions<AdministrationOptions>>().Value.ManageIdentity)
+            cases.MapPut("/profiles/{workspaceId}", (string workspaceId, DecisionRequest body, HttpContext http, IMediator mediator, CancellationToken ct) =>
+                    mediator.Send(new DecideProfileCommand(http.User.Sub()!, http.AccountId(), workspaceId, body.Hidden, body.Reason ?? ""), ct))
+                .RequireRateLimiting(RateLimits.Writes);
 
         var decisions = signedIn.MapGroup("/decisions").WithTags("Decisions about your content");
         decisions.MapGet("", (string? cursor, int? limit, HttpContext http, IMediator mediator, CancellationToken ct) =>

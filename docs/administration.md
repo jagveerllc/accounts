@@ -98,8 +98,8 @@ a publication procedure. [Stripe bootstrap](billing.md) has a separate protected
 
 Set `Administration:ManageAccess` to `true` to move installation admissions, instance memberships and
 workspace entitlements to Administration. Remove the `Catalog` section if catalog review is not needed.
-Use `scripts/catalog-review manifest accounts access` for access alone or replace `access` with `all` for
-both. Repin in Administration after reviewing the new manifest. One example of additional grants follows.
+Use `scripts/catalog-review manifest accounts access` for access alone. To combine modules use a
+comma-separated list such as `access,catalog,identity`. The original `all` alias means only `access,catalog`. Repin in Administration after reviewing the new manifest. One example of additional grants follows.
 
 ```yaml
 Grants:
@@ -170,16 +170,22 @@ backend:
 
 Use three separate base64-encoded 32–64 byte random keys. Keep them separate from provider signing keys.
 The service key matches the private Administration queue. The owner key is shared only with Administration's
-member support surface. The reviewer key is shared only with the private staff surface. Both checks can run
+member support surface. The reviewer key is shared only with the private staff surface. These checks can run
 without forwarding or synchronization. Each endpoint is absent unless its own key is configured.
 Keep the endpoints private, restrict ingress to the relevant service and protect the link in transit. Use HTTPS.
 `ProfileSupport:AllowPrivateHttp` is only for an independently protected private network.
 
 * `POST /internal/support/v1/{instance}/owns` checks current Personal or Team workspace ownership. It receives
   `{subject, workspaceId}` and returns only `{owner}`.
+* `POST /internal/support/v1/{instance}/owned` accepts only the owner key. Send the authenticated
+  member's `subject` and a nullable `workspaceId` cursor. It returns `{ids, more}` with up to 100 current
+  Personal and Team workspace IDs in ascending order. Start with a null cursor. While `more` is true,
+  use the last ID as the next exclusive cursor. This lets Support find existing decisions. Verify current
+  ownership again for a specific workspace before revealing details or accepting an appeal.
 * `POST /internal/support/v1/{instance}/independent` verifies a current signed-in account is outside
-  the named live workspace. It receives the same shape and returns only `{independent}`.
-* Both endpoints require their own `X-Instance-Key`. Missing subjects and deleted workspaces yield false.
+  the named live workspace. It receives `{subject, workspaceId}` and returns only `{independent}`.
+* Use `X-Instance-Key` for all three endpoints. The reviewer key is required for `independent`, the owner
+  key for `owns` and `owned`. Missing accounts and deleted workspaces confer no access.
   Browser requests, bearer tokens and mismatched credentials are refused.
 
 When enabled, profile and agent submissions to `/v1/reports` go to Administration after Accounts verifies
@@ -204,6 +210,57 @@ continue to govern their agents. Agent events remain scoped to the owning produc
 Turning synchronization off preserves stored holds and stops future changes. Plan a reconciliation before
 changing the instance ID or retiring the queue.
 
+With `ProfileSupport:Enabled`, a direct personal decision uses the workspace ID and omits the
+sign-in subject by default. A legacy service that requires `sub` needs its exact product key listed in
+`ProfileSupport:SubjectProducts`. This permission is granted in Accounts, outside request parameters.
+Installations using the original report service alone retain their existing feed contract.
+
+## Exceptional identity decisions
+
+Enable `Administration:ManageIdentity` and add `identity` to the reviewed manifest modules. The Accounts
+API stops serving profile moderation routes and refuses profile decisions through the legacy case endpoint.
+Legacy moderators can still read existing cases and handle other types. Existing owner appeals and notices
+remain in Accounts. External restrictions stay independent and must be resolved through the support queue
+that issued them. Configure two distinct operator accounts before cutover. For example, the following
+grants permit profile field removal and invitation review only.
+
+```yaml
+Grants:
+  - Subject: identity-reviewer
+    Permissions: [profiles.read, profiles.clear, invitations.read, invitations.reinstate]
+  - Subject: identity-lead
+    Permissions: [profiles.read, profiles.clear, profiles.approve, profiles.reject,
+                  invitations.read, invitations.reinstate, invitations.approve, invitations.reject]
+```
+
+Each operation needs the resource's read permission. Approval requires the same operation permission and
+`profiles.approve` or `invitations.approve`. Both accounts and grants must still be active. An owner or
+member of the affected workspace cannot propose, approve or reject. Rejection requires a different reviewer
+even if the request is stale. Requests expire in 24 hours. Search for the precise target again to review
+the current state. Keep reasons free of unnecessary personal data. Owners receive the reason given for an
+applied profile change. The immutable journal stores references, decisions and reasons. It does not copy
+removed profile text or pictures.
+
+* **Profile actions** uses an exact workspace or agent ID. Grant `profiles.hide` and `profiles.restore`
+  separately for Accounts suspensions of people and Teams. `profiles.clear` removes a single selected field
+  from a profile. Only a personal profile can have its name removed. `profiles.reclaim` retires an exact
+  current or earlier handle selected from the numbered history. Zero means the current handle. Up to 30
+  previous handles are offered. A changed profile, membership or restriction invalidates approval.
+* **Reserved handle exceptions** require `profiles.reserve`. A profile owner has 24 hours from approval
+  to choose the exact installation or product brand handle under normal ownership and cooldown checks.
+  System names stay reserved. Static operator status no longer bypasses reservation.
+* **Release review** requires `profiles.release` and an independent request. Search for `release-` followed
+  by the original 32-character reclaim request ID from the approved audit entry. Only a reclaimed handle of
+  a current Personal workspace can qualify after 30 days. Names known to any app, with relations or cases,
+  reservations, active references, missing provenance or restrictions cannot be released. Check external
+  links and impersonation risk before proceeding. When in doubt leave the name retired. Deleted identities
+  and old orphaned handles stay unavailable.
+* **Invitation preferences** uses `invitations.reinstate`. A verified address owner with a recent sign-in
+  first requests future invitations on **Your account**. Staff see only the account reference and time.
+  Withdrawal, expiration or another unsubscribe invalidates consent. A fresh opt-in is then required.
+  Allowing invitations preserves the existing rate counters and unsubscribe link. The account export
+  includes the person's requests and outcomes without reviewer identities or private notes.
+
 ## Test marketplace review
 
 The optional `Administration:ManageMarketplace` switch requires an enabled marketplace with `Live: false`.
@@ -221,12 +278,15 @@ The latter recovery and verification forms accept a provider reference. Amounts 
 come from the original order and provider. Approval requires a second person with the same operation
 permission plus `marketplace.approve`. Both accounts and grants are checked before dispatch.
 `marketplace.reject` ends a request without authorizing payment. Neither the buyer nor seller of an
-identified order may propose or approve a financial decision on it.
+identified order may propose, approve or reject a financial decision on it. A proposer cannot reject
+their own request. Movements and events wait until their retry time. Unconfirmed movements block both
+release and refund of their charge. Readiness is checked again under a row lock before dispatch.
 
 Requests expire after 24 hours. Reopen the queue to review the referenced order and current amounts.
 The approval is bound to the exact queue state and Stripe account, installation and mode. An approved
 external action first records a durable dispatch and then uses the existing marketplace operations.
 A confirmation follows success. Replaying a confirmed request with its original ID retrieves the receipt.
-If the provider does not confirm, the same target revision stays fenced. Reconcile the audit and provider
+A known local rejection before any provider call records an abort. When eligibility returns, start a new
+review against the refreshed revision. If the provider outcome is uncertain the original revision stays fenced. Reconcile the audit and provider
 state before any further decision. Never issue a second payment or clear the audit record to force a retry.
 Marketplace enrollment, live-mode enablement, payout route evidence and fee policy remain deployment decisions.

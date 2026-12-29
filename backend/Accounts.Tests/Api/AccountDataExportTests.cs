@@ -160,6 +160,7 @@ public sealed class AccountDataExportTests
         [
             "Account", "NotificationPreferences", "AccountSetting", "WorkspaceMember", "ConnectorGrant", "Invitation", "InviteLink",
             "AllowedEmailDomain", "WorkspaceAgent", "UsageRecord", "WorkspaceActivity", "OperatorDecision",
+            "StaffDecision", // Own invitation requests and outcomes. Internal audit details identify staff and other parties.
             "Report", "ReportDecision", "ReportAppeal", "TakenHandle", "ProfilePicture", "ProfileRelation", "ProfileReader"
         ];
         var left = new Dictionary<string, string>
@@ -172,6 +173,8 @@ public sealed class AccountDataExportTests
             ["IdentityProvisioningRetry"] = "exists only until the account does",
             ["CreditGrant"] = "the workspace's billing",
             ["UsageDailyRollup"] = "sums of the exported usage records",
+            ["CatalogJournalEntry"] = "commercial approval history for the installation, including other operators' identities",
+            ["ProfileRestriction"] = "internal moderation feed positions; the profile export includes the resulting visibility",
             ["ProfileClearance"] = "internal moderation record, including a third party's identity; owners receive the reason directly",
             ["ProfileChange"] = "a pointer to what changed, for the apps; the profile itself is exported",
             ["UsageReservation"] = "usage in progress; what is used becomes a usage record"

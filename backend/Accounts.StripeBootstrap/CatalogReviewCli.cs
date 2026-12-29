@@ -36,10 +36,12 @@ internal static class CatalogReviewCli
                     var definitions = new List<AdminResource>();
                     var enabled = modules == "all" ? ["catalog", "access"] : modules.Split(',');
                     if (enabled.Distinct().Count() != enabled.Length ||
-                        enabled.Any(m => m is not ("access" or "catalog" or "marketplace")))
+                        enabled.Any(m => m is not ("access" or "catalog" or "marketplace" or "identity")))
                         throw new InvalidDataException("Choose registered modules.");
                     if (enabled.Contains("catalog")) definitions.Add(CatalogReviewResource.Definition);
                     if (enabled.Contains("marketplace")) definitions.Add(MarketplaceResource.Definition);
+                    if (enabled.Contains("identity"))
+                        definitions.AddRange([IdentityResource.Definition, InvitationResource.Definition]);
                     if (enabled.Contains("access"))
                         definitions.AddRange([AdmissionResource.Definition, MembershipResource.Definition, EntitlementResource.Definition]);
                     await Console.OpenStandardOutput().WriteAsync(AdministrationManifest.Encode(instance, definitions));
@@ -86,7 +88,7 @@ internal static class CatalogReviewCli
                 }
                 default:
                     Console.Error.WriteLine("""
-                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace)
+                        scripts/catalog-review manifest INSTANCE MODULES (comma-separated catalog,access,marketplace,identity)
                         scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
                         scripts/catalog-review inspect CURRENT PROPOSAL
                         scripts/catalog-review snapshot PROPOSAL

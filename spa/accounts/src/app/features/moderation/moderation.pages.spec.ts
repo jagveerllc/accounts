@@ -156,6 +156,17 @@ describe('CasesPage', () => {
 });
 
 describe('CasePage', () => {
+  it('sends delegated profile decisions to Administration without loading private profile controls', async () => {
+    const { el, http, settle } = open(CasePage, { id: 'cas_1' });
+    http
+      .expectOne('/api/moderation/cases/cas_1')
+      .flush(detail({ kind: 'profile', identityDelegated: true }));
+    await settle();
+    expect(el.textContent).toContain('reviewed in Administration');
+    expect(el.querySelector('#reason')).toBeNull();
+    expect(el.querySelector('app-clear-profile')).toBeNull();
+  });
+
   /** Whoever published it has nothing on their profile. */
   const noProfile = (http: HttpTestingController) =>
     http

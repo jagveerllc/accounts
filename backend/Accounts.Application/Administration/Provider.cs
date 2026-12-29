@@ -10,6 +10,7 @@ public sealed class AdministrationOptions
 {
     public bool Enabled { get; set; }
     public bool ManageAccess { get; set; }
+    public bool ManageIdentity { get; set; }
     public bool ManageMarketplace { get; set; }
     public bool ReviewCatalog => !string.IsNullOrEmpty(Catalog.Environment);
     public string InstanceId { get; set; } = "accounts";
@@ -21,8 +22,8 @@ public sealed class AdministrationOptions
 
     public bool Valid()
     {
-        if (!Enabled) return !ManageAccess && !ManageMarketplace;
-        if (!ReviewCatalog && (!ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
+        if (!Enabled) return !ManageIdentity && !ManageAccess && !ManageMarketplace;
+        if (!ReviewCatalog && (!ManageIdentity && !ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];
         return CatalogOptionsValidator.ValidId(InstanceId) && !InstanceId.Contains('_') &&
             Convert.TryFromBase64String(SigningKey, key, out var length) && length >= 32 &&
@@ -72,7 +73,10 @@ public sealed record AdminAction(string Id, string Label, string Description, bo
     }
 }
 public sealed record AdminResource(string Id, string Label, string Description, AdminColumn[] Columns, AdminAction[] Actions);
-public sealed record AdminItem(string Id, string Revision, Dictionary<string, string> Values, string[] Actions);
+public sealed record AdminItem(string Id, string Revision, Dictionary<string, string> Values, string[] Actions)
+{
+    [JsonIgnore] public string? ScopeId { get; init; }
+}
 public sealed record AdminPage(AdminItem[] Items, string? NextCursor);
 public sealed record AdminChange(string ItemId, string Revision, string Reason, Guid RequestId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? Values = null);
