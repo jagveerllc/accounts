@@ -588,3 +588,192 @@ it('returns the buyer to the configured product prompt on an expired check witho
   }
   expect(redirect).not.toHaveBeenCalled();
 });
+
+const program = {
+  terms: 'creator-v1',
+  termsUrl: 'https://accounts.example/terms',
+  policy: {
+    basisPoints: 1000,
+    minimumCents: 99,
+    maximumCents: 19999,
+    payoutCents: 2500,
+    holdDays: 14,
+    refundDays: 14,
+    revision: 1,
+  },
+  application: null,
+};
+const pending = {
+  status: 'pending',
+  revision: 1,
+  terms: program.terms,
+  submittedAt: '2026-12-18T13:22:14Z',
+};
+const listed = {
+  ...offer,
+  id: 'listing-c',
+  termsVersion: 'hosted-v1',
+  license: 'Personal license. Request a refund within 14 days.',
+};
+
+it('accepts a US seller application without an invitation and waits for operator approval before enrollment', async () => {
+  const { el, ready, http, settle } = setup({ view: 'sell' });
+  await ready({ creatorProgram: program, countries: [] });
+  expect(el.textContent).toContain('$0.99 to $199.99 USD');
+  expect(el.textContent).toContain('10% platform fee');
+  expect(el.textContent).toContain('$25.00');
+  expect(el.textContent).not.toContain('Start enrollment');
+  const apply = el.querySelector<HTMLButtonElement>('[data-testid=apply]')!;
+  expect(apply.disabled).toBe(true);
+  const details = el.querySelector('textarea')!;
+  details.value = '  We write original poetry.  ';
+  details.dispatchEvent(new Event('input'));
+  const checks = el.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  checks[0].click();
+  checks[1].click();
+  await settle();
+  expect(apply.disabled).toBe(true);
+  checks[2].click();
+  await settle();
+  expect(apply.disabled).toBe(false);
+  apply.click();
+  apply.click();
+  const request = http.expectOne(base + '/apply');
+  expect(request.request.body).toEqual({
+    terms: program.terms,
+    revision: 0,
+    adult: true,
+    country: 'US',
+    ownsRights: true,
+    acceptsTerms: true,
+    description: 'We write original poetry.',
+  });
+  request.flush({ submitted: true });
+  await settle();
+  await ready({ creatorProgram: { ...program, application: pending }, countries: [] });
+  expect(el.textContent).toContain('Awaiting operator review');
+  expect(el.querySelector('textarea')).toBeNull();
+  expect(el.textContent).not.toContain('Start enrollment');
+});
+
+it('offers revised applications after a decline or stale terms, never after a suspension', async () => {
+  const { page, el, ready } = setup({ view: 'sell' });
+  const answer = async (status: string, terms = program.terms) => {
+    await ready({
+      creatorProgram: {
+        ...program,
+        application: { ...pending, status, terms, reason: 'Review required.' },
+      },
+      countries: status === 'approved' && terms === program.terms ? ['US'] : [],
+    });
+  };
+  await answer('declined');
+  expect(el.textContent).toContain('Review required.');
+  expect(el.querySelector('textarea')).toBeTruthy();
+  void page.refresh();
+  await answer('approved', 'older');
+  expect(el.querySelector('textarea')).toBeTruthy();
+  void page.refresh();
+  await answer('suspended', 'older');
+  expect(el.querySelector('textarea')).toBeNull();
+  expect(el.textContent).toContain('Selling suspended');
+  void page.refresh();
+  await answer('approved');
+  expect(el.querySelector('textarea')).toBeNull();
+  expect(el.textContent).toContain('Start enrollment');
+});
+
+it('binds adult consent to the displayed offer and terms version, clearing it on refresh', async () => {
+  const { el, ready, http, settle, page } = setup({ offer: listed.id });
+  await ready({ offers: [listed] });
+  const button = () => el.querySelector<HTMLButtonElement>('[data-offer]')!;
+  expect(button().disabled).toBe(true);
+  expect(el.textContent).toContain(listed.license);
+  await page.checkout(page.offers()[0]);
+  http.expectNone(base + '/checkout');
+  el.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+  await settle();
+  expect(button().disabled).toBe(false);
+  button().click();
+  const checkout = http.expectOne(base + '/checkout');
+  expect(checkout.request.body).toMatchObject({
+    offer: listed.id,
+    revision: listed.revision,
+    adult: true,
+    country: 'US',
+    termsVersion: listed.termsVersion,
+  });
+  checkout.flush({ url: 'https://checkout.stripe.com/c/pay/test' });
+  await settle();
+  void page.refresh();
+  await ready({ offers: [{ ...listed, termsVersion: 'hosted-v2' }] });
+  expect(button().disabled).toBe(true);
+  sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2');
+});
+
+it('opens active licenses from paged library receipts and tracks requests by receipt', async () => {
+  const { page, el, ready, http, settle } = setup();
+  await ready();
+  const book = {
+    ...purchase,
+    kind: 'sale',
+    label: 'Midnight',
+    recurring: false,
+    license: listed.license,
+    terms_version: listed.termsVersion,
+    resource: 'title-' + purchase.id.replaceAll('-', ''),
+    product: 'ayrport',
+    artifact_type: 'poem',
+    paid_at: '2026-12-18T13:22:14Z',
+    refund_days: 14,
+    receipt: 'unique',
+  };
+  const first = page.loadLibrary();
+  http
+    .expectOne(base + '/library')
+    .flush(Array.from({ length: 50 }, (_, i) => ({ ...book, id: 'order' + i, entitled: i === 0 })));
+  await first;
+  await settle();
+  expect(el.querySelectorAll('#orders + div ~ article a')).toHaveLength(1);
+  expect(el.querySelector('article a')?.getAttribute('href')).toBe(
+    'https://read.example.org/poetry/' + purchase.id
+  );
+  expect(el.textContent).toContain('Full refund request deadline');
+  const order = page.library()![0];
+  expect(page.titleUrl({ ...order, resource: 'title-../../admin' })).toBeNull();
+  expect(page.titleUrl({ ...order, product: 'other' })).toBeNull();
+  const button = [...el.querySelectorAll('button')].find(
+    (b) => b.textContent.trim() === 'Older purchases'
+  )!;
+  button.click();
+  http
+    .expectOne(base + '/library?after=order49')
+    .flush([{ ...book, refund_requested_at: '2026-12-19T13:22:14Z' }]);
+  await settle();
+  expect(el.textContent).toContain('Refund requested');
+  expect(page.canAct(page.library()![0], 'refund-request')).toBe(false);
+});
+
+it('shows a creator the separate deductions, earnings and transfer timing', async () => {
+  const { el, ready } = setup();
+  await ready({
+    orders: [
+      {
+        ...purchase,
+        kind: 'sale',
+        recurring: false,
+        buyer: false,
+        processing_fee: 59,
+        platform_fee: 100,
+        payable: 841,
+        transferred: 0,
+        release_at: '2027-01-02T18:20:04Z',
+      },
+    ],
+  });
+  expect(el.textContent).toContain('Platform fee $1.00');
+  expect(el.textContent).toContain('Processing fee $0.59');
+  expect(el.textContent).toContain('Creator share $8.41');
+  expect(el.textContent).toContain('Eligible for release');
+  expect(el.textContent).not.toContain('Request a refund');
+});

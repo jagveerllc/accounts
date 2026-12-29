@@ -3,7 +3,40 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { inlineErrors } from '@jagveerllc/platform/http';
 
+export interface CreatorProgram {
+  terms: string;
+  termsUrl: string;
+  policy: {
+    basisPoints: number;
+    minimumCents: number;
+    maximumCents: number;
+    payoutCents: number;
+    holdDays: number;
+    refundDays: number;
+    revision: number;
+  };
+  application: {
+    status: 'pending' | 'approved' | 'declined' | 'suspended';
+    terms: string;
+    reason: string | null;
+    revision: number;
+    submittedAt: string;
+  } | null;
+}
+
+export interface SellerApplication {
+  terms: string;
+  country: 'US';
+  adult: boolean;
+  acceptsTerms: boolean;
+  ownsRights: boolean;
+  description: string;
+  revision: number;
+}
+
 export interface MarketplaceOffer {
+  termsVersion?: string | null;
+  license?: string | null;
   id: string;
   label: string;
   kind: string;
@@ -16,6 +49,19 @@ export interface MarketplaceOffer {
 }
 
 export interface MarketplaceOrder {
+  product?: string;
+  resource?: string;
+  tax?: number | null;
+  processing_fee?: number | null;
+  platform_fee?: number | null;
+  balance_currency?: string | null;
+  refund_requested_at?: string | null;
+  refund_days?: number;
+  license?: string | null;
+  terms_version?: string | null;
+  artifact_type?: 'game' | 'story' | 'poem' | 'image' | 'track' | null;
+  version?: string | null;
+  revision?: number;
   id: string;
   label: string;
   kind: string;
@@ -36,6 +82,7 @@ export interface MarketplaceOrder {
 }
 
 export interface MarketplaceStore {
+  creatorProgram?: CreatorProgram | null;
   countries: string[];
   admin: boolean;
   creator: boolean;
@@ -108,6 +155,17 @@ export class MarketplaceApi {
     return this.http.get<MarketplaceStore>(base, this.silent);
   }
 
+  apply(application: SellerApplication): Observable<unknown> {
+    return this.post(base + '/apply', application);
+  }
+
+  library(after?: string): Observable<MarketplaceOrder[]> {
+    return this.http.get<MarketplaceOrder[]>(base + '/library', {
+      ...this.silent,
+      params: after ? { after } : {},
+    });
+  }
+
   /** The buyer's open memberships, 100 at a time; `after` is the last order of the page before. */
   memberships(after?: string): Observable<MarketplaceOrder[]> {
     return this.http.get<MarketplaceOrder[]>(`${base}/memberships`, {
@@ -117,7 +175,12 @@ export class MarketplaceApi {
   }
 
   checkout(attempt: string, offer: MarketplaceOffer): Observable<{ url: string }> {
-    return this.post(`${base}/checkout`, { attempt, offer: offer.id, revision: offer.revision });
+    return this.post(`${base}/checkout`, {
+      attempt,
+      offer: offer.id,
+      revision: offer.revision,
+      ...(offer.termsVersion && { termsVersion: offer.termsVersion, adult: true, country: 'US' }),
+    });
   }
 
   act(order: string, action: OrderAction, receipt?: string): Observable<unknown> {

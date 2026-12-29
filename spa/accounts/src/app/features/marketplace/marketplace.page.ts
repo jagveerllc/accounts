@@ -22,8 +22,10 @@ import {
   MarketplaceOrder,
   MarketplaceStore,
   OrderAction,
+  SellerApplication,
 } from '@/core/services/marketplace-api';
 import { WorkspaceStore } from '@/core/services/workspace.store';
+import { CreatorApplication, canApply } from './creator-application';
 import { MarketplaceOperator } from './marketplace-operator';
 
 interface StripeSession {
@@ -84,7 +86,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
 
 @Component({
   selector: 'app-marketplace-page',
-  imports: [RouterLink, MarketplaceOperator],
+  imports: [RouterLink, CreatorApplication, MarketplaceOperator],
   template: `
     <div class="page page-narrow">
       <header class="page-header">
@@ -101,7 +103,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
       @if (!enabled) {
         <p class="notice notice-info">The marketplace is unavailable.</p>
       }
-      <p role="status" [class.hint]="!message()">{{ message() || (busy() ? 'Working…' : '') }}</p>
+      <p role="status" [class.mb-4]="!!message()" [class.hint]="!message()">
+        {{ message() || (busy() ? 'Working…' : '') }}
+      </p>
       @if (reopen(); as url) {
         <a class="btn btn-secondary mt-3" [href]="url">Reopen product</a>
       }
@@ -111,247 +115,426 @@ export function stripeDestination(link: string, checkout: boolean): string {
         </button>
       }
       @if (store(); as data) {
-        <section class="section" aria-labelledby="offers">
-          <div class="section-header">
-            <h2 id="offers" class="section-title">Offers</h2>
-            @if (filtered()) {
-              <a routerLink="/marketplace" class="link text-sm">Show all offers</a>
-            }
-          </div>
-          @if (!data.acceptOrders) {
-            <p class="notice notice-info mb-3">New orders are paused.</p>
-          }
-          <div class="grid gap-4 md:grid-cols-2">
-            @for (offer of offers(); track offer.id) {
-              <article class="card min-w-0 wrap-anywhere">
-                <h3 class="card-title">{{ offer.label }}</h3>
-                <p class="hint">{{ offer.product }} · {{ offer.resource }}</p>
-                <p class="mt-3 font-medium">
-                  {{ money(offer.amount, offer.currency) }}
-                  {{
-                    offer.kind === 'monthly'
-                      ? 'per month'
-                      : offer.kind === 'yearly'
-                        ? 'per year'
-                        : 'once'
-                  }}
-                  before tax
-                </p>
-                <p class="hint">
-                  The operator retains {{ money(offer.fee, offer.currency) }}. Creator funds are
-                  held for {{ data.refundDays }} days before transfer.
-                </p>
-                @if (offer.kind === 'tip') {
-                  <p class="mt-2 text-sm">A tip gives you no additional access.</p>
-                }
-                @if (offer.kind === 'monthly' || offer.kind === 'yearly') {
-                  <p class="mt-2 text-sm">
-                    This subscription renews automatically until cancelled.
-                  </p>
-                }
-                <button
-                  type="button"
-                  class="btn btn-primary mt-4"
-                  [disabled]="busy() || !data.acceptOrders"
-                  [attr.data-offer]="offer.id"
-                  (click)="checkout(offer)"
-                >
-                  Continue to checkout
-                </button>
-              </article>
-            } @empty {
-              <p class="hint">No matching offers are available.</p>
-            }
-          </div>
-        </section>
-
-        <section class="section" aria-labelledby="orders">
-          <h2 id="orders" class="section-title mb-4">
-            {{ memberships() ? 'Your open memberships' : 'Purchases and earnings' }}
-          </h2>
-          <div class="page-actions mb-3">
-            @if (memberships()) {
-              <button
-                type="button"
-                class="btn btn-secondary"
-                [disabled]="busy()"
-                (click)="recentOrders()"
-              >
-                Recent orders
-              </button>
-            } @else {
-              <button
-                type="button"
-                class="btn btn-secondary"
-                [disabled]="busy()"
-                (click)="loadMemberships()"
-              >
-                Manage memberships
-              </button>
-            }
-          </div>
-          @if (returned()) {
-            <p class="notice notice-info mb-3">
-              Access updates after payment confirmation. Refresh to check your order.
-            </p>
-          }
-          @for (order of memberships() ?? data.orders; track $index) {
-            <article
-              class="card mt-3 wrap-anywhere"
-              [class.border-accent-fg]="returned() === order.id"
+        @if (data.creatorProgram; as program) {
+          <p class="notice notice-info">
+            Creator marketplace test mode. No real payments or payouts. Use test information only.
+          </p>
+          <nav class="page-actions mt-4" aria-label="Marketplace">
+            <a
+              class="btn"
+              [class.btn-primary]="!selling()"
+              [class.btn-secondary]="selling()"
+              [attr.aria-current]="!selling() ? 'page' : null"
+              routerLink="/marketplace"
+              queryParamsHandling="merge"
+              [queryParams]="{ view: null }"
+              >Purchases and earnings</a
             >
-              <h3 class="card-title">{{ order.label }}</h3>
-              <p class="hint">{{ order.buyer ? 'Purchase' : 'Sale' }} · {{ order.id }}</p>
-              @if (order.gross === null) {
-                <p class="mt-2 text-sm">
-                  {{ order.closed ? 'Closed' : 'Awaiting payment confirmation' }}
-                </p>
-              } @else {
-                <p class="mt-2 text-sm">
-                  {{ money(order.gross, order.currency) }}
-                  @if (order.paid_at) {
-                    · {{ date(order.paid_at) }}
-                  }
-                  @if (order.refunded) {
-                    · Refunded {{ money(order.refunded, order.currency) }}
-                  }
-                  @if (order.review) {
-                    · Under review
-                  }
-                </p>
-                @if (order.buyer) {
-                  @if (order.kind !== 'tip') {
-                    <p class="hint">{{ active(order) ? 'Access active' : 'Access inactive' }}</p>
-                  }
-                } @else {
-                  <p class="mt-2 text-sm">
-                    Creator share {{ money(order.payable, order.currency) }} · Transferred
-                    {{ money(order.transferred, order.currency) }}
-                  </p>
-                  @if (order.payable > order.transferred) {
+            <a
+              class="btn"
+              [class.btn-primary]="selling()"
+              [class.btn-secondary]="!selling()"
+              [attr.aria-current]="selling() ? 'page' : null"
+              routerLink="/marketplace"
+              queryParamsHandling="merge"
+              [queryParams]="{ view: 'sell' }"
+              >{{ program.application ? 'Seller settings' : 'Apply to sell' }}</a
+            >
+          </nav>
+          @if (selling()) {
+            <app-creator-application
+              class="mt-5 block"
+              [program]="program"
+              [busy]="busy()"
+              (apply)="apply($event)"
+            />
+          }
+        }
+        @if (!selling()) {
+          <section class="section" aria-labelledby="offers">
+            <div class="section-header">
+              <h2 id="offers" class="section-title">Offers</h2>
+              @if (filtered()) {
+                <a routerLink="/marketplace" class="link text-sm">Show all offers</a>
+              }
+            </div>
+            @if (!data.acceptOrders) {
+              <p class="notice notice-info mb-3">New orders are paused.</p>
+            }
+            <div class="grid gap-4 md:grid-cols-2">
+              @for (offer of offers(); track offer.id) {
+                <article class="card min-w-0 wrap-anywhere">
+                  <h3 class="card-title">{{ offer.label }}</h3>
+                  @if (offer.termsVersion) {
                     <p class="hint">
-                      Eligible for release from {{ date(order.release_at) }}. Bank payout timing is
-                      separate.
+                      {{ productName(offer.product) }} ·
+                      {{ offer.kind === 'tip' ? 'Optional tip' : 'Personal license' }}
+                    </p>
+                  } @else {
+                    <p class="hint">{{ offer.product }} · {{ offer.resource }}</p>
+                  }
+                  <p class="mt-3 font-medium">
+                    {{ money(offer.amount, offer.currency) }}
+                    {{
+                      offer.kind === 'monthly'
+                        ? 'per month'
+                        : offer.kind === 'yearly'
+                          ? 'per year'
+                          : 'once'
+                    }}
+                    before tax
+                  </p>
+                  @if (offer.termsVersion) {
+                    <p class="hint">
+                      The platform retains {{ money(offer.fee, offer.currency) }}. The creator also
+                      pays processing fees.
+                    </p>
+                    <p class="mt-3 text-sm">{{ offer.license }}</p>
+                    <p class="hint mt-2">
+                      Stripe shows the final total including any applicable tax before payment.
+                    </p>
+                    <label class="mt-4 flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        class="mt-1"
+                        #consent
+                        [disabled]="busy() || !data.acceptOrders || !offer.license"
+                        [checked]="accepted() === offer"
+                        (change)="accepted.set(consent.checked ? offer : null)"
+                      />
+                      I live in the United States, am legally an adult and am authorized to pay. I
+                      agree to these terms ({{ offer.termsVersion }}).
+                    </label>
+                  } @else {
+                    <p class="hint">
+                      The operator retains {{ money(offer.fee, offer.currency) }}. Creator funds are
+                      held for {{ data.refundDays }} days before transfer.
+                    </p>
+                    @if (offer.kind === 'tip') {
+                      <p class="mt-2 text-sm">A tip gives you no additional access.</p>
+                    }
+                  }
+                  @if (offer.kind === 'monthly' || offer.kind === 'yearly') {
+                    <p class="mt-2 text-sm">
+                      This subscription renews automatically until cancelled.
                     </p>
                   }
-                }
+                  <button
+                    type="button"
+                    class="btn btn-primary mt-4"
+                    [disabled]="busy() || !data.acceptOrders || !agreed(offer)"
+                    [attr.data-offer]="offer.id"
+                    (click)="checkout(offer)"
+                  >
+                    Continue to checkout
+                  </button>
+                </article>
+              } @empty {
+                <p class="hint">
+                  No matching offers are available. Open a title in the product to check access and
+                  see the latest price.
+                </p>
               }
-              @let canCancel = canAct(order, 'cancel');
-              @let canRefund = canAct(order, 'refund-request');
-              @if (canCancel || canRefund) {
-                <div class="page-actions mt-3">
-                  @if (canCancel) {
-                    <button
-                      class="btn btn-secondary"
-                      type="button"
-                      [disabled]="busy()"
-                      (click)="confirming.set(order)"
-                    >
-                      Cancel at period end
-                    </button>
-                  }
-                  @if (canRefund) {
-                    <button
-                      class="btn btn-secondary"
-                      type="button"
-                      [disabled]="busy()"
-                      (click)="action(order, 'refund-request')"
-                    >
-                      Request a refund
-                    </button>
-                  }
-                </div>
-                @if (confirming() === order) {
-                  <p class="mt-2 text-sm">
-                    Stop renewing {{ order.label }} at the end of this period?
-                  </p>
-                  <div class="page-actions mt-2">
-                    <button
-                      type="button"
-                      class="btn btn-secondary"
-                      [disabled]="busy()"
-                      (click)="confirming.set(null)"
-                    >
-                      Keep subscription
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-primary"
-                      [disabled]="busy()"
-                      (click)="action(order, 'cancel')"
-                    >
-                      Confirm cancellation
-                    </button>
-                  </div>
-                }
-              }
-            </article>
-          } @empty {
-            <p class="hint">{{ memberships() ? 'No more memberships.' : 'No orders yet.' }}</p>
-          }
-          @if (memberships()?.length === 100) {
-            <button
-              type="button"
-              class="btn btn-secondary mt-3"
-              [disabled]="busy()"
-              (click)="loadMemberships(memberships()?.at(-1)?.id)"
-            >
-              Next memberships
-            </button>
-          }
-        </section>
-
-        <section class="card section" aria-labelledby="creator">
-          <h2 id="creator" class="section-title">Creator payouts</h2>
-          @if (!data.creator && !data.countries.length) {
-            <p class="hint">
-              Contact the operator to request creator access and confirm payout availability.
-            </p>
-          } @else if (!data.creator) {
-            <label class="label mt-4" for="creator-country">Country of your payout account</label>
-            <select
-              #country
-              id="creator-country"
-              class="select"
-              (change)="chosen.set(country.value)"
-            >
-              <option value="">Choose a country</option>
-              @for (value of data.countries; track value) {
-                <option [value]="value">{{ value }}</option>
-              }
-            </select>
-            <p class="hint">
-              Confirm this country before continuing. It determines your verification requirements.
-            </p>
-            <button
-              type="button"
-              class="btn btn-primary mt-3"
-              [disabled]="busy() || !chosen()"
-              (click)="enroll(country.value)"
-            >
-              Start enrollment
-            </button>
-          } @else {
-            <div class="page-actions mt-4">
-              <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="connect()">
-                Verification and account details
-              </button>
-              <button
-                class="btn btn-secondary"
-                type="button"
-                [disabled]="busy()"
-                (click)="dashboard()"
-              >
-                Open Stripe Express
-              </button>
             </div>
-          }
-        </section>
+          </section>
+
+          <section class="section" aria-labelledby="orders">
+            <h2 id="orders" class="section-title mb-4">
+              {{
+                library()
+                  ? 'Your purchase library'
+                  : memberships()
+                    ? 'Your open memberships'
+                    : 'Purchases and earnings'
+              }}
+            </h2>
+            <div class="page-actions mb-3">
+              @if (memberships() || library()) {
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  [disabled]="busy()"
+                  (click)="recentOrders()"
+                >
+                  Recent orders
+                </button>
+              }
+              @if (!library()) {
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  [disabled]="busy()"
+                  (click)="loadLibrary()"
+                >
+                  Purchase library
+                </button>
+              }
+              @if (!memberships()) {
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  [disabled]="busy()"
+                  (click)="loadMemberships()"
+                >
+                  Manage memberships
+                </button>
+              }
+            </div>
+            @if (data.creatorProgram) {
+              <p class="hint mb-3">
+                For missing access or refund exceptions, contact
+                @if (support) {
+                  <a class="link" [href]="support" rel="noreferrer">Support</a>
+                } @else {
+                  the operator
+                }
+                with your order ID.
+              </p>
+            }
+            @if (returned()) {
+              <p class="notice notice-info mb-3">
+                Access updates after payment confirmation. Refresh to check your order.
+              </p>
+            }
+            @for (order of library() ?? memberships() ?? data.orders; track $index) {
+              <article
+                class="card mt-3 wrap-anywhere"
+                [class.border-accent-fg]="returned() === order.id"
+              >
+                <h3 class="card-title">{{ order.label }}</h3>
+                <p class="hint">
+                  {{
+                    order.kind === 'tip'
+                      ? order.buyer
+                        ? 'Tip sent'
+                        : 'Tip received'
+                      : order.buyer
+                        ? 'Purchase'
+                        : 'Sale'
+                  }}
+                  · {{ order.id }}
+                </p>
+                @if (order.gross === null) {
+                  <p class="mt-2 text-sm">
+                    {{ order.closed ? 'Closed' : 'Awaiting payment confirmation' }}
+                  </p>
+                } @else {
+                  <p class="mt-2 text-sm">
+                    {{ money(order.gross, order.currency) }}
+                    @if (order.tax) {
+                      including {{ money(order.tax, order.currency) }} tax
+                    }
+                    @if (order.paid_at) {
+                      · {{ date(order.paid_at) }}
+                    }
+                    @if (order.refunded) {
+                      · Refunded {{ money(order.refunded, order.currency) }}
+                    }
+                    @if (order.review) {
+                      · Under review
+                    }
+                  </p>
+                  @if (order.license) {
+                    <details class="mt-3 text-sm">
+                      <summary class="cursor-pointer font-medium">
+                        {{ order.kind === 'tip' ? 'Tip terms' : 'License and refund terms' }}
+                      </summary>
+                      <p class="mt-2">{{ order.license }}</p>
+                      <p class="hint">
+                        Terms {{ order.terms_version }} · Offer revision {{ order.revision }} ·
+                        Release {{ order.version }}
+                      </p>
+                    </details>
+                  }
+                  @if (order.buyer) {
+                    @if (order.kind !== 'tip') {
+                      <p class="hint">{{ active(order) ? 'Access active' : 'Access inactive' }}</p>
+                      @if (titleUrl(order); as url) {
+                        <a class="btn btn-primary mt-3" [href]="url" rel="noreferrer"
+                          >Open {{ order.label }}</a
+                        >
+                      }
+                    }
+                    @if (order.refund_requested_at) {
+                      <p class="hint mt-2">
+                        Refund requested {{ date(order.refund_requested_at) }}.
+                      </p>
+                    } @else if (order.license && refundDue(order); as day) {
+                      <p class="hint mt-2">Full refund request deadline · {{ day }}</p>
+                    }
+                  } @else {
+                    <p class="mt-2 text-sm">
+                      Creator share {{ money(order.payable, order.currency) }} · Transferred
+                      {{ money(order.transferred, order.currency) }}
+                    </p>
+                    @if (order.platform_fee != null) {
+                      <p class="hint">
+                        Platform fee {{ money(order.platform_fee, order.currency) }}
+                      </p>
+                    }
+                    @if (order.processing_fee != null) {
+                      <p class="hint">
+                        Processing fee
+                        {{ money(order.processing_fee, order.balance_currency || order.currency) }}
+                      </p>
+                    }
+                    @if (order.payable > order.transferred) {
+                      <p class="hint">
+                        Eligible for release from {{ date(order.release_at) }}. Bank payout timing
+                        is separate.
+                      </p>
+                    }
+                  }
+                }
+                @let canCancel = canAct(order, 'cancel');
+                @let canRefund = canAct(order, 'refund-request');
+                @if (canCancel || canRefund) {
+                  <div class="page-actions mt-3">
+                    @if (canCancel) {
+                      <button
+                        class="btn btn-secondary"
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="confirming.set(order)"
+                      >
+                        Cancel at period end
+                      </button>
+                    }
+                    @if (canRefund) {
+                      <button
+                        class="btn btn-secondary"
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="action(order, 'refund-request')"
+                      >
+                        Request a refund
+                      </button>
+                    }
+                  </div>
+                  @if (confirming() === order) {
+                    <p class="mt-2 text-sm">
+                      Stop renewing {{ order.label }} at the end of this period?
+                    </p>
+                    <div class="page-actions mt-2">
+                      <button
+                        type="button"
+                        class="btn btn-secondary"
+                        [disabled]="busy()"
+                        (click)="confirming.set(null)"
+                      >
+                        Keep subscription
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-primary"
+                        [disabled]="busy()"
+                        (click)="action(order, 'cancel')"
+                      >
+                        Confirm cancellation
+                      </button>
+                    </div>
+                  }
+                }
+              </article>
+            } @empty {
+              <p class="hint">
+                {{
+                  library()
+                    ? 'No more purchases.'
+                    : memberships()
+                      ? 'No more memberships.'
+                      : 'No orders yet.'
+                }}
+              </p>
+            }
+            @if (library()?.length === 50) {
+              <button
+                type="button"
+                class="btn btn-secondary mt-3"
+                [disabled]="busy()"
+                (click)="loadLibrary(library()?.at(-1)?.id)"
+              >
+                Older purchases
+              </button>
+            }
+            @if (memberships()?.length === 100) {
+              <button
+                type="button"
+                class="btn btn-secondary mt-3"
+                [disabled]="busy()"
+                (click)="loadMemberships(memberships()?.at(-1)?.id)"
+              >
+                Next memberships
+              </button>
+            }
+          </section>
+        }
+        @if (
+          !data.creatorProgram ||
+          (selling() && (data.creator || data.countries.length || approved()))
+        ) {
+          <section class="card section" aria-labelledby="creator">
+            <h2 id="creator" class="section-title">Creator payouts</h2>
+            @if (!data.creator && !data.countries.length) {
+              <p class="hint">
+                {{
+                  approved()
+                    ? 'Payout enrollment is unavailable. Please contact the operator.'
+                    : 'Contact the operator to request creator access and confirm payout availability.'
+                }}
+              </p>
+            } @else if (!data.creator) {
+              <label class="label mt-4" for="creator-country">Country of your payout account</label>
+              <select
+                #country
+                id="creator-country"
+                class="select"
+                (change)="chosen.set(country.value)"
+              >
+                <option value="">Choose a country</option>
+                @for (value of data.countries; track value) {
+                  <option [value]="value">{{ value }}</option>
+                }
+              </select>
+              <p class="hint">
+                Confirm this country before continuing. It determines your verification
+                requirements.
+              </p>
+              <button
+                type="button"
+                class="btn btn-primary mt-3"
+                [disabled]="busy() || !chosen()"
+                (click)="enroll(country.value)"
+              >
+                Start enrollment
+              </button>
+            } @else {
+              <div class="page-actions mt-4">
+                <button
+                  class="btn btn-primary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="connect()"
+                >
+                  Verification and account details
+                </button>
+                <button
+                  class="btn btn-secondary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="dashboard()"
+                >
+                  Open Stripe Express
+                </button>
+              </div>
+            }
+          </section>
+        }
         @if (data.admin && !operatorDelegated) {
           <app-marketplace-operator (reauthenticate)="signIn()" />
         }
       }
-      <div #embedded class="mt-4"></div>
+      <div #embedded class="mt-4" [hidden]="!!store()?.creatorProgram && !selling()"></div>
     </div>
   `,
 })
@@ -372,8 +555,20 @@ export class MarketplacePage implements OnDestroy {
   private readonly config = inject(APP_CONFIG).settings;
   readonly operatorDelegated = !!this.config.marketplaceDelegated || !!this.config.supportOrigin;
   readonly enabled = this.config.marketplace;
+  readonly support = this.config.supportOrigin;
   readonly reopen = signal<string | null>(null);
   readonly store = signal<MarketplaceStore | null>(null);
+  readonly selling = computed(
+    () => !!this.store()?.creatorProgram && this.query().get('view') === 'sell'
+  );
+  readonly approved = computed(() => {
+    const program = this.store()?.creatorProgram;
+    return (
+      program?.application?.status === 'approved' && program.application.terms === program.terms
+    );
+  });
+  readonly accepted = signal<MarketplaceOffer | null>(null);
+  readonly library = signal<MarketplaceOrder[] | null>(null);
   readonly memberships = signal<MarketplaceOrder[] | null>(null);
   readonly busy = this.requests.busy;
   readonly message = this.requests.message;
@@ -406,6 +601,14 @@ export class MarketplacePage implements OnDestroy {
         return 'Sign in again before managing payments.';
       case 'verification-required':
         return 'Verify your account email address before enrolling as a creator.';
+      case 'seller-ineligible':
+        return 'Verify your email and confirm eligibility for a US payout account.';
+      case 'seller-application':
+        return 'Review the agreement and complete all declarations before applying.';
+      case 'seller-application-changed':
+        return 'Your application changed. Refresh to check the latest decision and terms.';
+      case 'creator-approval-required':
+        return 'Check your seller approval and accept the latest terms before enrolling.';
       case 'creator-unavailable':
         return 'The creator is unable to accept payments right now.';
       case 'offer-changed':
@@ -435,6 +638,7 @@ export class MarketplacePage implements OnDestroy {
   private async load(): Promise<void> {
     this.recentOrders();
     this.chosen.set('');
+    this.accepted.set(null);
     this.store.set(null);
     this.store.set(await firstValueFrom(this.api.store()));
     if (!this.store()?.creator) this.closeSession();
@@ -447,6 +651,18 @@ export class MarketplacePage implements OnDestroy {
   recentOrders(): void {
     this.confirming.set(null);
     this.memberships.set(null);
+    this.library.set(null);
+  }
+
+  loadLibrary(after?: string): Promise<void> {
+    return this.run(async () => {
+      const account = this.me()?.id;
+      const page = await firstValueFrom(this.api.library(after));
+      if (!this.destroyed && account === this.me()?.id) {
+        this.recentOrders();
+        this.library.set(page);
+      }
+    });
   }
 
   loadMemberships(after?: string): Promise<void> {
@@ -454,7 +670,10 @@ export class MarketplacePage implements OnDestroy {
       this.confirming.set(null);
       const account = this.me()?.id;
       const page = await firstValueFrom(this.api.memberships(after));
-      if (!this.destroyed && account === this.me()?.id) this.memberships.set(page);
+      if (!this.destroyed && account === this.me()?.id) {
+        this.library.set(null);
+        this.memberships.set(page);
+      }
     });
   }
 
@@ -462,12 +681,56 @@ export class MarketplacePage implements OnDestroy {
     return !!order.entitled && (!order.valid_until || Date.parse(order.valid_until) > Date.now());
   }
 
+  productName(key: string): string {
+    return this.config.products.find((p) => p.key === key)?.name ?? key;
+  }
+
+  /** Only a known product origin, route and immutable title key can become a library link. */
+  titleUrl(order: MarketplaceOrder): string | null {
+    if (!order.buyer || order.kind !== 'sale' || !order.artifact_type || !this.active(order))
+      return null;
+    const product = this.config.products.find(
+      (p) => p.key === order.product && p.productId === 'ayrport'
+    );
+    const id = orderId(/^title-([a-f0-9]{32})$/i.exec(order.resource ?? '')?.[1] ?? null);
+    const types = {
+      game: 'games',
+      story: 'stories',
+      track: 'music',
+      image: 'graphics',
+      poem: 'poetry',
+    };
+    if (!id || !product?.appUrl || !Object.hasOwn(types, order.artifact_type)) return null;
+    return new URL('/' + types[order.artifact_type] + '/' + id, product.appUrl).href;
+  }
+
+  refundDue(order: MarketplaceOrder): string | null {
+    if (
+      !order.paid_at ||
+      !order.refund_days ||
+      order.gross == null ||
+      order.refunded >= order.gross
+    )
+      return null;
+    const deadline = Date.parse(order.paid_at) + order.refund_days * 86400000;
+    return Number.isFinite(deadline) ? formatDate(new Date(deadline), 'dateTime') : null;
+  }
+
+  agreed(offer: MarketplaceOffer): boolean {
+    return !offer.termsVersion || (!!offer.license && this.accepted() === offer);
+  }
+
   readonly money = formatMoney;
   readonly date = formatDate;
 
   checkout(offer: MarketplaceOffer): Promise<void> {
     const account = this.me()?.id;
-    if (!account || !this.store()?.acceptOrders || !this.offers().includes(offer))
+    if (
+      !account ||
+      !this.store()?.acceptOrders ||
+      !this.agreed(offer) ||
+      !this.offers().includes(offer)
+    )
       return Promise.resolve();
     return this.run(async () => {
       const key = ['market.attempt', account, offer.id, offer.revision].join('.');
@@ -502,7 +765,9 @@ export class MarketplacePage implements OnDestroy {
   // A cancellation applies to the membership. A refund request belongs to one receipt.
   firstPayment(order: MarketplaceOrder): boolean {
     return (
-      (this.memberships() ?? this.store()?.orders)?.find((row) => row.id === order.id) === order
+      (this.library() ?? this.memberships() ?? this.store()?.orders)?.find(
+        (row) => row.id === order.id
+      ) === order
     );
   }
 
@@ -517,7 +782,7 @@ export class MarketplacePage implements OnDestroy {
       !this.submitted().has(this.actionKey(order, name)) &&
       (name === 'cancel'
         ? order.recurring && !order.closed
-        : order.gross != null && order.refunded < order.gross)
+        : !order.refund_requested_at && order.gross != null && order.refunded < order.gross)
     );
   }
 
@@ -531,6 +796,23 @@ export class MarketplacePage implements OnDestroy {
       this.message.set(
         name === 'cancel' ? 'Cancellation scheduled.' : 'Refund request submitted for review.'
       );
+    });
+  }
+
+  apply(input: SellerApplication): Promise<void> {
+    const program = this.store()?.creatorProgram;
+    if (
+      !program ||
+      !canApply(program) ||
+      !this.selling() ||
+      input.terms !== program.terms ||
+      input.revision !== (program.application?.revision ?? 0)
+    )
+      return Promise.resolve();
+    return this.run(async () => {
+      await firstValueFrom(this.api.apply(input));
+      await this.load();
+      this.message.set('Application submitted for operator review.');
     });
   }
 
