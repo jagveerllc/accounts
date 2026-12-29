@@ -203,3 +203,30 @@ original PostgreSQL sequence and lock with existing decisions, preserving old co
 continue to govern their agents. Agent events remain scoped to the owning product and known former agents.
 Turning synchronization off preserves stored holds and stops future changes. Plan a reconciliation before
 changing the instance ID or retiring the queue.
+
+## Test marketplace review
+
+The optional `Administration:ManageMarketplace` switch requires an enabled marketplace with `Live: false`.
+Use it only for a test installation with isolated credentials and a test database. Live delegation is unavailable.
+Add `marketplace` to the comma-separated manifest modules, for example
+`scripts/catalog-review manifest accounts access,catalog,marketplace`. Review the manifest, pin it and
+configure the same explicit permissions in each service. This removes the original Accounts marketplace
+operator routes and controls. Buyer and creator features keep their existing checks.
+
+Grant `marketplace.read` only to finance staff. It includes the same recent orders, audit and queue as the
+previous finance view, including charge references. Grant only the required operations from
+`marketplace.refund`, `marketplace.release`, `marketplace.resolve`, `marketplace.retry`,
+`marketplace.recover`, `marketplace.check` and `marketplace.confirm`.
+The latter recovery and verification forms accept a provider reference. Amounts and destinations always
+come from the original order and provider. Approval requires a second person with the same operation
+permission plus `marketplace.approve`. Both accounts and grants are checked before dispatch.
+`marketplace.reject` ends a request without authorizing payment. Neither the buyer nor seller of an
+identified order may propose or approve a financial decision on it.
+
+Requests expire after 24 hours. Reopen the queue to review the referenced order and current amounts.
+The approval is bound to the exact queue state and Stripe account, installation and mode. An approved
+external action first records a durable dispatch and then uses the existing marketplace operations.
+A confirmation follows success. Replaying a confirmed request with its original ID retrieves the receipt.
+If the provider does not confirm, the same target revision stays fenced. Reconcile the audit and provider
+state before any further decision. Never issue a second payment or clear the audit record to force a retry.
+Marketplace enrollment, live-mode enablement, payout route evidence and fee policy remain deployment decisions.

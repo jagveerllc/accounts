@@ -53,6 +53,7 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
     public DbSet<Account> Accounts => Set<Account>();
 
     public DbSet<CatalogJournalEntry> CatalogJournal => Set<CatalogJournalEntry>();
+    public DbSet<StaffDecision> StaffDecisions => Set<StaffDecision>();
 
     public DbSet<ConnectorGrant> ConnectorGrants => Set<ConnectorGrant>();
     public DbSet<ConnectorRefresh> ConnectorRefreshes => Set<ConnectorRefresh>();
@@ -133,6 +134,8 @@ public sealed partial class AccountsDbContext : DbContext, IAccountsDbContext
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        if (ChangeTracker.Entries<StaffDecision>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Staff decisions are append-only.");
         if (ChangeTracker.Entries<CatalogJournalEntry>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Commercial catalog history is append-only.");
         EnqueueNotificationEmails();

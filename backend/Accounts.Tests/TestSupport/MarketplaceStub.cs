@@ -53,9 +53,11 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     private long InvoiceEnd { get; } = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
     private long PaidAt { get; } = DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeSeconds();
 
+    public Dictionary<string, string?>? ProviderSettings { get; init; }
+
     public BillingSetup Start(TemporaryDatabase? db = null, Action<CatalogOptions>? catalog = null) => BillingSetup.Create(
         extension: catalog,
-        settings: new() { ["Marketplace:Enabled"] = "true", ["Operator:Subjects:0"] = "sub-operator" },
+        settings: new(ProviderSettings ?? []) { ["Marketplace:Enabled"] = "true", ["Operator:Subjects:0"] = "sub-operator" },
         services: services =>
         {
             services.PostConfigure<MarketplaceOptions>(o =>

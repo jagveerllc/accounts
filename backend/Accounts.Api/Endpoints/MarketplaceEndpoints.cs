@@ -2,6 +2,7 @@ using AccessRequest = Jagveer.Platform.Contracts.Accounts.CommerceAccessRequest;
 using CommerceOffer = Jagveer.Platform.Contracts.Accounts.CommerceOffer;
 using Accounts.Api.Auth;
 using Accounts.Application.Abstractions;
+using Accounts.Application.Administration;
 using Accounts.Application.Accounts;
 using Accounts.Application.Billing;
 using Accounts.Application.Catalog;
@@ -40,6 +41,7 @@ public static class MarketplaceEndpoints
             }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
             return;
         }
+        var delegated = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.ManageMarketplace;
         var signed = app.MapGroup("/api/marketplace")
             .RequireAuthorization(AuthenticationSetup.AccountUserPolicy)
             .RequireRateLimiting(RateLimits.Writes)
@@ -50,7 +52,7 @@ public static class MarketplaceEndpoints
         {
             var o = settings.Value;
             var sub = http.User.Sub()!;
-            var admin = operators.Value.IsOperator(sub);
+            var admin = !delegated && operators.Value.IsOperator(sub);
             var enrolled = await store.SellerAsync(sub,ct);
             var allowed = catalog.HasInstanceBindings
                 ? await InstanceMembership.AdmittedAsync(db, catalog, http.AccountId(), ct)
@@ -114,7 +116,7 @@ public static class MarketplaceEndpoints
             await stripe.Cancel(order.Subscription,ct);
             return Results.Ok(new { cancelAtPeriodEnd = true });
         });
-        MapOperator(signed.MapGroup("/operator").AddEndpointFilter(OperatorOnly));
+        if (!delegated) MapOperator(signed.MapGroup("/operator").AddEndpointFilter(OperatorOnly));
         app.MapPost("/v1/commerce/access", async (AccessRequest body,HttpContext http,MarketStore store,
             AppClients clients, IAccountsDbContext db, ProductCatalog catalog, CancellationToken ct) =>
         {

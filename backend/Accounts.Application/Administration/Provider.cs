@@ -10,6 +10,7 @@ public sealed class AdministrationOptions
 {
     public bool Enabled { get; set; }
     public bool ManageAccess { get; set; }
+    public bool ManageMarketplace { get; set; }
     public bool ReviewCatalog => !string.IsNullOrEmpty(Catalog.Environment);
     public string InstanceId { get; set; } = "accounts";
     public string SigningKey { get; set; } = "";
@@ -20,8 +21,8 @@ public sealed class AdministrationOptions
 
     public bool Valid()
     {
-        if (!Enabled) return !ManageAccess;
-        if (!ReviewCatalog && (!ManageAccess || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
+        if (!Enabled) return !ManageAccess && !ManageMarketplace;
+        if (!ReviewCatalog && (!ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];
         return CatalogOptionsValidator.ValidId(InstanceId) && !InstanceId.Contains('_') &&
             Convert.TryFromBase64String(SigningKey, key, out var length) && length >= 32 &&

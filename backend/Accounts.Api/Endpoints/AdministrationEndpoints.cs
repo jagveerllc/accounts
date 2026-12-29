@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
+using Accounts.Application.Commerce;
+using Accounts.Infrastructure.Commerce;
 using Accounts.Application.Accounts;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Stripe;
@@ -47,6 +49,8 @@ internal static class AdministrationEndpoints
             services.AddScoped<IAdministrationResource, MembershipResource>();
             services.AddScoped<IAdministrationResource, EntitlementResource>();
         }
+        if (settings is { Enabled: true, ManageMarketplace: true })
+            services.AddScoped<IAdministrationResource, MarketplaceResource>();
         return services;
     }
 
@@ -65,6 +69,9 @@ internal static class AdministrationEndpoints
     {
         var options = app.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value;
         if (!options.Enabled) return;
+        if (options.ManageMarketplace && app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value
+            is not { Enabled: true, Live: false })
+            throw new InvalidOperationException("Administration marketplace operations require an enabled test marketplace.");
         using var scope = app.Services.CreateScope();
         var resources = scope.ServiceProvider.GetServices<IAdministrationResource>()
             .Select(r => r.Description).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();

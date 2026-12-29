@@ -1,0 +1,173 @@
+using System.Globalization;
+using Accounts.Application.Abstractions;
+using Accounts.Application.Catalog;
+using Accounts.Application.Common;
+using Accounts.Domain.Common;
+using Accounts.Domain.Entitlements;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Accounts.Application.Administration;
+
+/// <summary>Two-person authorization bound to live grants and the exact target state.</summary>
+public abstract class ReviewedResource(IAccountsDbContext db, IOptions<AdministrationOptions> settings,
+    TimeProvider time, AdminResource description) : IAdministrationResource
+{
+    public AdminResource Description => description;
+    protected IAccountsDbContext Database => db;
+    protected DateTime Now => time.GetUtcNow().UtcDateTime;
+    protected virtual bool External => false;
+    private IQueryable<StaffDecision> History => db.StaffDecisions.AsNoTracking().Where(d => d.Resource == Description.Id);
+    protected static DomainException Stale() =>
+        DomainException.Conflict("stale-revision", "Review this target again. The decision or its eligibility has changed.");
+    protected static DomainException Denied() =>
+        DomainException.Forbidden("administration-denied", "This decision requires independent authorized operators.");
+    protected static DomainException Invalid() =>
+        DomainException.Invalid("invalid-decision", "Select an eligible target and provide the requested information.");
+
+    protected static AdminResource Define(string id, string label, string detail, params AdminAction[] actions) =>
+        new(id, label, detail, [new("kind", "Type"), new("target", "Reference"), new("state", "Status"),
+            new("details", "Review"), new("operation", "Action"), new("actor", "Requested by"), new("reason", "Reason")],
+            [.. actions, new("approve", "Approve and apply", "Recheck eligibility and apply this exact request."),
+                new("reject", "Reject", "End this request without applying it.")]);
+
+    protected static AdminItem Row(string id, string revision, string kind, string target, string state,
+        string details, string[] actions, string operation = "", string actor = "", string reason = "") =>
+        new(id, revision, new()
+        {
+            ["kind"] = kind, ["target"] = target, ["state"] = state, ["details"] = details,
+            ["operation"] = operation, ["actor"] = actor, ["reason"] = reason
+        }, actions);
+
+    protected abstract Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct);
+    protected abstract Task<AdminItem> VerifyAsync(string target, string action, string? value,
+        string[] staffIds, CancellationToken ct);
+    protected abstract Task ApplyAsync(StaffDecision request, string approver, CancellationToken ct);
+
+    private static string ReviewId(StaffDecision decision) => decision.Id.ToString("N");
+    private bool Can(AdministrationGrant grant, string action) => grant.Allows(Description.Id + "." + action);
+    private async Task<string> ActorIdAsync(AdministrationGrant grant, CancellationToken ct) =>
+        await db.Accounts.AsNoTracking().Where(a => a.Sub == grant.Subject && a.DeletedAt == null)
+            .Select(a => a.Id).SingleOrDefaultAsync(ct) ?? throw Denied();
+
+    public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct)
+    {
+        if (!Can(grant, "read")) throw Denied();
+        var actor = await ActorIdAsync(grant, ct);
+        query = query?.Trim() ?? "";
+        var offset = 0;
+        if (cursor != null && (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out offset) ||
+            offset > 1_000_000)) throw Invalid();
+        var targets = await TargetsAsync(query, ct);
+        var rows = new List<AdminItem>();
+        var pending = await History.Where(d => d.Stage == "requested" && !History.Any(next => next.Previous == d.Id) &&
+            (query == "" || d.Target == query)).OrderBy(d => d.RecordedAt).ThenBy(d => d.Id).Take(200).ToListAsync(ct);
+        foreach (var entry in pending)
+        {
+            var actions = new List<string>();
+            var target = targets.FirstOrDefault(t => t.Id == entry.Target);
+            var expired = entry.RecordedAt.AddHours(24) <= Now;
+            var eligible = target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
+            if (entry.ActorId != actor && eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
+            if (Can(grant, "reject")) actions.Add("reject");
+            var review = $"{entry.RecordedAt:O} · {entry.Value} · {target?.Values["details"]}";
+            if (review.Length > 2000) actions.Remove("approve");
+            rows.Add(Row(ReviewId(entry), entry.Fingerprint, "Review", target?.Values["target"] ?? entry.Target,
+                expired ? "Expired" : eligible ? "Awaiting independent review" : "Search exact ID or refresh",
+                review.Length > 2000 ? review[..1999] + "…" : review,
+                actions.ToArray(), entry.Action, entry.ActorId, entry.Reason));
+        }
+        rows.AddRange(targets.Select(t => t with { Actions = t.Actions.Where(a => Can(grant, a)).ToArray() }));
+        var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query))
+            .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
+        rows.AddRange(audit.Select(d => Row(ReviewId(d), d.Fingerprint, "Audit", d.Target, d.Stage,
+            $"{d.RecordedAt:O} · {d.Previous:N}", [], d.Action, d.ActorId, d.Reason)));
+        const int size = 20;
+        return new(rows.Skip(offset).Take(size).ToArray(), offset + size < rows.Count
+            ? (offset + size).ToString(CultureInfo.InvariantCulture) : null);
+    }
+
+    public async Task<AdminReceipt> ExecuteAsync(AdministrationGrant grant, string action, AdminChange change, CancellationToken ct)
+    {
+        if (!Can(grant, "read") || !Can(grant, action)) throw Denied();
+        if (Description.Actions.SingleOrDefault(a => a.Id == action)?.Accepts(change.Values) != true ||
+            change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) || change.Reason.Length > 500)
+            throw Invalid();
+        var fingerprint = CatalogProposal.Digest(new { grant.Subject, Description.Id, action, change });
+        var outcome = await db.RetryTransactionAsync(async (_, token) =>
+        {
+            var actor = await ActorIdAsync(grant, token);
+            var replay = await db.StaffDecisions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == change.RequestId, token);
+            if (replay != null)
+            {
+                if (replay.Fingerprint != fingerprint || replay.Resource != Description.Id || replay.ActorId != actor)
+                    throw Stale();
+                if (replay.Stage == "dispatch" && !await History.AnyAsync(d =>
+                        d.Previous == replay.Id && d.Stage == "confirmed", token)) throw Stale();
+                return (Decision: replay, Dispatch: false);
+            }
+
+            var stage = "requested";
+            var target = change.ItemId;
+            var revision = change.Revision;
+            var value = change.Values?.Values.SingleOrDefault();
+            var operation = action;
+            StaffDecision? source = null;
+            if (action is "approve" or "reject")
+            {
+                if (!Guid.TryParseExact(change.ItemId, "N", out var id)) throw Invalid();
+                source = await History.SingleOrDefaultAsync(d => d.Id == id && d.Stage == "requested", token) ?? throw Stale();
+                if (source.Fingerprint != change.Revision || await History.AnyAsync(d => d.Previous == source.Id, token))
+                    throw Stale();
+                stage = action == "reject" ? "rejected" : External ? "dispatch" : "approved";
+                (operation, target, revision, value) = (source.Action, source.Target, source.Revision, source.Value);
+            }
+            if (stage != "rejected")
+            {
+                if (source != null)
+                {
+                    if (source.ActorId == actor || !Can(grant, source.Action)) throw Denied();
+                    if (source.RecordedAt.AddHours(24) <= Now) throw Stale();
+                    var author = await db.Accounts.AsNoTracking().Where(a => a.Id == source.ActorId && a.DeletedAt == null)
+                        .Select(a => a.Sub).SingleOrDefaultAsync(token);
+                    if (author == null || settings.Value.For(author) is not { } prior || !Can(prior, operation))
+                        throw Denied();
+                }
+                if (!External) await db.LockProfilesAsync(token);
+                var item = await VerifyAsync(target, operation, value, source == null ? [actor] : [actor, source.ActorId], token);
+                if (item.Id != target || item.Revision != revision || !item.Actions.Contains(operation)) throw Stale();
+                if (External && await History.AnyAsync(e => e.Stage == "dispatch" &&
+                    e.Target == target && e.Revision == revision, token)) throw Stale();
+            }
+
+            var entry = new StaffDecision
+            {
+                Id = change.RequestId, Previous = source?.Id, Resource = Description.Id, ActorId = actor,
+                Action = operation, Stage = stage, Target = target, Revision = revision, Value = value,
+                Reason = change.Reason, Fingerprint = fingerprint, RecordedAt = Now
+            };
+            db.StaffDecisions.Add(entry);
+            await db.SaveChangesAsync(token);
+            if (stage == "approved") await ApplyAsync(source!, actor, token);
+            return (Decision: entry, Dispatch: stage == "dispatch");
+        }, ct);
+        var saved = outcome.Decision;
+        if (outcome.Dispatch)
+        {
+            // Never hold an EF transaction over a payment call. Unknown outcomes require reconciliation.
+            await ApplyAsync(saved, saved.ActorId, ct);
+            db.StaffDecisions.Add(new StaffDecision
+            {
+                Id = Guid.NewGuid(), Previous = saved.Id, Resource = saved.Resource, ActorId = saved.ActorId,
+                Action = saved.Action, Stage = "confirmed", Target = saved.Target, Revision = saved.Revision,
+                Reason = "Provider operation confirmed", Fingerprint = fingerprint, RecordedAt = Now
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        return new(change.RequestId, "applied", saved.Stage switch
+        {
+            "requested" => "Submitted for independent approval.", "rejected" => "Request rejected.",
+            _ => "Reviewed operation applied."
+        }, saved.Fingerprint);
+    }
+}
