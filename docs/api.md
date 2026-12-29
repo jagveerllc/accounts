@@ -709,6 +709,13 @@ With local moderation, one queue takes the reports of every app (saas-design.md 
 reads what to hide and what to show again. It keeps no reports, moderators or appeals of its own. Any app's service
 client may call both ([Service clients](#service-clients-v1)).
 
+### `POST /v1/workspaces/independence`
+
+A registered app service can check a reporter or reviewer's `subject` against one known
+`ownerSubject` or `workspaceId`. The response contains only the boolean `independent`.
+Unknown or deleted subjects or owners, missing workspaces and current members of the owner's
+workspace return false. Unregistered service clients receive `403 unknown-client`.
+
 ### `POST /v1/reports`
 
 ```json

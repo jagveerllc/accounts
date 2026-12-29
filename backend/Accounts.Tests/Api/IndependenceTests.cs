@@ -14,6 +14,10 @@ public class IndependenceTests
         var owner = new TestUser(factory, "Owner");
         await viewer.MeAsync();
         await owner.MeAsync();
+        using var unregistered = factory.ClientFor(TestTokens.Service("unknown-service"));
+        var denied = await unregistered.PostJsonAsync("/v1/workspaces/independence",
+            new { subject = viewer.Sub, ownerSubject = owner.Sub }, HttpStatusCode.Forbidden);
+        denied.Code().Should().Be("unknown-client");
         using var app = factory.ClientFor(TestTokens.Service("caxadia-service"));
         async Task<bool> Check(string subject, string? ownerSubject, string? workspaceId = null) =>
             (await app.PostJsonAsync("/v1/workspaces/independence",
