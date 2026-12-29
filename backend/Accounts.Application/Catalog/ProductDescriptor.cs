@@ -40,9 +40,9 @@ public sealed record ProductDescriptor
         element.Deserialize<Dictionary<string, ProductDescriptor>>(Json)
         ?? throw new InvalidDataException("ProductDescriptors must be a map of product descriptors.");
 
-    // Reserve the Administration client, service issuer and API audience alongside the platform names.
+    // Reserve what Administration and Support are called in tokens and settings alongside the platform names.
     internal static bool ValidName(string key, string product) =>
-        key is not ("administrator" or "administration" or "administration-api") && InstanceNames.IsValid(key, product);
+        key is not ("administrator" or "administration" or "administration-api" or "support" or "support-api") && InstanceNames.IsValid(key, product);
 
     internal IEnumerable<string> Errors(string key)
     {

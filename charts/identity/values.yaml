@@ -201,6 +201,11 @@ realm:
     accountCenter:
       appUrls: []
       callbackPath: /auth/callback
+  # Administration, a separate and optional service (identity/README.md, "Administration"). Each origin turns on its client: the
+  # operators' console, which asks for a password and an authenticator app each time, and sign-in at Support, its public site.
+  administration:
+    consoleUrl: "" # e.g. https://admin.example.com
+    supportUrl: "" # e.g. https://support.example.com
   google:
     # Sign in with Google. Needs clientId and the google-client-secret key,
     # which Keycloak reads from its vault (never stored in the realm).

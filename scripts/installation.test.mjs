@@ -456,7 +456,7 @@ test('the installer, the realm scripts and the identity chart refuse the same in
   const names = text => text.match(/[a-z][a-z-]+/g).sort();
   const installer = names(file('scripts/instances.mjs').match(/reserved = new Set\(\(([^)]+)\)/)[1]);
   assert.ok(installer.includes('keycloak'));
-  for (const id of ['administrator', 'administration', 'administration-api']) {
+  for (const id of ['administrator', 'administration', 'administration-api', 'support', 'support-api']) {
     assert.ok(installer.includes(id));
     const input = pair('arxtic');
     input.instances[id] = input.instances.second;
@@ -470,6 +470,7 @@ test('the installer, the realm scripts and the identity chart refuse the same in
 test('optional independent Administration and Support deployment carries no app or provider secrets', () => {
   const input = example();
   assert.equal(build(input)['administration.values.json'], undefined);
+  assert.equal(build(input)['identity.values.json'].realm.administration, undefined);
   const admin = input.administration = {
     operatorOrigin: 'https://operators.example.org', supportOrigin: 'https://help.example.org',
     internalOrigin: 'https://operations.internal.example.org', fallbackEmail: 'help@example.org',
@@ -484,12 +485,30 @@ test('optional independent Administration and Support deployment carries no app 
   assert.equal(support.Support.MemberClientId, 'support');
   assert.equal(support.Support.FallbackEmail, admin.fallbackEmail);
   assert.deepEqual(support.Support.Queues.map(q => q.Id), ['general', ...idsOf(input)]);
+  // Both ways to install turn on the realm's clients at the same origins.
+  const realm = value => ({ values: build(value)['identity.values.json'].realm.administration,
+    variables: build(value)['compose.json'].services['configure-identity'].environment });
+  assert.deepEqual(realm(input).values, { consoleUrl: admin.operatorOrigin, supportUrl: admin.supportOrigin });
+  assert.equal(realm(input).variables.ADMINISTRATOR_ENABLED, 'true');
+  assert.equal(realm(input).variables.ADMINISTRATOR_REDIRECT_URIS, JSON.stringify([admin.operatorOrigin + '/']));
+  assert.equal(realm(input).variables.SUPPORT_ROOT_URL, admin.supportOrigin);
+  const values = files['administration.values.json'];
+  assert.deepEqual(values.support, { enabled: true, hostnames: ['help.example.org'] });
+  assert.deepEqual(values.httpRoute.hostnames, ['operators.example.org']);
+  assert.equal(values.backend.image.digest, admin.digest);
+  assert.equal(values.config.administration.authority, input.identityOrigin + '/realms/jagveer');
+  assert.deepEqual(values.config.support.queues[0], { id: 'general', name: 'General support', reviewers: admin.reviewers,
+    specialists: admin.specialists, custodians: admin.custodians });
+  assert.equal(values.config.support.public, undefined);
   const hidden = structuredClone(input);
   for (const instance of Object.values(hidden.instances)) instance.listed = false;
   const publicQueues = build(hidden)['administration-support.template.json'].Support.Queues;
   assert.deepEqual(publicQueues, [{ Id: 'general', Name: 'General support' }]);
   assert.deepEqual(build(hidden)['administration-support.template.json'].Support.HistoryOnly, idsOf(input));
+  assert.deepEqual(build(hidden)['administration.values.json'].config.support.historyOnly, idsOf(input));
   hidden.administration.memberSignIn = false;
+  assert.deepEqual(realm(hidden).values, { consoleUrl: admin.operatorOrigin, supportUrl: '' });
+  assert.equal(realm(hidden).variables.SUPPORT_ENABLED, undefined);
   assert.equal(build(hidden)['administration-support.template.json'].Support.HistoryOnly, undefined);
   for (const config of [
     { links: { support: admin.internalOrigin + '/secret' } },
@@ -502,11 +521,12 @@ test('optional independent Administration and Support deployment carries no app 
   assert.doesNotMatch(JSON.stringify(support), /first-reviewer|operators.example|internal.example|assword|erviceKey/);
   assert.equal(files['administration-operator.template.json'].Support.Queues[0].Specialists.length, 2);
   assert.equal(files['operations.json'].administration.clients.length, 2);
+  assert.deepEqual(services['administration-operator'].ports, ['127.0.0.1:5290:8080', '127.0.0.1:5292:8081']);
   assert.equal(files['operations.json'].backups.administration.database, 'administration');
   for (const name of ['migrate', 'operator', 'support']) {
     const job = services['administration-' + name];
     assert.equal(job.volumes[0].source, './secrets/administration-' + name + '.json');
-    assert.equal(job.image, files['administration.values.json'].image);
+    assert.equal(job.image, input.images.registry + '/images/administration-backend@' + admin.digest);
     assert.equal(job.environment.ADMINISTRATION_SURFACE, name === 'support' ? 'support' : 'operator');
     assert.deepEqual(job.networks, ['administration-' + name]);
   }

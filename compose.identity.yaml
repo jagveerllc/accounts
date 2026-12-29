@@ -128,6 +128,8 @@ services:
       # Never delete client scope mappings that aren't in the file (Keycloak's
       # own, such as the account console's).
       IMPORT_MANAGED_CLIENTSCOPEMAPPING: no-delete
+      # Nor a sign-in flow that somebody made by hand.
+      IMPORT_MANAGED_AUTHENTICATIONFLOW: no-delete
       # Set to "false" to re-apply files that haven't changed.
       IMPORT_CACHE_ENABLED: ${IMPORT_CACHE_ENABLED:-true}
       # --- Realm values (identity/README.md lists them all) ---
@@ -152,6 +154,15 @@ services:
       ACCOUNT_CENTER_ROOT_URL: http://localhost:8080
       ACCOUNT_CENTER_REDIRECT_URIS: '["http://localhost:4200/auth/callback","http://localhost:8080/auth/callback"]'
       ACCOUNT_CENTER_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:8080/
+      # Administration beside this checkout: its web app from npm start, or the built one (its docs/self-hosting.md).
+      ADMINISTRATOR_ENABLED: "true"
+      ADMINISTRATOR_ROOT_URL: http://localhost:5290
+      ADMINISTRATOR_REDIRECT_URIS: '["http://localhost:4200/","http://localhost:5290/"]'
+      ADMINISTRATOR_POST_LOGOUT_REDIRECT_URIS: http://localhost:4200/##http://localhost:5290/
+      SUPPORT_ENABLED: "true"
+      SUPPORT_ROOT_URL: http://localhost:5291
+      SUPPORT_REDIRECT_URIS: '["http://localhost:4201/","http://localhost:5291/"]'
+      SUPPORT_POST_LOGOUT_REDIRECT_URIS: http://localhost:4201/##http://localhost:5291/
       # Google sign-in needs a real OAuth client; it stays off in development
       # unless you set both, and put the client secret in the vault file
       # jagveer_google-client-secret.

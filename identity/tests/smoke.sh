@@ -20,6 +20,8 @@
 #      or a session for an address before its owner has confirmed it;
 #   d. re-running the realm configuration changes nothing (when
 #      RERUN_CONFIG_CLI is set to a command that re-runs it);
+#   e. operators sign in to Administration with a password and an authenticator
+#      app each time, whatever session they have; Support's tokens name nobody;
 #   plus the common-password list, admin rights (accounts-admin can't map
 #   roles; no human holds a realm-management role), the audit trail and the
 #   realm settings.
@@ -27,6 +29,7 @@
 # Environment (defaults match compose.identity.yaml):
 #   KEYCLOAK_URL                  http://localhost:8280
 #   APP_REDIRECT_URI              a redirect URI registered for every browser client
+#   CONSOLE_REDIRECT_URI, SUPPORT_REDIRECT_URI  the same for administrator and support
 #   *_SERVICE_CLIENT_SECRET, ACCOUNTS_ADMIN_CLIENT_SECRET
 #   KEYCLOAK_ADMIN_CLIENT_ID/_SECRET  master realm admin, for the admin rights,
 #                                 settings and idempotency checks (skipped when empty)
@@ -39,6 +42,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/lib.sh"
 
 : "${APP_REDIRECT_URI:=http://localhost:8080/auth/callback}"
+: "${CONSOLE_REDIRECT_URI:=http://localhost:5290/}"
+: "${SUPPORT_REDIRECT_URI:=http://localhost:5291/}"
 : "${ARXTIC_SERVICE_CLIENT_SECRET:=dev-arxtic-service-secret}"
 : "${BIOSTOX_SERVICE_CLIENT_SECRET:=dev-biostox-service-secret}"
 : "${CAXADIA_SERVICE_CLIENT_SECRET:=dev-caxadia-service-secret}"
@@ -204,6 +209,70 @@ check "userinfo has no workspaces claim" "$userinfo" '(has("workspaces") | not) 
 tokens=$(user_tokens account-center "$APP_REDIRECT_URI" "$email" smoke-test-password)
 check "account-center: aud is only account-center, no workspaces claim" \
   "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" '.aud == "account-center" and (has("workspaces") | not)'
+
+echo "# Administration"
+tokens=$(user_tokens support "$SUPPORT_REDIRECT_URI" "$email" smoke-test-password)
+check "support: aud is only support-api, and neither a name nor an address" \
+  "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" '.aud == "support-api" and .sub != null
+    and ([has("email", "name", "preferred_username", "workspaces")] | any | not)'
+# An operator of their own: with an authenticator app every sign-in with a password asks for its code.
+operator="operator-$(openssl rand -hex 4)@example.com"
+created_users+=("$(create_user "$operator")")
+# totp SECRET [STEPS]: the code of an authenticator app, now or STEPS periods of 30 seconds later.
+totp() {
+  local counter hash offset
+  counter=$(printf '%016x' "$(($(date +%s) / 30 + ${2:-0}))")
+  # shellcheck disable=SC2059 # the counter's bytes
+  hash=$(printf "$(sed 's/../\\x&/g' <<<"$counter")" | openssl dgst -sha1 -mac HMAC -macopt "key:$1" | sed 's/.* //')
+  offset=$((16#${hash:39:1} * 2))
+  printf '%06d' "$(((16#${hash:offset:8} & 0x7fffffff) % 1000000))"
+}
+# Someone who is signed in to an app, in the same browser.
+pkce_start chaox "$APP_REDIRECT_URI"
+session=$COOKIE_JAR
+browser_post "$(html_form_action "$(browser_get "$AUTH_URL")" kc-form-login)" \
+  "username=$operator" "password=smoke-test-password" "credentialId=" >/dev/null
+# console_password: opens the console's sign-in with that session and sends the password; prints what follows.
+console_password() {
+  local page action
+  pkce_start administrator "$CONSOLE_REDIRECT_URI"
+  rm -f "$COOKIE_JAR"
+  COOKIE_JAR=$session
+  page=$(browser_open "$AUTH_URL")
+  action=$(html_form_action "$page" kc-form-login) || return 1
+  browser_follow "$(browser_post "$action" "username=$operator" "password=smoke-test-password" "credentialId=")"
+}
+# The two sign-ins run in this shell, which keeps CODE_VERIFIER.
+result=$(mktemp)
+if console_password >"$result" && action=$(html_form_action "$(<"$result")" kc-totp-settings-form); then
+  ok "administrator: an app's session doesn't count, and without an authenticator app the password leads to setting one up"
+  secret=$(grep -o 'name="totpSecret" value="[^"]*"' "$result" | cut -d'"' -f4)
+  browser_follow "$(browser_post "$action" "totp=$(totp "$secret")" "totpSecret=$secret" "userLabel=smoke")" >"$result"
+  tokens=$(exchange_code administrator "$CONSOLE_REDIRECT_URI" "$(<"$result")")
+  check "administrator: aud is only administration-api, level 2, a sign-in time, no address, roles or workspaces" \
+    "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" '.aud == "administration-api" and .acr == "2"
+      and (.auth_time | type) == "number" and .sub != null
+      and ([has("email", "workspaces", "realm_access", "resource_access")] | any | not)'
+  refreshed=$(curl -fsS "$(oidc_url)/token" -d grant_type=refresh_token -d client_id=administrator \
+    --data-urlencode "refresh_token=$(jq -r .refresh_token <<<"$tokens")")
+  check "administrator: a refresh keeps the level and the time of the sign-in" \
+    "$(jq -cn --argjson a "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" \
+      --argjson b "$(jwt_payload "$(jq -r .access_token <<<"$refreshed")")" '[$a, $b]')" \
+    '.[0].auth_time == .[1].auth_time and .[1].acr == "2"'
+  if console_password >"$result" && action=$(html_form_action "$(<"$result")" kc-otp-login-form); then
+    ok "administrator: the next sign-in asks for the password and the code again"
+    check "administrator: a wrong code doesn't get in" \
+      "$(jq -Rs . <<<"$(browser_follow "$(browser_post "$action" "otp=000000")")")" 'contains("kc-otp-login-form")'
+  else
+    not_ok "administrator: the next sign-in asks for the password and the code again"
+  fi
+else
+  not_ok "administrator: an app's session doesn't count, and without an authenticator app the password leads to setting one up"
+fi
+pkce_start administrator "$CONSOLE_REDIRECT_URI"
+check "administrator: the page has the console's own theme, without Google and new accounts" "$(jq -Rs . <<<"$(browser_get "$AUTH_URL")")" \
+  'contains("/login/administration/css/administration.css") and contains("Sign in to Administration")'
+rm -f "$COOKIE_JAR" "$session" "$result"
 
 echo "# Refresh tokens"
 tokens=$(user_tokens chaox "$APP_REDIRECT_URI" "$email" smoke-test-password)

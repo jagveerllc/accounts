@@ -119,6 +119,9 @@ spec:
               value: no-delete
             - name: IMPORT_MANAGED_CLIENTSCOPEMAPPING
               value: no-delete
+            # Nor a sign-in flow that somebody made by hand.
+            - name: IMPORT_MANAGED_AUTHENTICATIONFLOW
+              value: no-delete
             {{- if hasKey $r "instances" }}
             # An omitted client is never authorization to delete identities.
             - name: IMPORT_MANAGED_CLIENT
@@ -146,6 +149,13 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "identity.realm.clientEnv" (dict "prefix" "ACCOUNT_CENTER" "client" $r.clients.accountCenter) | trim | nindent 12 }}
+            {{- range $prefix, $url := dict "ADMINISTRATOR" $r.administration.consoleUrl "SUPPORT" $r.administration.supportUrl }}
+            {{- with $url }}
+            - name: {{ $prefix }}_ENABLED
+              value: "true"
+            {{- include "identity.realm.clientEnv" (dict "prefix" $prefix "client" (dict "appUrls" (list .) "callbackPath" "/")) | trim | nindent 12 }}
+            {{- end }}
+            {{- end }}
             {{- include "identity.realm.secretEnv" . | trim | nindent 12 }}
             - name: GOOGLE_ENABLED
               value: {{ $r.google.enabled | quote }}

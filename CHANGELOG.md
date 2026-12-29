@@ -13,6 +13,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
   prices and the marketplace, each delegated by its own setting and approved by a second person. All of it is off by default.
 - **Reports, appeals and bug reports can move to Support**, Administration's public site. Accounts forwards reports about profiles and agents
   with a copy of what the person saw, and emails reviewers and everybody concerned about their cases.
+- **The sign-in realm has Administration's operators in it** ([sign-in service](identity/README.md)): chart `realm.administration` adds the console's and
+  Support's clients. The console asks for a password and an authenticator app each time, whatever the session. Off by default.
 - One person who runs an installation alone can approve their own requests with `Administration:SoleOperator`, except about themselves, prices
   and the marketplace.
 - `Operator:Unlimited` may also name operators of `Administration:Grants`.

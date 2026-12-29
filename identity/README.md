@@ -6,7 +6,7 @@ Ayrport, Biostox, Caxadia, Chaox and Xygnal. This directory has everything Keycl
 | Path | What |
 |---|---|
 | `Dockerfile` | The `accounts-keycloak` image: Keycloak optimized for PostgreSQL, health and metrics on port 9000, themes and realm files baked in, runs as uid 1000 |
-| `themes/` | Login themes: `jagveer`, which extends Keycloak's `keycloak.v2` with the apps' UI kit (surfaces, Inter and Space Grotesk, inputs, buttons; `css/jagveer.css`) and the neutral Jagveer accent, and `arxtic`, `ayrport`, `biostox`, `caxadia`, `chaox` and `xygnal`, which only swap the logo and accent colours (`css/accent.css`), copied from the shared packages, and a few messages. `ayrport` also has a look of its own (`css/ayrport.css`), like its app |
+| `themes/` | Login themes: `jagveer`, which extends Keycloak's `keycloak.v2` with the apps' UI kit (surfaces, Inter and Space Grotesk, inputs, buttons; `css/jagveer.css`) and the neutral Jagveer accent, and `arxtic`, `ayrport`, `biostox`, `caxadia`, `chaox` and `xygnal`, which only swap the logo and accent colours (`css/accent.css`), copied from the shared packages, and a few messages. `ayrport` also has a look of its own (`css/ayrport.css`), like its app. `administration` is the operators' sign-in: the `jagveer` look, without Google and new accounts |
 | `realm/jagveer.yaml` | The realm as code, applied by keycloak-config-cli. Every host and client secret is an environment variable; the Google and SMTP secrets come from Keycloak's vault |
 | `realm/scripts/` | Run around keycloak-config-cli. Before: `prepare.sh` checks the secrets (`check-secrets.sh` refuses unsafe ones) and writes the realm, with an installation's own instances when it names them (`instances.sh`). After: `admin-permissions.sh` gives `accounts-admin` its fine-grained admin permissions |
 | `dev/` | Development accounts and vault files, only for `compose.identity.yaml` |
@@ -206,6 +206,8 @@ The smoke tests create and delete their own accounts. They check:
   and nobody can change the address of their account;
 - `accounts-admin` can't map roles or impersonate, no account holds a
   `realm-management` role, and the Admin API write is in the admin events;
+- the operators' sign-in asks for a password and an authenticator app's code each
+  time, whatever session the browser has, and Support's tokens name nobody;
 - the realm settings, and that re-applying the realm changes nothing.
 
 ## The realm
@@ -244,6 +246,8 @@ no effect.
 | `arxtic-service`, `biostox-service`, `caxadia-service`, `chaox-service`, `ayrport-service`, `xygnal-service` | confidential, client credentials only | The apps' servers calling the control plane's service API (`/v1`) |
 | `accounts-admin` | confidential, client credentials only | The control plane: reads `REGISTER` and `LOGIN` events and writes the `workspaces_*` attributes through the Admin API |
 | `accounts-api` | bearer-only | The control plane API as a resource server, the audience of the apps' service clients |
+| `administrator` | public, authorization code with PKCE S256, off by default | The operators' console of [Administration](#administration). Login theme `administration` |
+| `support` | public, authorization code with PKCE S256, off by default | Sign-in at Support, Administration's public site. Login theme `jagveer` |
 
 Keycloak's own `account`, `account-console`, `admin-permissions`, `broker`,
 `realm-management` and `security-admin-console` clients are unchanged;
@@ -256,6 +260,8 @@ What each client's tokens carry:
 | `arxtic`, `ayrport`, `biostox`, `caxadia`, `chaox`, `xygnal` | its own client ID | none (full scope off) | `basic acr web-origins profile email`; no optional scopes | `workspaces`, `<client>-audience`; `caxadia` also `caxadia-actor` (hardcoded claim `caxadia_actor: "human"`, access tokens only) |
 | `account-center` | `account-center` only | none | `basic acr web-origins profile email`; no optional scopes | `account-center-audience` |
 | the six `<app>-service` clients | `accounts-api` | none | `basic service_account` | `accounts-api-audience` |
+| `administrator` | `administration-api` only | none | `basic acr web-origins`; no optional scopes | `administration-api-audience` |
+| `support` | `support-api` only | none | `basic web-origins`; no optional scopes | `support-api-audience` |
 | `accounts-admin` | `realm-management` and the realm's Admin API URL (`<host>/admin/realms/jagveer`) | `realm-management`: `query-users`, `view-events` | `basic roles service_account kc-admin-api` | none (`kc-admin-api` adds the Admin API audience) |
 
 The control plane takes the app from the service client's name (`azp`), and lets it act for that app only.
@@ -328,6 +334,23 @@ client, which is why a separate script (Keycloak's `kcadm.sh`) applies it.
   for deletion (`POST /api/account/delete`) so workspace ownership and
   billing checks run first and the products can process the deletion.
 
+### Administration
+
+Administration is a separate, optional service: a console for the people who run the installation, and Support, a public
+site. Its two clients are off until `ADMINISTRATOR_ENABLED` and `SUPPORT_ENABLED` are `true` (in the chart: an origin in
+`realm.administration.consoleUrl` and `realm.administration.supportUrl`).
+
+- **`administrator` has a sign-in flow of its own**, `administrator`: a password (level 1), then an authenticator app's code
+  (level 2). Neither accepts an earlier sign-in, so the session of an app is never enough, and Google isn't offered. The tokens
+  say `acr: "2"`, which the console's API requires, with the time of the sign-in.
+- **Nobody is an operator through the realm.** Everyone with an account can sign in there. The console refuses each subject that its
+  own settings don't name.
+- **An operator who has no authenticator app yet sets one up at the first sign-in**, after the password. Do that before the console's
+  settings name the subject, so that nobody who only knows the password can do it first. From then on the ordinary sign-in with a
+  password asks for the code too.
+- **An operator who signs in with Google has no password.** "Forgot password?" on the sign-in page sets one.
+- **`support` gives a token that names nobody**: the subject, and neither a name, an address nor the workspaces.
+
 ### Environment variables
 
 keycloak-config-cli substitutes these into `realm/jagveer.yaml`. A variable
@@ -343,6 +366,8 @@ before keycloak-config-cli runs.
 | `ARXTIC_REDIRECT_URIS` | | JSON list of redirect URIs, e.g. `["https://arxtic.example.com/auth/callback"]` |
 | `ARXTIC_POST_LOGOUT_REDIRECT_URIS` | | Post-logout redirect URIs separated by `##`, e.g. `https://arxtic.example.com/` |
 | `BIOSTOX_*`, `CAXADIA_*`, `CHAOX_*`, `AYRPORT_*`, `XYGNAL_*`, `ACCOUNT_CENTER_*` | | The same three for `ayrport`, `biostox`, `caxadia`, `chaox`, `xygnal` and `account-center` |
+| `ADMINISTRATOR_ENABLED`, `SUPPORT_ENABLED` | `false` | The two clients of [Administration](#administration) |
+| `ADMINISTRATOR_*`, `SUPPORT_*` | empty | The same three for them, needed with `true`. The redirect URI is the origin with a slash |
 | `ARXTIC_SERVICE_CLIENT_SECRET` | | Secret of `arxtic-service` |
 | `BIOSTOX_SERVICE_CLIENT_SECRET` | | Secret of `biostox-service` |
 | `CAXADIA_SERVICE_CLIENT_SECRET` | | Secret of `caxadia-service` |
@@ -384,6 +409,7 @@ it needs:
   deletes Keycloak's own client scopes and client scope mappings that aren't in
   the file. The file repeats the account console's mapping in case they're
   missing;
+- `IMPORT_MANAGED_AUTHENTICATIONFLOW=no-delete`, for the same reason: the file has only the operators' flow;
 - `IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY=false`, so each file keeps its own
   checksum and unchanged files are skipped. `IMPORT_CACHE_ENABLED=false` forces
   a full re-apply.

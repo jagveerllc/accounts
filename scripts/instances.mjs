@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { bundled } from './deployment-profiles.mjs';
 
-const reserved = new Set(('account account-center account-console accounts accounts-api accounts-admin administrator administration administration-api admin-cli admin-permissions ' +
+const reserved = new Set(('account account-center account-console accounts accounts-api accounts-admin administrator administration administration-api support support-api admin-cli admin-permissions ' +
   'keycloak realm smtp-from broker realm-management security-admin-console master identity all-apps credit on-demand constructor prototype ' +
   'web api configure-identity configure-admin check-clients').split(' '));
 const hex = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -173,7 +173,7 @@ export function validateRegistry(input, profiles = bundled) {
       failDuplicate(origins, origin, 'origin');
       failDuplicate(hosts, url(origin).hostname, 'Administration host');
     }
-    check(!ids.some(id => ['administrator', 'administration-api', 'support', 'support-api', 'general', 'administration-operator', 'administration-migrate', 'administration-support'].includes(id) ||
+    check(!ids.some(id => ['general', 'administration-operator', 'administration-migrate', 'administration-support'].includes(id) ||
       hosts.has(url(input.instances[id].origin).hostname)), 'Administration client or host collision');
     check(reviewers.length <= 100 && ![operatorOrigin, internalOrigin].includes(url(source).origin),
       'Invalid Administration reviewers or source URL');
@@ -186,6 +186,7 @@ export function validateRegistry(input, profiles = bundled) {
     check(!privateHosts.includes(url(source).hostname), 'Private Administration source link');
     ports.add(5290);
     ports.add(5291);
+    ports.add(5292);
   }
   for (const link of Object.values(input.links)) url(link);
   // Accounts reads installation-wide brand and locale even when every app overrides them.

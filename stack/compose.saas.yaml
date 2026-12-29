@@ -362,6 +362,7 @@ services:
       IMPORT_BEHAVIORS_CHECKSUMWITHCACHEKEY: "false"
       IMPORT_MANAGED_CLIENTSCOPE: no-delete
       IMPORT_MANAGED_CLIENTSCOPEMAPPING: no-delete
+      IMPORT_MANAGED_AUTHENTICATIONFLOW: no-delete
       IMPORT_CACHE_ENABLED: "true"
       # --- Realm values (identity/README.md lists them all) ---
       ARXTIC_ROOT_URL: http://localhost:${ARXTIC_PORT:-18610}
