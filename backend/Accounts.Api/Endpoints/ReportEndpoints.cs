@@ -25,6 +25,7 @@ public static class ReportEndpoints
     public static void MapReportEndpoints(this IEndpointRouteBuilder app)
     {
         var apps = app.MapGroup("/v1").RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Reports");
+        apps.MapIndependence();
         apps.MapPost("/reports", async (SubmitReportRequest body, HttpContext http, AppClients clients, IMediator mediator, CancellationToken ct) =>
         {
             var report = await mediator.Send(
