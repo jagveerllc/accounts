@@ -45,6 +45,33 @@ public sealed class AdministrationGrant
     public string[] MemberInstances { get; set; } = [];
     public string[] GrantInstances { get; set; } = [];
     public bool Allows(string capability) => Permissions.Contains(capability, StringComparer.Ordinal);
+    internal string? ResourceGrantsDigest { get; private init; }
+    private string[]? Assignments { get; init; }
+
+    // A reviewer exclusion applies if either authority assigns the role, even if the
+    // other withholds permission to act. Only the intersection may authorize an action.
+    public bool Assigned(string capability) => (Assignments ?? Permissions).Contains(capability, StringComparer.Ordinal);
+
+    public AdministrationGrant? Delegated(string capability, string? actions, string? digest)
+    {
+        if (actions is not { Length: > 0 } || digest is not { Length: 64 } ||
+            !digest.All(char.IsAsciiHexDigitLower)) return null;
+        var prefix = capability[..(capability.IndexOf('.') + 1)];
+        var names = actions.Split(' ');
+        if (names.Length > 17 || names.Any(n => n.Length is 0 or > 63 || !char.IsAsciiLetterLower(n[0]) ||
+                n.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-')) ||
+            names.Distinct(StringComparer.Ordinal).Count() != names.Length) return null;
+        var signed = names.Select(name => prefix + name).ToArray();
+        var effective = Permissions.Intersect(signed, StringComparer.Ordinal).ToArray();
+        if (!effective.Contains(prefix + "read") || !effective.Contains(capability)) return null;
+        return new()
+        {
+            Subject = Subject, Permissions = effective,
+            MemberInstances = MemberInstances, GrantInstances = GrantInstances,
+            Assignments = Permissions.Union(signed, StringComparer.Ordinal).ToArray(),
+            ResourceGrantsDigest = digest
+        };
+    }
 }
 
 public sealed class CatalogReviewOptions

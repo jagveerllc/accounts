@@ -31,7 +31,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private readonly LiveMarketplaceApproval? _approval = options.Value.LiveMarketplace;
     protected override bool External => true;
     protected override bool CanPropose(AdministrationGrant grant) =>
-        !policy.Value.Live || !grant.Allows("marketplace.approve");
+        !policy.Value.Live || !grant.Assigned("marketplace.approve");
 
     public static AdminResource Describe(LiveMarketplaceApproval? live)
     {

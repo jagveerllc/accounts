@@ -3,13 +3,20 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Accounts.Application.Administration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Accounts.Tests.TestSupport;
 
-internal sealed class ProviderRequests(HttpClient client)
+internal sealed class ProviderRequests(AccountsApiFactory factory)
 {
+    private readonly HttpClient client = factory.CreateClient();
+    public Dictionary<string, string[]> ConsoleGrants { get; } = factory.Services
+        .GetRequiredService<IOptions<AdministrationOptions>>().Value.Grants
+        .ToDictionary(g => g.Subject, g => g.Permissions.ToArray());
+    public bool IncludeGrants { get; set; } = true;
     private const string Root = "/internal/administration/v1";
     private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
     private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -63,6 +70,17 @@ internal sealed class ProviderRequests(HttpClient client)
             ["instance"] = "accounts", ["capability"] = signedCapability ?? permission
         };
         if (Pin != null) claims["manifest_sha256"] = Pin;
+        if (IncludeGrants && permission != "manifest")
+        {
+            var prefix = parts[0] + ".";
+            var grants = ConsoleGrants.OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new
+            {
+                Subject = g.Key, Actions = g.Value.Where(p => p.StartsWith(prefix, StringComparison.Ordinal))
+                    .Select(p => p[prefix.Length..]).Order(StringComparer.Ordinal).ToArray()
+            }).Where(g => g.Actions.Length > 0).ToArray();
+            claims["resource_permissions"] = string.Join(' ', grants.FirstOrDefault(g => g.Subject == actor)?.Actions ?? []);
+            claims["resource_grants_sha256"] = Hash(JsonSerializer.SerializeToUtf8Bytes(new { pin = Pin, prefix, grants }));
+        }
         if (command != null)
         {
             var body = JsonSerializer.SerializeToUtf8Bytes(command, JsonSerializerOptions.Web);

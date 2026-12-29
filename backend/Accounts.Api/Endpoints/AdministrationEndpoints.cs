@@ -221,8 +221,10 @@ internal static class AdministrationEndpoints
             }
             if (options.For(jwt.Subject) is not { } grant ||
                 !jwt.TryGetPayloadValue<string>("capability", out var operation) || operation != capability.Name ||
-                operation != "manifest" && (!grant.Allows(operation) ||
-                    !jwt.TryGetPayloadValue<string>("manifest_sha256", out var hash) || hash != pin) ||
+                operation != "manifest" && (!jwt.TryGetPayloadValue<string>("manifest_sha256", out var hash) || hash != pin ||
+                    !jwt.TryGetPayloadValue<string>("resource_permissions", out var actions) ||
+                    !jwt.TryGetPayloadValue<string>("resource_grants_sha256", out var digest) ||
+                    (grant = grant.Delegated(operation, actions, digest)) == null) ||
                 !await http.RequestServices.GetRequiredService<IAccountsDbContext>().Accounts.AsNoTracking()
                     .AnyAsync(a => a.Sub == grant.Subject && a.DeletedAt == null, http.RequestAborted))
             {

@@ -73,7 +73,7 @@ public sealed class LegacyCutoverTests
             Assert.Equal(HttpStatusCode.NotFound, (await lead.Client.PostAsJsonAsync(path, new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await app.GetAsync("/v1/bug-reports")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await app.PostAsJsonAsync("/v1/bug-reports", new { })).StatusCode);
-        var manifest = await new ProviderRequests(factory.CreateClient()).ManifestAsync(lead.Sub);
+        var manifest = await new ProviderRequests(factory).ManifestAsync(lead.Sub);
         Assert.DoesNotContain("\"hide\"", manifest);
         Assert.DoesNotContain("\"restore\"", manifest);
         Assert.Contains("\"clear\"", manifest);

@@ -31,6 +31,48 @@ public sealed class IdentityProviderTests
         new(item.Id, item.Revision, "Reviewed under policy", Guid.NewGuid(), values);
 
     [Fact]
+    public async Task Approval_requires_the_operation_in_both_grants_and_a_current_proposal()
+    {
+        await using var factory = new AccountsApiFactory(Settings());
+        var owner = new TestUser(factory, "owner");
+        var clerk = new TestUser(factory, "clerk");
+        var lead = new TestUser(factory, "lead");
+        var id = await owner.PersonalIdAsync();
+        await clerk.MeAsync();
+        await lead.MeAsync();
+        var api = new ProviderRequests(factory);
+        await api.ManifestAsync(lead.Sub);
+        api.IncludeGrants = false;
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(lead.Sub, "profiles.read")).StatusCode);
+        api.IncludeGrants = true;
+        api.ConsoleGrants[lead.Sub] = ["profiles.read", "profiles.approve", "profiles.reject"];
+        async Task<AdminItem> Find(string key) => (await api.ListAsync(lead.Sub, "profiles", id)).Items.Single(i => i.Id == key);
+        async Task<string> Request()
+        {
+            var change = Change(await Find(id));
+            (await api.SendAsync(clerk.Sub, "profiles.hide", change)).EnsureSuccessStatusCode();
+            return change.RequestId.ToString("N");
+        }
+        var first = await Find(await Request());
+        Assert.DoesNotContain("approve", first.Actions);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(lead.Sub, "profiles.approve", Change(first))).StatusCode);
+        var limited = api.ConsoleGrants[lead.Sub];
+        api.ConsoleGrants[lead.Sub] = ["profiles.approve", "profiles.hide"];
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(lead.Sub, "profiles.approve", Change(first))).StatusCode);
+        api.ConsoleGrants[lead.Sub] = limited;
+        (await api.SendAsync(lead.Sub, "profiles.reject", Change(first))).EnsureSuccessStatusCode();
+
+        api.ConsoleGrants[lead.Sub] = [.. api.ConsoleGrants[lead.Sub], "profiles.hide"];
+        var second = await Find(await Request());
+        Assert.Contains("approve", second.Actions);
+        api.ConsoleGrants[clerk.Sub] = ["profiles.read"];
+        Assert.DoesNotContain("approve", (await Find(second.Id)).Actions);
+        Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(lead.Sub, "profiles.approve", Change(second))).StatusCode);
+        (await api.SendAsync(lead.Sub, "profiles.reject", Change(second))).EnsureSuccessStatusCode();
+        Assert.Equal("Visible", (await Find(id)).Values["state"]);
+    }
+
+    [Fact]
     public async Task Independent_approvals_use_current_identity_and_only_clear_requested_fields()
     {
         await using var factory = new AccountsApiFactory(Settings());
@@ -41,7 +83,7 @@ public sealed class IdentityProviderTests
         var profile = "/api/profiles/" + id;
         await clerk.MeAsync();
         await lead.MeAsync();
-        var api = new ProviderRequests(factory.CreateClient());
+        var api = new ProviderRequests(factory);
         await api.ManifestAsync(lead.Sub);
         async Task<AdminItem> Target() =>
             (await api.ListAsync(clerk.Sub, "profiles", id)).Items.Single(i => i.Id == id);
@@ -106,7 +148,7 @@ public sealed class IdentityProviderTests
         var id = await owner.WithHandleAsync(handle);
         await clerk.MeAsync();
         await lead.MeAsync();
-        var api = new ProviderRequests(factory.CreateClient());
+        var api = new ProviderRequests(factory);
         await api.ManifestAsync(lead.Sub);
         if (published)
             await factory.ClientFor(TestTokens.Service("caxadia-service")).PostJsonAsync(
@@ -153,7 +195,7 @@ public sealed class IdentityProviderTests
             db.InvitedAddresses.Add(row);
             await db.SaveChangesAsync();
         });
-        var api = new ProviderRequests(factory.CreateClient());
+        var api = new ProviderRequests(factory);
         await api.ManifestAsync(lead.Sub);
         const string path = "/api/me/invitation-consent";
         Assert.Equal("blocked", (await owner.MeAsync()).Str("invitationConsent"));

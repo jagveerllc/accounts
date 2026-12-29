@@ -100,7 +100,7 @@ public sealed class CatalogReviewTests
             var factory = setup.Factory;
             var editor = new TestUser(factory, "editor");
             var finance = new TestUser(factory, "finance");
-            var provider = new ProviderRequests(factory.CreateClient());
+            var provider = new ProviderRequests(factory);
             Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(editor.Sub, "manifest")).StatusCode);
             await editor.MeAsync();
             await finance.MeAsync();
@@ -167,7 +167,7 @@ public sealed class CatalogReviewTests
         await File.WriteAllTextAsync(file, release.Encode());
         var customer = await new TestUser(prior.Factory, "editor").PersonalIdAsync();
         await new TestUser(prior.Factory, "finance").MeAsync();
-        var api = new ProviderRequests(prior.Factory.CreateClient());
+        var api = new ProviderRequests(prior.Factory);
         await api.ManifestAsync("sub-editor");
         foreach (var action in new[] { "import", "validate", "submit", "approve" })
         {

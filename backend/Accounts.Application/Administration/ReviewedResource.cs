@@ -59,6 +59,18 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         await db.Accounts.AsNoTracking().Where(a => a.Sub == grant.Subject && a.DeletedAt == null)
             .Select(a => a.Id).SingleOrDefaultAsync(ct) ?? throw Denied();
 
+    // Persist the console's policy digest in the proposal fingerprint. A reviewer cannot
+    // complete a request made under a different set of grants, even if Accounts still
+    // lists the original author. The signed digest also pins the manifest's field names.
+    private string ProposalFingerprint(AdministrationGrant grant, string actorId, string action, Guid requestId,
+        string target, string revision, string reason, string? value) =>
+        CatalogProposal.Digest(new { grants = grant.ResourceGrantsDigest ?? throw Denied(), Description.Id,
+            actorId, action, requestId, target, revision, reason, value });
+
+    private bool CurrentProposal(AdministrationGrant grant, StaffDecision proposal) =>
+        proposal.Fingerprint == ProposalFingerprint(grant, proposal.ActorId, proposal.Action, proposal.Id,
+            proposal.Target, proposal.Revision, proposal.Reason, proposal.Value);
+
     public async Task<AdminPage> ListAsync(AdministrationGrant grant, string? query, string? cursor, CancellationToken ct)
     {
         if (!Can(grant, "read")) throw Denied();
@@ -78,7 +90,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var actions = new List<string>();
             var target = targets.FirstOrDefault(t => t.Id == entry.Target);
             var expired = entry.RecordedAt.AddHours(24) <= Now;
-            var eligible = target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
+            var current = CurrentProposal(grant, entry);
+            var eligible = current && target?.Revision == entry.Revision && target.Actions.Contains(entry.Action);
             if (entry.ActorId != actor)
             {
                 if (eligible && !expired && Can(grant, "approve") && Can(grant, entry.Action)) actions.Add("approve");
@@ -87,7 +100,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var review = $"{entry.RecordedAt:O} · {entry.Value} · {target?.Values["details"]}";
             if (review.Length > 2000) actions.Remove("approve");
             rows.Add(Row(ReviewId(entry), entry.Fingerprint, "Review", target?.Values["target"] ?? entry.Target,
-                expired ? "Expired" : eligible ? "Awaiting independent review" : "Search exact ID or refresh",
+                expired ? "Expired" : !current ? "Permissions changed. Submit a new request." :
+                    eligible ? "Awaiting independent review" : "Search exact ID or refresh",
                 review.Length > 2000 ? review[..1999] + "…" : review,
                 actions.ToArray(), entry.Action, entry.ActorId, entry.Reason) with { ScopeId = entry.ScopeId });
         }
@@ -111,15 +125,19 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         if (Description.Actions.SingleOrDefault(a => a.Id == action)?.Accepts(change.Values) != true ||
             change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) || change.Reason.Length > 500)
             throw Invalid();
-        var fingerprint = CatalogProposal.Digest(new { grant.Subject, Description.Id, action, change });
         var outcome = await db.RetryTransactionAsync(async (_, token) =>
         {
             var actor = await ActorIdAsync(grant, token);
+            var value = change.Values?.Values.SingleOrDefault();
+            var fingerprint = action is "approve" or "reject"
+                ? CatalogProposal.Digest(new { grant.Subject, Description.Id, action, change })
+                : ProposalFingerprint(grant, actor, action, change.RequestId, change.ItemId, change.Revision, change.Reason, value);
             var replay = await db.StaffDecisions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == change.RequestId, token);
             if (replay != null)
             {
                 if (replay.Fingerprint != fingerprint || replay.Resource != Description.Id || replay.ActorId != actor)
                     throw Stale();
+                if (action == "approve" && !Can(grant, replay.Action)) throw Denied();
                 if (replay.Stage == "dispatch" && !await History.AnyAsync(d =>
                         d.Previous == replay.Id && d.Stage == "confirmed", token)) throw Stale();
                 return (Decision: replay, Dispatch: false);
@@ -128,7 +146,6 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             var stage = "requested";
             var target = change.ItemId;
             var revision = change.Revision;
-            var value = change.Values?.Values.SingleOrDefault();
             var operation = action;
             StaffDecision? source = null;
             if (action is "approve" or "reject")
@@ -150,7 +167,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 if (source != null)
                 {
                     if (source.ActorId == actor || !Can(grant, source.Action)) throw Denied();
-                    if (source.RecordedAt.AddHours(24) <= Now) throw Stale();
+                    if (source.RecordedAt.AddHours(24) <= Now || !CurrentProposal(grant, source)) throw Stale();
                     var author = await db.Accounts.AsNoTracking().Where(a => a.Id == source.ActorId && a.DeletedAt == null)
                         .Select(a => a.Sub).SingleOrDefaultAsync(token);
                     if (author == null || settings.Value.For(author) is not { } prior || !Can(prior, operation) || !CanPropose(prior))
@@ -195,7 +212,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 Action = saved.Action, Stage = failure == null ? "confirmed" : "aborted",
                 Target = saved.Target, ScopeId = saved.ScopeId, Revision = saved.Revision,
                 Reason = failure == null ? "Provider operation confirmed" : "Rejected before dispatch",
-                Fingerprint = fingerprint, RecordedAt = Now
+                Fingerprint = saved.Fingerprint, RecordedAt = Now
             });
             await db.SaveChangesAsync(ct);
             if (failure != null) throw failure;

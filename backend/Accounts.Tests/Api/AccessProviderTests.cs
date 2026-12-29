@@ -32,7 +32,7 @@ public sealed class AccessProviderTests
         await using var factory = new AccountsApiFactory(settings);
         var clerk = new TestUser(factory, "clerk");
         var person = new TestUser(factory, "legacy");
-        var provider = new ProviderRequests(factory.CreateClient());
+        var provider = new ProviderRequests(factory);
         await clerk.MeAsync();
         Assert.Equal("admission-pending", (await person.Client.GetJsonAsync("/api/me", HttpStatusCode.Forbidden)).Code());
         var manifest = await provider.ManifestAsync(clerk.Sub);
@@ -75,7 +75,7 @@ public sealed class AccessProviderTests
         await curator.MeAsync();
         var workspace = (await owner.CreateTeamAsync("New poets")).Str("id");
         await owner.AddMemberAsync(workspace, viewer, "viewer");
-        var provider = new ProviderRequests(factory.CreateClient());
+        var provider = new ProviderRequests(factory);
         await provider.ManifestAsync(curator.Sub);
         await viewer.Client.PostJsonAsync("/api/me/instance-requests",
             new { instanceId = "gallery", workspaceId = workspace, requestId = Guid.NewGuid() }, HttpStatusCode.Accepted);
@@ -109,7 +109,7 @@ public sealed class AccessProviderTests
             new() { Subject = "sub-support", GrantInstances = ["chaox"],
                 Permissions = ["entitlements.read", "entitlements.grant", "entitlements.revoke", "entitlements.suspend", "entitlements.resume"] },
             new() { Subject = "sub-lead", GrantInstances = ["chaox"],
-                Permissions = ["entitlements.read", "entitlements.override"] },
+                Permissions = ["entitlements.read", "entitlements.override", "entitlements.grant", "entitlements.revoke"] },
             new() { Subject = "sub-other", GrantInstances = ["ayrport"],
                 Permissions = ["entitlements.read", "entitlements.grant"] });
         await using var factory = new AccountsApiFactory(settings);
@@ -121,7 +121,7 @@ public sealed class AccessProviderTests
         var own = await support.PersonalIdAsync();
         await lead.MeAsync();
         await other.MeAsync();
-        var provider = new ProviderRequests(factory.CreateClient());
+        var provider = new ProviderRequests(factory);
         await provider.ManifestAsync(support.Sub);
         async Task<AdminItem> State(string id) => (await provider.ListAsync(support.Sub, "entitlements", id)).Items[0];
         AdminChange Grant(AdminItem row, string? expiry = null) =>
@@ -145,6 +145,11 @@ public sealed class AccessProviderTests
         var expiry = factory.Time.GetUtcNow().UtcDateTime.AddDays(1).ToString("O");
         (await provider.SendAsync(lead.Sub, "entitlements.override", Grant(await State(workspace), expiry))).EnsureSuccessStatusCode();
         var overriding = await State(workspace);
+        provider.ConsoleGrants[lead.Sub] = ["entitlements.read", "entitlements.grant", "entitlements.revoke"];
+        var limited = (await provider.ListAsync(lead.Sub, "entitlements", workspace)).Items[0];
+        Assert.Empty(limited.Actions);
+        Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(lead.Sub, "entitlements.grant", Grant(limited))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(lead.Sub, "entitlements.revoke", Change(limited))).StatusCode);
         Assert.DoesNotContain("revoke", overriding.Actions);
         Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(support.Sub, "entitlements.revoke", Change(overriding))).StatusCode);
         (await provider.SendAsync(support.Sub, "entitlements.suspend", Change(overriding))).EnsureSuccessStatusCode();

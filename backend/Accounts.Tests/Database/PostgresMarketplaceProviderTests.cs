@@ -31,7 +31,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.GetAsync(Market + "/operator")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.PostAsJsonAsync(Held + "/refund", new { })).StatusCode);
         Assert.True((await buyer.Client.GetJsonAsync(Market)).GetProperty("orders").GetArrayLength() > 0);
-        var provider = new ProviderRequests(setup.Factory.CreateClient());
+        var provider = new ProviderRequests(setup.Factory);
         Assert.Contains("Marketplace review", await provider.ManifestAsync(admin.Sub));
         var payment = (await provider.ListAsync(admin.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "payment");
         var refund = new AdminChange(payment.Id, payment.Revision, "Duplicate", Guid.NewGuid());
@@ -92,7 +92,7 @@ public partial class PostgresMarketplaceTests
         var finance = new TestUser(setup.Factory, "finance");
         await clerk.MeAsync();
         await finance.MeAsync();
-        var api = new ProviderRequests(setup.Factory.CreateClient());
+        var api = new ProviderRequests(setup.Factory);
         await api.ManifestAsync(clerk.Sub);
         static AdminChange Change(AdminItem item) => new(item.Id, item.Revision, "Reviewed", Guid.NewGuid());
         var waiting = (await api.ListAsync(clerk.Sub, "marketplace")).Items;

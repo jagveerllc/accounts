@@ -150,13 +150,17 @@ public sealed class LiveMarketplaceTests
         var config = (await clerk.Client.GetJsonAsync("/api/config")).GetProperty("settings");
         Assert.True(config.GetProperty("marketplaceDelegated").GetBoolean());
         Assert.DoesNotContain("CHG-82", config.GetRawText());
-        var api = new ProviderRequests(active.Factory.CreateClient());
+        var api = new ProviderRequests(active.Factory);
         Assert.Contains("LIVE marketplace", await api.ManifestAsync(clerk.Sub));
         var item = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "event");
         Assert.Empty(item.Actions);
         var retry = new AdminChange(item.Id, item.Revision, "Investigated", Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(clerk.Sub, "marketplace.retry", retry)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(finance.Sub, "marketplace.retry", retry)).StatusCode);
+        api.ConsoleGrants[finance.Sub] = ["marketplace.read", "marketplace.retry"];
+        api.ConsoleGrants[clerk.Sub] = ["marketplace.read", "marketplace.retry", "marketplace.approve"];
+        foreach (var sub in new[] { finance.Sub, clerk.Sub })
+            Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(sub, "marketplace.retry", retry)).StatusCode);
         Assert.Equal(20, await db.ScalarAsync("SELECT attempts FROM market_inbox WHERE event_id='evt_late'"));
         Assert.Empty(stub.Calls);
     }

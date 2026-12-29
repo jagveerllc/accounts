@@ -45,6 +45,18 @@ operations there. No trailing newline is part of the manifest. Each request requ
 bound to actor, instance and operation. Reads and writes require the approved manifest digest. Changes additionally
 bind the request ID and body digest. Removing either service's permission blocks the operation.
 
+Upgrade Administration before Accounts and replace all replicas. Accounts requires signed
+`resource_permissions` and `resource_grants_sha256` claims for every resource read or change.
+The signed action list and the Accounts grant must both allow every required operation. This includes
+the underlying operation on approval and the override permission when replacing a paid override.
+Live marketplace reviewers assigned in either service cannot propose a payment operation.
+
+Identity, invitation and marketplace proposals include the signed grant digest in their fingerprint.
+When a console assignment for that resource or the manifest pin changes, pending proposals made
+under a different digest cannot be approved. Reject those requests and start fresh reviews.
+Pending proposals from versions without the digest also need fresh reviews. Complete or reconcile
+any outstanding dispatches before the upgrade. The stored history stays intact.
+
 ```sh
 scripts/catalog-review manifest accounts catalog > accounts-manifest.json
 sha256sum accounts-manifest.json
