@@ -1,8 +1,11 @@
 using System.Net;
+using System.Text.Json;
+using Accounts.Application.Billing;
 using System.Net.Http.Json;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Infrastructure.Persistence;
+using Accounts.Domain.Billing;
 using Accounts.StripeBootstrap;
 using Accounts.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -143,5 +146,110 @@ public sealed class CatalogReviewTests
             });
         }
         finally { File.Delete(file); }
+    }
+
+    [PostgresFact]
+    public async Task Exact_approval_and_reconciled_provider_evidence_activate_once_and_fence_rollback()
+    {
+        await using var database = TemporaryDatabase.Create();
+        var folder = Directory.CreateTempSubdirectory();
+        var file = Path.Combine(folder.FullName, "proposal.json");
+        var export = Path.Combine(folder.FullName, "provider.json");
+        var settings = ProviderRequests.Settings(
+            new() { Subject = "sub-editor", Permissions = ["catalog.read", "catalog.import", "catalog.validate", "catalog.submit"] },
+            new() { Subject = "sub-finance", Permissions = ["catalog.read", "catalog.approve"] });
+        settings["Administration:Catalog:Environment"] = "test";
+        settings["Administration:Catalog:StripeAccount"] = Scope.StripeAccount;
+        settings["Administration:Catalog:ProposalFiles:0"] = file;
+        await using var prior = BillingSetup.Create(settings, postgresConnectionString: database.ConnectionString);
+        var now = prior.Factory.Time.GetUtcNow();
+        var release = Candidate() with { EffectiveAt = now.AddMinutes(1) };
+        await File.WriteAllTextAsync(file, release.Encode());
+        var customer = await new TestUser(prior.Factory, "editor").PersonalIdAsync();
+        await new TestUser(prior.Factory, "finance").MeAsync();
+        var api = new ProviderRequests(prior.Factory.CreateClient());
+        await api.ManifestAsync("sub-editor");
+        foreach (var action in new[] { "import", "validate", "submit", "approve" })
+        {
+            var actor = action == "approve" ? "sub-finance" : "sub-editor";
+            var item = (await api.ListAsync(actor, "catalog")).Items.Single(i => i.Id == release.Id);
+            (await api.SendAsync(actor, "catalog." + action, new AdminChange(item.Id, item.Revision,
+                "Checked independently", Guid.NewGuid()))).EnsureSuccessStatusCode();
+        }
+        await prior.Factory.WithScopeAsync(async sp =>
+            Assert.False(await CatalogReviewCli.ActiveAsync(sp.GetRequiredService<AccountsDbContext>(), release)));
+        void CandidatePrices(CatalogOptions catalog) => catalog.Billing!.Items = release.Catalog.Billing!.Items;
+        var source = new FakeStripe(prior.Factory.Time, new ProductCatalog(release.Catalog.Options()).Billing);
+        var evidence = new CatalogEvidence(1, Scope, now, release.Catalog.Revision(), source.MeterId,
+            source.Prices.Values.Select(p => p with { ManagedBy = "accounts-stripe-bootstrap" }).ToArray(), []);
+        var occupied = new SubscriptionEvidence("sub_existing", "cus_existing", customer, "active", false,
+            now.AddDays(-1), now.AddDays(29), null, null, [new("price_chaox_pro_monthly", 1)]);
+        await prior.Factory.WithScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<AccountsDbContext>();
+            var billing = WorkspaceBilling.Create(customer);
+            billing.ApplySubscription(new SubscriptionState(occupied.Id, occupied.CustomerId, SubscriptionStatus.Active,
+                BillingInterval.Monthly, [new("chaox_pro_monthly", 1)], null, occupied.Start.UtcDateTime,
+                occupied.End.UtcDateTime, false), now.UtcDateTime, TimeSpan.FromDays(7));
+            db.WorkspaceBillings.Add(billing);
+            await db.SaveChangesAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => evidence.ReconcileAsync(db, release, now, now, "test", default));
+            var changed = evidence with { Subscriptions = [occupied with { Items = [new("price_new_chaox_price", 1)] }] };
+            await Assert.ThrowsAsync<InvalidOperationException>(() => changed.ReconcileAsync(db, release, now, now, "test", default));
+        });
+        evidence = evidence with { Subscriptions = [occupied] };
+        const string prefix = "Administration:Catalog:Activation:";
+        settings[prefix + "Proposal"] = release.Id;
+        settings[prefix + "ApprovedDigest"] = CatalogProposal.Digest(release);
+        settings[prefix + "EvidenceFile"] = export;
+        async Task Write(CatalogEvidence data)
+        {
+            await File.WriteAllTextAsync(export, JsonSerializer.Serialize(data, CatalogProposal.Json));
+            settings[prefix + "EvidenceDigest"] = CatalogEvidence.Read(export).Digest;
+        }
+        BillingSetup Restart(int minutes)
+        {
+            var setup = BillingSetup.Create(settings, postgresConnectionString: database.ConnectionString, extension: CandidatePrices);
+            setup.Factory.Time.Advance(TimeSpan.FromMinutes(minutes));
+            return setup;
+        }
+        async Task Blocked(int minutes)
+        {
+            await using var blocked = Restart(minutes);
+            Assert.Throws<InvalidOperationException>(() => blocked.Factory.CreateClient());
+        }
+        await Write(evidence);
+        await Blocked(0);
+        await Blocked(16);
+        await Write(evidence with { Prices = evidence.Prices.Skip(1).ToArray() });
+        await Blocked(2);
+        await Write(evidence with { Scope = Scope with { StripeAccount = "acct_other" } });
+        await Blocked(2);
+        await Write(evidence);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var active = Restart(attempt == 0 ? 2 : 100);
+            var config = await active.Factory.CreateClient().GetJsonAsync("/api/config");
+            Assert.Equal(release.Catalog.Revision(), config.GetProperty("settings").Str("catalogRevision"));
+            await active.Factory.WithScopeAsync(async sp =>
+            {
+                var db = sp.GetRequiredService<AccountsDbContext>();
+                Assert.True(await CatalogReviewCli.ActiveAsync(db, release));
+                Assert.Equal(1, await db.CatalogJournal.CountAsync(e => e.State == "activated"));
+                Assert.Equal("chaox_pro_monthly", Assert.Single((await db.WorkspaceBillings.SingleAsync()).Items).Item);
+                Assert.DoesNotContain("cus_existing", (await db.CatalogJournal.SingleAsync(e => e.State == "activated")).Document);
+                var prices = sp.GetRequiredService<PriceBook>();
+                foreach (var price in evidence.Prices) active.Stripe.Prices[price.LookupKey!] = price;
+                Assert.True(await prices.RefreshAsync(active.Stripe, default));
+                const string key = "new_chaox_price";
+                active.Stripe.Prices[key] = active.Stripe.Prices[key] with { Id = "price_unapproved" };
+                Assert.False(await prices.RefreshAsync(active.Stripe, default));
+                Assert.Null(prices.Find(key));
+            });
+            settings.Remove(prefix + "EvidenceFile");
+        }
+        await using var legacy = BillingSetup.Create(postgresConnectionString: database.ConnectionString);
+        Assert.Throws<InvalidOperationException>(() => legacy.Factory.CreateClient());
+        folder.Delete(true);
     }
 }

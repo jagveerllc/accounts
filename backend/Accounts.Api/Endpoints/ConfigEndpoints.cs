@@ -30,7 +30,7 @@ public static class ConfigEndpoints
         var instance = InstanceConfigurationReader.ReadAccounts(app.ServiceProvider.GetRequiredService<IConfiguration>());
         instance = instance with { Links = instance.Links.ToDictionary(link => link.Key, link => link.Value.Replace("{ref}", GitRef(AppVersion))) };
         app.MapGet("/config", (IOptions<AppOptions> options, IOptions<SignInOptions> signIn, IOptions<BillingOptions> billing,
-                IOptions<MarketplaceOptions> marketplace, IOptions<BugReportOptions> bugReports, ProductCatalog catalog, ConnectorRegistry connectors) => new
+                CatalogRuntime runtime, IOptions<MarketplaceOptions> marketplace, IOptions<BugReportOptions> bugReports, ProductCatalog catalog, ConnectorRegistry connectors) => new
             {
                 App = new { Name = instance.Instance.Name ?? "Jagveer account", Version = AppVersion },
                 SignIn = new { Authority = signIn.Value.Issuer, SignInOptions.ClientId },
@@ -41,6 +41,7 @@ public static class ConfigEndpoints
                     with
                     {
                         SupportOrigin = support.LegacyDisabled ? support.PublicOrigin : null,
+                        CatalogRevision = runtime.Revision,
                         AccessDelegated = administration.ManageAccess,
                         MarketplaceDelegated = administration.ManageMarketplace
                     }
@@ -79,6 +80,9 @@ public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SupportOrigin { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CatalogRevision { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AccessDelegated { get; init; }

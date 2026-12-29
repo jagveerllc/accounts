@@ -16,9 +16,11 @@ public sealed class PriceBook
     private readonly TimeProvider _time;
     private readonly ILogger<PriceBook> _logger;
     private volatile Snapshot? _snapshot;
+    private readonly CatalogRuntime? _runtime;
 
-    public PriceBook(ProductCatalog catalog, TimeProvider time, ILogger<PriceBook> logger)
+    public PriceBook(ProductCatalog catalog, TimeProvider time, ILogger<PriceBook> logger, CatalogRuntime? runtime = null)
     {
+        _runtime = runtime;
         _catalog = catalog;
         _time = time;
         _logger = logger;
@@ -86,7 +88,13 @@ public sealed class PriceBook
         try
         {
             var keys = _catalog.Billing.LookupKeys;
-            var prices = (await gateway.GetPricesAsync(keys, cancellationToken))
+            var fetched = await gateway.GetPricesAsync(keys, cancellationToken);
+            if (_runtime?.Pins is { } pins && (fetched.Count != keys.Count ||
+                fetched.Select(p => p.LookupKey).Distinct().Count() != keys.Count ||
+                fetched.Any(p => p.LookupKey == null || !keys.Contains(p.LookupKey) ||
+                    pins.PriceIds.GetValueOrDefault(p.LookupKey) != p.Id || !CatalogPins.Matches(_catalog, p, true))))
+                throw new InvalidOperationException("Live prices differ from the active catalog receipt.");
+            var prices = fetched
                 .Where(p => p.LookupKey is not null && p.Active && Owned(p))
                 .Where(p => _catalog.Billing.FindItem(p.LookupKey) is not { Custom: true } item || Matches(p, item))
                 .GroupBy(p => p.LookupKey!, StringComparer.Ordinal)
@@ -109,6 +117,8 @@ public sealed class PriceBook
                         item.Key, price.UnitAmountCents, item.UnitAmountMicros / 1_000_000m);
             }
 
+            if (_runtime?.Pins is { } checkedPins && checkedPins.MeterId != meterId)
+                throw new InvalidOperationException("The provider meter has changed.");
             var previous = _snapshot;
             _snapshot = new Snapshot(prices, meterId, missing, _time.GetUtcNow().UtcDateTime);
             LastError = null;
@@ -120,6 +130,7 @@ public sealed class PriceBook
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            if (_runtime?.Pins != null) _snapshot = null;
             LastError = ex.Message;
             _logger.LogWarning(ex, "Could not load prices from Stripe; keeping the previous ones");
             return false;

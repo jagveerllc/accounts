@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Accounts.Application.Catalog;
+using Accounts.Application.Billing;
 using Accounts.Application.Administration;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Persistence;
@@ -96,6 +97,34 @@ internal static class CatalogReviewCli
                     }, CatalogProposal.Json));
                     return assessment.Valid ? 0 : 1;
                 }
+                case ["reconcile", var file, var evidence]:
+                {
+                    var proposal = ReadProposal(file);
+                    var (_, digest) = CatalogEvidence.Read(evidence);
+                    var activation = new CatalogActivation
+                    {
+                        Proposal = proposal.Id, ApprovedDigest = CatalogProposal.Digest(proposal),
+                        EvidenceDigest = digest, EvidenceFile = Path.GetFullPath(evidence)
+                    };
+                    await using var database = Database();
+                    await using var tx = await database.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                    await database.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
+                    var previous = await database.CatalogJournal.AsNoTracking().Where(e => e.Proposal == "baseline" &&
+                        e.Scope == proposal.Scope.Key).OrderByDescending(e => e.Sequence).FirstAsync();
+                    var pins = await activation.ApplyAsync(database, proposal, previous, DateTimeOffset.UtcNow, default, preflight: true);
+                    Console.WriteLine(JsonSerializer.Serialize(new { activation.Proposal, activation.ApprovedDigest,
+                        activation.EvidenceDigest, CatalogRevision = proposal.Catalog.Revision(), Prices = pins.PriceIds.Count },
+                        CatalogProposal.Json));
+                    return 0;
+                }
+                case ["active-snapshot", var active]:
+                {
+                    var proposal = ReadProposal(active);
+                    await using var database = Database();
+                    if (!await ActiveAsync(database, proposal)) throw new InvalidDataException("This release is not active.");
+                    Console.WriteLine(JsonSerializer.Serialize(CommercialReview.PublicSnapshot(proposal), CatalogProposal.Json));
+                    return 0;
+                }
                 case ["snapshot", var file]:
                 {
                     var proposal = ReadProposal(file);
@@ -110,7 +139,9 @@ internal static class CatalogReviewCli
                         scripts/catalog-review prepare CURRENT CANDIDATE ID test|production ACCOUNT|none UTC_TIME SUMMARY
                         scripts/catalog-review inspect CURRENT PROPOSAL
                         scripts/catalog-review snapshot PROPOSAL
-                        Snapshot reads the approval journal via ACCOUNTS_CATALOG_DATABASE.
+                        scripts/catalog-review reconcile PROPOSAL EVIDENCE
+                        scripts/catalog-review active-snapshot PROPOSAL
+                        Use a read-only ACCOUNTS_CATALOG_DATABASE connection for journal and billing checks.
                         """);
                     return 2;
             }
@@ -121,6 +152,20 @@ internal static class CatalogReviewCli
             Console.Error.WriteLine("Catalog review failed. Check the files, scope and approval database.");
             return 1;
         }
+    }
+
+    private static AccountsDbContext Database() => new(new DbContextOptionsBuilder<AccountsDbContext>()
+        .UseNpgsql(Environment.GetEnvironmentVariable("ACCOUNTS_CATALOG_DATABASE") ??
+            throw new InvalidOperationException("Missing read-only database.")).Options);
+
+    internal static async Task<bool> ActiveAsync(AccountsDbContext database, CatalogProposal proposal)
+    {
+        var latest = await database.CatalogJournal.AsNoTracking().Where(e => e.Scope == proposal.Scope.Key &&
+            e.Proposal == "baseline").OrderByDescending(e => e.Sequence).FirstOrDefaultAsync();
+        return latest is { State: "activated", Document: not null } && latest.Reason == proposal.Id &&
+            latest.RecordedAt >= proposal.EffectiveAt.UtcDateTime && latest.Revision == CatalogProposal.Digest(proposal) &&
+            latest.Fingerprint == CatalogProposal.Digest(JsonSerializer.Deserialize<CatalogPins>(latest.Document, CatalogProposal.Json)) &&
+            await ApprovedAsync(database, proposal);
     }
 
     internal static async Task<bool> ApprovedAsync(CatalogProposal proposal)
@@ -136,8 +181,6 @@ internal static class CatalogReviewCli
     {
         var entries = await database.CatalogJournal.AsNoTracking().Where(e =>
             e.Scope == proposal.Scope.Key && e.Proposal == proposal.Id).OrderBy(e => e.Sequence).ToListAsync();
-        return entries.Select(e => e.State).SequenceEqual(["draft", "validated", "submitted", "approved"]) &&
-            entries[0].Document == proposal.Encode() && entries.Take(3).All(e => e.Actor != entries[3].Actor) &&
-            entries[3].RecordedAt < proposal.EffectiveAt.UtcDateTime && proposal.Audience == "new-buyers";
+        return CatalogActivation.Approved(entries, proposal);
     }
 }

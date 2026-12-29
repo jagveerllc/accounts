@@ -89,10 +89,63 @@ free and subscription offers, billing basis, coverage, features, quotas and effe
 private instances, custom offers, add-ons, retired prices, subjects, provider identifiers, credit packs and internal rate cards.
 It is an input for release verification. Keep it private until pricing parity and the effective date are checked.
 
-Approval is a staging decision. Checkout, entitlements, old subscriptions, billing renewals and live marketing
-stay on the deployed catalog. Automatic activation, provider ID reconciliation, invoice simulation, customer
-transitions and public site publication require a separate release. Never use removal of the baseline guard as
-a publication procedure. [Stripe bootstrap](billing.md) has a separate protected apply step.
+## Activate an approved release
+
+Approval stages the release. Activation is a separate deployment for installations with Stripe billing.
+It does not create provider objects, edit subscriptions, simulate invoices or publish marketing pages.
+[Stripe bootstrap](billing.md) keeps its independent approval and protected apply step. Stop on any
+discrepancy. Rehearse against an isolated restore, take backups, pause checkout and billing writes,
+drain pending work and stop all old replicas first. Do not mix old and new processes.
+
+1. Provision and independently verify the candidate provider prices through the protected billing process.
+   Preserve all historical price IDs and lookup keys. Never transfer an occupied key. Keep the existing
+   subscriptions on their existing contracts. Obtain a fresh read-only inventory of the exact Stripe
+   account, mode and installation at or after approval. Verify completeness against the provider, including
+   every page of live subscriptions, separately from the person deploying. Keep this private export outside
+   the repository, web roots and logs. Accounts validates its contents against local data. The source's
+   authenticity and completeness require that external check.
+2. Normalize the export as UTF-8 JSON using the exact camel-case [evidence fields](../backend/Accounts.Application/Billing/CatalogEvidence.cs).
+   Use `version: 1`, `scope` from the approved proposal, UTC `capturedAt`, candidate `catalogRevision`,
+   nullable `meterId`, `prices` and `subscriptions`. Include the full [StripePrice](../backend/Accounts.Application/Billing/IBillingGateway.cs)
+   for every licensed key, including retired keys, credit pack and metered price. Use decimal cents for
+   `unitAmountDecimal` or null. Include the original `catalog_item` and `managed_by` metadata as
+   `catalogItem` and `managedBy`. Verify meter attachment separately. Each live subscription contains
+   `id`, `customerId`, `workspaceId`, provider `status`, `cancelAtPeriodEnd`, UTC period `start` and
+   `end`, nullable `onDemandItemId` and `meterPriceId`, and licensed `items` with `priceId` and `quantity`.
+   Omit customer names, addresses, payment methods and credentials. The input cap is 16 MiB.
+3. At or after the approved effective time run the following offline check against the pinned predecessor.
+   Use a read-only database role with SELECT on `CatalogJournal`, `WorkspaceBillings` and
+   `DuplicateSubscriptions`. The export must be at most 15 minutes old. Resolve pending checkout,
+   subscription changes, retained transitions and duplicate cleanup first.
+
+   ```sh
+   scripts/catalog-review reconcile proposal.json provider.json
+   ```
+
+4. Independently compare the returned digests with the approved proposal and the SHA-256 of the raw
+   export. Mount the exact candidate as the new `Catalog:Path` and the export read-only. Keep the original
+   scope and grants. Add the following under `Administration:Catalog`, replacing all example values.
+
+   ```yaml
+   Activation:
+     Proposal: spring
+     ApprovedDigest: APPROVED_PROPOSAL_DIGEST
+     EvidenceDigest: VERIFIED_EXPORT_SHA256
+     EvidenceFile: /review/provider.json
+   ```
+
+5. Start a single replica. Accounts repeats reconciliation under transaction locks and appends a new
+   baseline sequence. Its receipt contains the digest, meter ID and price bindings without customer data.
+   Confirm readiness and compare `GET /api/config` → `settings.catalogRevision` to the checked revision.
+   An active price or meter mismatch makes refreshed prices unavailable. Remove the export mount and
+   `EvidenceFile` after success, retain the three pins on every restart, and apply the approved evidence
+   disposal schedule. Redeploying the same release is idempotent. Removing review or reverting the catalog
+   cannot bypass the active marker. A subsequent release requires a new review against this baseline.
+   Disaster recovery requires coordinated restoration and provider reconciliation.
+6. Export the live projection with `scripts/catalog-review active-snapshot proposal.json` using the
+   read-only journal role. Verify pricing parity and deployed revision before publishing. Both projection
+   commands include `freeTerms` with `teamsPerOwner`, `includedUsagePersonalUsd` and
+   `includedUsagePerSeatUsd`. The earlier `snapshot` command remains a private preview.
 
 ## Move access decisions
 

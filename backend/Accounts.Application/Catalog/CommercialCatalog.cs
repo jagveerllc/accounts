@@ -181,7 +181,9 @@ public static class CommercialReview
                         Profile(products[k.Key], k.Value)).ToArray()));
             }
         }
+        var free = candidate.Catalog.Tiers[Tiers.Free];
         return new(1, catalog.Revision, candidate.EffectiveAt, catalog.Billing.Currency,
+            new(free.TeamsPerOwner, free.IncludedUsagePersonalUsd, free.IncludedUsagePerSeatUsd),
             products.Values.Where(p => p.FreeEnabled).Select(p => Profile(p, Tiers.Free)).ToArray(), offers.ToArray());
 
         static PublicProfile Profile(CatalogProduct p, string key) =>
@@ -194,4 +196,5 @@ public sealed record PublicProfile(string Product, string Profile, IReadOnlyList
 public sealed record PublicOffer(string Product, int Version, string Tier, string WorkspaceKind, bool PerSeat,
     string Interval, decimal Amount, decimal IncludedUsage, PublicProfile[] Coverage);
 public sealed record PublicPricing(int Version, string CatalogRevision, DateTimeOffset EffectiveAt,
-    string Currency, PublicProfile[] Free, PublicOffer[] Offers);
+    string Currency, PublicFreeTerms FreeTerms, PublicProfile[] Free, PublicOffer[] Offers);
+public sealed record PublicFreeTerms(int? TeamsPerOwner, decimal IncludedUsagePersonalUsd, decimal IncludedUsagePerSeatUsd);

@@ -13,6 +13,7 @@ namespace Accounts.Application.Administration;
 /// <summary>Trusted release inputs are read once. No file name or catalog JSON is accepted from an operator request.</summary>
 public sealed class CatalogReviewContext
 {
+    public CatalogActivation? Activation { get; }
     public CommercialScope Scope { get; }
     public CatalogProposal Baseline { get; }
     public IReadOnlyDictionary<string, CatalogProposal> Proposals { get; }
@@ -21,6 +22,7 @@ public sealed class CatalogReviewContext
         IOptions<BillingOptions> billing)
     {
         var review = options.Value.Catalog;
+        Activation = review.Activation;
         var live = CatalogDocument.Capture(catalog.Value);
         Scope = new CommercialScope(live.InstallationId ?? "legacy", review.Environment, review.StripeAccount);
         if (!Scope.Valid || billing.Value.Enabled != (Scope.StripeAccount != null))
@@ -46,7 +48,7 @@ public sealed class CatalogReviewContext
     }
 }
 
-public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewContext context, TimeProvider clock)
+public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewContext context, TimeProvider clock, CatalogRuntime runtime)
     : IAdministrationResource
 {
     public AdminResource Description => Definition;
@@ -70,7 +72,14 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
     // Unique (scope, proposal, sequence) protects the first import across replicas.
     public Task PinBaselineAsync(CancellationToken ct) => db.RetryOnConflictAsync(async _ =>
     {
-        var prior = await Journal.SingleOrDefaultAsync(e => e.Proposal == "baseline", ct);
+        var prior = await Journal.Where(e => e.Proposal == "baseline").OrderByDescending(e => e.Sequence).FirstOrDefaultAsync(ct);
+        if (context.Activation is { } activation)
+        {
+            if (prior == null) throw new InvalidOperationException("An approved release needs a pinned predecessor.");
+            runtime.Activate(context.Baseline.Catalog.Revision(),
+                await activation.ApplyAsync(db, context.Baseline, prior, clock.GetUtcNow(), ct));
+            return true;
+        }
         var digest = CatalogProposal.Digest(context.Baseline);
         if (prior == null)
         {
@@ -155,7 +164,7 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
         new(entry.RequestId, "applied", $"Catalog {entry.Proposal} recorded as {entry.State}.", entry.Revision);
 
     private CatalogProposal? Resolve(string id, IReadOnlyList<CatalogJournalEntry> history) =>
-        history.Count == 0 ? context.Proposals.GetValueOrDefault(id) : CatalogProposal.Parse(history[0].Document!);
+        id == "baseline" ? context.Baseline : history.Count == 0 ? context.Proposals.GetValueOrDefault(id) : CatalogProposal.Parse(history[0].Document!);
 
     private static string Revision(CatalogProposal document, IReadOnlyList<CatalogJournalEntry> history) =>
         history.Count == 0 ? CatalogProposal.Digest(document) : history[^1].Revision;
@@ -191,8 +200,9 @@ public sealed class CatalogReviewResource(IAccountsDbContext db, CatalogReviewCo
     {
         var id = proposal.Id;
         var revision = Revision(proposal, history);
-        var state = history.LastOrDefault()?.State ?? "available";
-        var analysis = id == "baseline" ? new CommercialAssessment([], []) :
+        var active = id == context.Activation?.Proposal;
+        var state = active ? "activated" : history.LastOrDefault()?.State ?? "available";
+        var analysis = active || id == "baseline" ? new CommercialAssessment([], []) :
             CommercialReview.Assess(context.Baseline.Catalog, context.Scope, proposal, clock.GetUtcNow());
         var index = 0;
         AdminItem Row(string topic, string before, string after, string detail, string[]? actions = null) =>

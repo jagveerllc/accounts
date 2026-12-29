@@ -6,6 +6,8 @@ using Accounts.Application.Abstractions;
 using Accounts.Application.Administration;
 using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
+using Accounts.Application.Billing;
+using Accounts.Infrastructure.Persistence;
 using Accounts.Application.Common;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Application.Accounts;
@@ -49,8 +51,9 @@ internal static class AdministrationEndpoints
             services.AddSingleton<CatalogReviewContext>();
             services.AddScoped<CatalogReviewResource>();
             services.AddScoped<IAdministrationResource>(sp => sp.GetRequiredService<CatalogReviewResource>());
-            services.AddHostedService<Baseline>();
         }
+        services.AddSingleton<CatalogRuntime>();
+        services.AddHostedService<Baseline>();
         if (settings is { Enabled: true, ManageAccess: true })
         {
             services.AddScoped<IAdministrationResource, AdmissionResource>();
@@ -81,9 +84,27 @@ internal static class AdministrationEndpoints
     {
         public async Task StartAsync(CancellationToken ct)
         {
-            if (!settings.Value.Enabled) return;
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<CatalogReviewResource>().PinBaselineAsync(ct);
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<AccountsDbContext>();
+            var review = settings.Value is { Enabled: true, ReviewCatalog: true };
+            var context = review ? services.GetRequiredService<CatalogReviewContext>() : null;
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                if (db.Database.IsNpgsql())
+                {
+                    await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"CatalogJournal\" IN SHARE ROW EXCLUSIVE MODE", ct);
+                    if (context?.Activation != null)
+                        await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"WorkspaceBillings\", \"DuplicateSubscriptions\" IN SHARE MODE", ct);
+                }
+                var activeScope = context?.Activation == null ? "" : context.Scope.Key;
+                if (await db.CatalogJournal.AnyAsync(e => e.State == "activated" && e.Scope != activeScope, ct))
+                    throw new InvalidOperationException("Restore the active commercial deployment before starting Accounts.");
+                if (review) await services.GetRequiredService<CatalogReviewResource>().PinBaselineAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
         }
         public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
     }
@@ -133,6 +154,14 @@ internal static class AdministrationEndpoints
         {
             var key = app.Services.GetRequiredService<IOptions<StripeOptions>>().Value.ApiKey;
             var mode = options.Catalog.Environment == "production" ? "live" : "test";
+            if (options.Catalog.Activation != null && mode == "live")
+            {
+                var environment = app.Services.GetRequiredService<IOptions<AppOptions>>().Value;
+                if (environment.Environment != AppEnvironment.Production || app.Environment.IsDevelopment() ||
+                    !Uri.TryCreate(environment.PublicUrl, UriKind.Absolute, out var url) || url.IsLoopback ||
+                    url.Scheme != Uri.UriSchemeHttps || !key.StartsWith("rk_live_", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Live activation needs production HTTPS and a restricted live credential.");
+            }
             if (!key.StartsWith($"rk_{mode}_", StringComparison.Ordinal) && !key.StartsWith($"sk_{mode}_", StringComparison.Ordinal))
                 throw new InvalidOperationException("Catalog review environment does not match the Stripe credential mode.");
         }

@@ -24,6 +24,7 @@ public sealed class AdministrationOptions
     public bool Valid()
     {
         if (LiveMarketplace != null && (!ManageMarketplace || !LiveMarketplace.Valid())) return false;
+        if (Catalog.Activation != null && (!Enabled || !ReviewCatalog || Catalog.StripeAccount == null)) return false;
         if (!Enabled) return !ManageIdentity && !ManageAccess && !ManageMarketplace;
         if (!ReviewCatalog && (!ManageIdentity && !ManageAccess && !ManageMarketplace || Catalog.ProposalFiles.Length > 0 || Catalog.StripeAccount != null)) return false;
         var key = new byte[64];
@@ -50,6 +51,7 @@ public sealed class CatalogReviewOptions
 {
     public string Environment { get; set; } = "";
     public string? StripeAccount { get; set; }
+    public CatalogActivation? Activation { get; set; }
     public string[] ProposalFiles { get; set; } = [];
 }
 
