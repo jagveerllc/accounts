@@ -331,6 +331,10 @@ removed profile text or pictures.
 
 For an enabled test marketplace, set `Administration:ManageMarketplace` and leave
 `Administration:LiveMarketplace` absent. Use isolated credentials and a test database.
+Each delegated marketplace verifies its database binding before writing a catalog baseline or
+retiring local moderation, even with workers disabled. A fresh test database may establish its first
+binding. A mismatch in installation, platform account or live mode blocks startup and leaves the
+existing binding untouched.
 Add `marketplace` to the comma-separated manifest modules, for example
 `scripts/catalog-review manifest accounts access,catalog,marketplace`. Review the manifest, pin it and
 configure the same explicit permissions in each service. Delegation removes the original Accounts

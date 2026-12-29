@@ -37,6 +37,13 @@ internal static class AdministrationEndpoints
         services.AddOptions<AdministrationOptions>().Bind(configuration.GetSection("Administration"))
             .Validate(o => o.Valid(), "Review Administration signing key, instance ID and grants.").ValidateOnStart();
         var settings = configuration.GetSection("Administration").Get<AdministrationOptions>();
+        // This guard runs before the catalog baseline and the irreversible Support retirement marker,
+        // even when workers are off or a test deployment points at a live database.
+        if (settings is { Enabled: true, ManageMarketplace: true })
+        {
+            services.AddHostedService<MarketplaceBinding>();
+            services.AddScoped<IAdministrationResource, MarketplaceResource>();
+        }
         if (settings is { Enabled: true, ReviewCatalog: true })
         {
             services.AddSingleton<CatalogReviewContext>();
@@ -56,21 +63,15 @@ internal static class AdministrationEndpoints
             services.AddScoped<IAdministrationResource, IdentityResource>();
             services.AddScoped<IAdministrationResource, InvitationResource>();
         }
-        if (settings is { Enabled: true, ManageMarketplace: true })
-        {
-            services.AddScoped<IAdministrationResource, MarketplaceResource>();
-            if (settings.LiveMarketplace != null) services.AddHostedService<ExistingMarketplace>();
-        }
         return services;
     }
 
-    // Verify before the retirement marker and before any worker can create a first marketplace binding.
-    private sealed class ExistingMarketplace(IServiceScopeFactory scopes) : IHostedService
+    private sealed class MarketplaceBinding(IServiceScopeFactory scopes) : IHostedService
     {
         public async Task StartAsync(CancellationToken ct)
         {
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<MarketStore>().VerifyExistingAsync(ct);
+            await scope.ServiceProvider.GetRequiredService<MarketStore>().VerifyDelegationAsync(ct);
         }
 
         public Task StopAsync(CancellationToken ct) => Task.CompletedTask;

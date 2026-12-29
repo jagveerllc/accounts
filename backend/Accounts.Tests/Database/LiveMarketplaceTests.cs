@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using Accounts.Application.Administration;
 using Accounts.Application.Commerce;
 using Accounts.Application.Common;
@@ -51,6 +52,56 @@ public sealed class LiveMarketplaceTests
         Assert.False(Valid());
         approval.Actions = ["approve"];
         Assert.False(approval.Valid());
+    }
+
+    [PostgresFact]
+    public async Task Delegated_test_installation_checks_database_before_baseline_and_retirement_without_workers()
+    {
+        var settings = ProviderRequests.Settings(Staff());
+        settings["Administration:ManageMarketplace"] = "true";
+        settings["Administration:ManageAccess"] = "true";
+        settings["Administration:ManageIdentity"] = "true";
+        settings["Administration:Catalog:Environment"] = "test";
+        settings["Administration:Catalog:StripeAccount"] = "acct_fixture";
+        settings["Marketplace:Enabled"] = "true";
+        settings["Marketplace:Live"] = "false";
+        settings["Marketplace:InstallationId"] = "studio";
+        settings["Marketplace:PlatformAccount"] = "acct_fixture";
+        settings["Marketplace:OperatorCountry"] = "US";
+        settings["Marketplace:PublishableKey"] = "pk_test_fixture";
+        settings["ProfileSupport:Enabled"] = "true";
+        settings["ProfileSupport:RetireLegacy"] = "true";
+        settings["ProfileSupport:Origin"] = "https://internal.test";
+        settings["ProfileSupport:PublicOrigin"] = "https://support.test";
+        foreach (var key in new[] { "ServiceKey", "OwnerKey", "ReviewerKey" })
+            settings["ProfileSupport:" + key] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        await using var existing = TemporaryDatabase.Create();
+        await using (var seed = new AccountsApiFactory(postgresConnectionString: existing.ConnectionString))
+            using (seed.CreateClient()) { }
+        await existing.ScalarAsync("INSERT INTO market_binding VALUES(true,'studio','acct_fixture',true)");
+        const string baseline = """SELECT count(*) FROM "CatalogJournal" """;
+        const string retirement = """SELECT count(*) FROM "StaffDecisions" WHERE "Resource"='moderation-cutover' """;
+        await using (var rejected = BillingSetup.Create(settings, postgresConnectionString: existing.ConnectionString))
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => rejected.Factory.CreateClient());
+            Assert.Contains("Marketplace database", error.Message);
+        }
+        Assert.Equal(1, await existing.ScalarAsync("SELECT count(*) FROM market_binding WHERE live"));
+        Assert.Equal(0, await existing.ScalarAsync(baseline));
+        Assert.Equal(0, await existing.ScalarAsync(retirement));
+
+        // The same deployment settings are valid on an unbound test database, including a second start.
+        await using var fresh = TemporaryDatabase.Create();
+        for (var restart = 0; restart < 2; restart++)
+        {
+            await using var accepted = BillingSetup.Create(settings, postgresConnectionString: fresh.ConnectionString);
+            using var client = accepted.Factory.CreateClient();
+            Assert.Equal(1, await fresh.ScalarAsync("""
+                SELECT count(*) FROM market_binding WHERE NOT live AND installation='studio' AND platform='acct_fixture'
+                """));
+            Assert.Equal(1, await fresh.ScalarAsync(baseline));
+            Assert.Equal(1, await fresh.ScalarAsync(retirement));
+        }
     }
 
     [PostgresFact]

@@ -23,9 +23,10 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
 
     private bool Suspended(string product) => catalog != null && catalog.FindProduct(product) is not { Suspended: false };
 
-    public async Task VerifyExistingAsync(CancellationToken ct)
+    public async Task VerifyDelegationAsync(CancellationToken ct)
     {
-        await using var connection = await Open(ct, requireExisting: true);
+        // Only an unbound test installation may initialize. Open rechecks the winner of any concurrent claim.
+        await using var connection = await Open(ct, requireExisting: _policy.Live);
     }
 
     private async Task<NpgsqlConnection> Open(CancellationToken ct, bool requireExisting = false)
