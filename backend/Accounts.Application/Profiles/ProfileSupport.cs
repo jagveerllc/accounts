@@ -33,6 +33,9 @@ public sealed class ProfileSupportOptions
     {
         static bool Key(string value) => Convert.TryFromBase64String(value, new byte[64], out var size) &&
             size >= 32 && !value.Any(char.IsWhiteSpace) && Convert.ToBase64String(Convert.FromBase64String(value)) == value;
+        Span<byte> bytes = stackalloc byte[64];
+        if (providerKey != null && Convert.TryFromBase64String(providerKey, bytes, out var keyLength))
+            providerKey = Convert.ToBase64String(bytes[..keyLength]);
         if (!Regex.IsMatch(InstanceId, @"\A[a-z][a-z0-9-]{0,62}\z")) return false;
         if (OwnerKey != null && (!Key(OwnerKey) || OwnerKey == ServiceKey || OwnerKey == providerKey)) return false;
         if (ReviewerKey != null && (!Key(ReviewerKey) || ReviewerKey == OwnerKey || ReviewerKey == ServiceKey ||

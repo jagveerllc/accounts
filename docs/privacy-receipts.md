@@ -10,7 +10,7 @@ route at a public gateway. Require TLS, private ingress and redacted body and he
 
 The service accepts `POST /internal/privacy/v1/{instance}/account-deletion/status` with
 `X-Processor-Key` and the verified case ID, original verification revision, authenticated
-subject and receipt time. A response echoes only the case and revision, status and opaque
+subject and receipt time. A response echoes only the instance, processor, case and revision, status and opaque
 receipt. Unknown subjects, earlier deletions and outstanding issuer deletion remain pending.
 A receipt requires the Accounts deletion event and a completed identity cleanup. The
 normal signed-in process, including reauthentication, billing checks, ownership and

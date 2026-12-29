@@ -64,6 +64,10 @@ public sealed class ProfileSupportTests
         client.DefaultRequestHeaders.Add("X-Processor-Key", key);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path.Replace("accounts/", "east/"), request)).StatusCode);
         async Task<JsonElement> Check() => await client.PostJsonAsync(path, request, HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, new
+        {
+            request.caseId, request.subject, request.receivedAt, verificationRevision = "3"
+        })).StatusCode);
         var pending = await Check();
         Assert.Equal("pending", pending.Str("status"));
         Assert.Equal(JsonValueKind.Null, pending.GetProperty("receipt").ValueKind);
@@ -85,7 +89,9 @@ public sealed class ProfileSupportTests
             return true;
         });
         var done = await Check();
-        Assert.Equal(4, done.EnumerateObject().Count());
+        Assert.Equal(6, done.EnumerateObject().Count());
+        Assert.Equal("accounts", done.Str("instance"));
+        Assert.Equal("account-deletion", done.Str("processor"));
         Assert.Equal("fulfilled", done.Str("status"));
         Assert.Equal(64, done.Str("receipt").Length);
         Assert.DoesNotContain(person.Sub, done.GetRawText());
@@ -93,6 +99,7 @@ public sealed class ProfileSupportTests
         Assert.Equal("pending", (await client.PostJsonAsync(path, request with { receivedAt = now.AddDays(1) }, HttpStatusCode.OK)).Str("status"));
         client.DefaultRequestHeaders.Add("Origin", "https://browser.example.org");
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.False(new ProfileSupportOptions { DeletionReceiptKey = key }.Valid(" " + key + "\n"));
         Assert.False(new ProfileSupportOptions { DeletionReceiptKey = key, OwnerKey = key }.Valid(null));
     }
 
