@@ -280,9 +280,9 @@ if console_password >"$result" && action=$(html_form_action "$(<"$result")" kc-t
     if action=$(html_form_action "$(<"$result")" kc-passwd-update-form); then
       browser_follow "$(browser_post "$action" "password-new=smoke-test-password-2" "password-confirm=smoke-test-password-2")" >"$result"
       if [[ "$(<"$result")" == "$CONSOLE_REDIRECT_URI"* ]]; then
-        exchange_code administrator "$CONSOLE_REDIRECT_URI" "$(<"$result")" >"$result"
+        tokens=$(exchange_code administrator "$CONSOLE_REDIRECT_URI" "$(<"$result")")
         check "administrator: a new password through an email doesn't count as the authenticator app" \
-          "$(jwt_payload "$(jq -r .access_token <"$result")")" '.acr != "2"'
+          "$(jwt_payload "$(jq -r .access_token <<<"$tokens")")" '.acr != "2"'
       else
         check "administrator: a new password through an email doesn't replace the authenticator app" \
           "$(jq -Rs . <"$result")" 'contains("kc-totp-settings-form") | not'
