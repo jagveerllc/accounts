@@ -208,6 +208,8 @@ The smoke tests create and delete their own accounts. They check:
   `realm-management` role, and the Admin API write is in the admin events;
 - the operators' sign-in asks for a password and an authenticator app's code each
   time, whatever session the browser has, and Support's tokens name nobody;
+- Google's sign-in (a second realm takes Google's place) asks for the code when the
+  account has an authenticator app, and only then;
 - the realm settings, and that re-applying the realm changes nothing.
 
 ## The realm
@@ -325,7 +327,11 @@ client, which is why a separate script (Keycloak's `kcadm.sh`) applies it.
 - Google, when `GOOGLE_ENABLED` is true. Google accounts are trusted as
   verified. Keycloak's default first-login flow handles a Google sign-in for an
   email that already has an account (it offers to link them, and asks for that
-  account's password or a click in an email to it).
+  account's password or a click in an email to it). An account with an
+  authenticator app then gives its code, as after a password (the flow
+  `after google`).
+- "Forgot password?" sends an email that leads to a new password, which is then
+  used to sign in.
 - Registering somebody else's address gives nothing. Keycloak doesn't keep a
   password until the address is confirmed: its owner chooses one after the
   click in the email, and a browser that waits at that point stays out.
@@ -346,8 +352,8 @@ site. Its two clients are off until `ADMINISTRATOR_ENABLED` and `SUPPORT_ENABLED
 - **Nobody is an operator through the realm.** Everyone with an account can sign in there. The console refuses each subject that its
   own settings don't name.
 - **An operator who has no authenticator app yet sets one up at the first sign-in**, after the password. Do that before the console's
-  settings name the subject, so that nobody who only knows the password can do it first. From then on the ordinary sign-in with a
-  password asks for the code too.
+  settings name the subject, so that nobody who only knows the password can do it first. From then on every sign-in asks for the
+  code too, with a password or with Google.
 - **An operator who signs in with Google has no password.** "Forgot password?" on the sign-in page sets one.
 - **A forgotten password never replaces the authenticator app.** The realm has a flow of its own for it, `forgot password`, because
   Keycloak's sets up a new app for whoever opens the email. An operator who lost the app needs somebody who runs Keycloak to

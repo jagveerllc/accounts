@@ -12,6 +12,11 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - The account export has the state that a purchase was taxed in. The figures beside a tax return count chargebacks too.
 - Notices to a team no longer go to people whose account, or whose team, is deleted.
 
+## 0.36.1 (2026-12-29)
+
+- Signing in with Google asks for the code of an authenticator app when the account has one, as signing in with a password does.
+- "Forgot password?" ends with a new password, which is then used to sign in.
+
 ## 0.36.0 (2026-12-29)
 
 - One person who runs an installation alone can take both steps of every review with `Administration:SoleOperator`: people, prices, creators,

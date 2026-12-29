@@ -22,6 +22,8 @@
 #      RERUN_CONFIG_CLI is set to a command that re-runs it);
 #   e. operators sign in to Administration with a password and an authenticator
 #      app each time, whatever session they have; Support's tokens name nobody;
+#   f. Google's sign-in, with a second realm in Google's place, asks for the code
+#      of an authenticator app when the account has one, and only then;
 #   plus the common-password list, admin rights (accounts-admin can't map
 #   roles; no human holds a realm-management role), the audit trail and the
 #   realm settings.
@@ -32,7 +34,7 @@
 #   CONSOLE_REDIRECT_URI, SUPPORT_REDIRECT_URI  the same for administrator and support
 #   *_SERVICE_CLIENT_SECRET, ACCOUNTS_ADMIN_CLIENT_SECRET
 #   KEYCLOAK_ADMIN_CLIENT_ID/_SECRET  master realm admin, for the admin rights,
-#                                 settings and idempotency checks (skipped when empty)
+#                                 Google, settings and idempotency checks (skipped when empty)
 #   MAILPIT_URL                   checks the verification email (skipped when empty)
 #   RERUN_CONFIG_CLI              command that re-applies the realm (d)
 set -euo pipefail
@@ -89,6 +91,7 @@ admin_api() { printf '%s/admin/realms/%s' "$KEYCLOAK_URL" "$REALM"; }
 uri() { jq -rn --arg v "$1" '$v|@uri'; }
 
 cleanup() {
+  if [[ -n "${stand_in:-}" ]]; then remove_stand_in || true; fi
   [[ ${#created_users[@]} -gt 0 && -n "${admin_token:-}" ]] || return 0
   local id
   for id in "${created_users[@]}"; do
@@ -508,6 +511,87 @@ if [[ -n "$KEYCLOAK_ADMIN_CLIENT_ID" ]]; then
     mget "/users/$id/role-mappings/clients/$realm_management/composite" | jq -c --arg id "$id" '{id: $id, roles: [.[].name]}'
   done | jq -s '[.[] | select(.roles | length > 0)]')
   check "no account holds a realm-management role" "$holders" 'length == 0'
+
+  echo "# Google's sign-in"
+  # Google itself can't be asked from a test. A second realm takes its place, with the flow that the realm gives Google.
+  master_login
+  stand_in=stand-in-$(openssl rand -hex 4)
+  # mchange METHOD PATH [JSON]: a change below /admin/realms.
+  mchange() {
+    curl -fsS -o /dev/null -X "$1" -H "Authorization: Bearer $master_token" -H 'Content-Type: application/json' \
+      ${3:+-d "$3"} "$KEYCLOAK_URL/admin/realms$2"
+  }
+  remove_stand_in() {
+    master_login
+    curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $master_token" "$(admin_api)/identity-provider/instances/$stand_in"
+    curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $master_token" "$KEYCLOAK_URL/admin/realms/$stand_in"
+  }
+  plain="$stand_in-plain@example.com"
+  with_app="$stand_in-app@example.com"
+  secret=$(openssl rand -hex 10)
+  mchange POST "" "$(jq -n --arg realm "$stand_in" --arg plain "$plain" --arg app "$with_app" \
+    --arg callback "$KEYCLOAK_URL/realms/$REALM/broker/$stand_in/endpoint*" '
+    def person: {username: ., email: ., emailVerified: true, enabled: true, firstName: "Smoke", lastName: "Test",
+      credentials: [{type: "password", value: "smoke-test-password", temporary: false}]};
+    {realm: $realm, enabled: true, sslRequired: "none", users: [$plain, $app | person],
+      clients: [{clientId: "jagveer", secret: "smoke-stand-in-secret", standardFlowEnabled: true, redirectUris: [$callback]}]}')"
+  # Keycloak calls itself for the tokens, on its own port in the container.
+  mchange POST "/$REALM/identity-provider/instances" "$(mget /identity-provider/instances | jq --arg alias "$stand_in" \
+    --arg front "$KEYCLOAK_URL/realms/$stand_in/protocol/openid-connect" \
+    --arg back "http://localhost:8080/realms/$stand_in/protocol/openid-connect" '
+    .[] | select(.alias == "google")
+      | {alias: $alias, providerId: "oidc", enabled: true, trustEmail, firstBrokerLoginFlowAlias, postBrokerLoginFlowAlias,
+        config: {clientId: "jagveer", clientSecret: "smoke-stand-in-secret", clientAuthMethod: "client_secret_post",
+          authorizationUrl: ($front + "/auth"), tokenUrl: ($back + "/token"), userInfoUrl: ($back + "/userinfo"),
+          jwksUrl: ($back + "/certs"), useJwksUrl: "true", validateSignature: "true",
+          defaultScope: "openid profile email", syncMode: "IMPORT"}}')"
+  # One of the two has an account with an authenticator app already.
+  mchange POST "/$REALM/users" "$(jq -n --arg email "$with_app" --arg secret "$secret" '
+    {username: $email, email: $email, emailVerified: true, enabled: true, firstName: "Smoke", lastName: "Test",
+      credentials: [{type: "otp", userLabel: "smoke", secretData: ({value: $secret} | tojson),
+        credentialData: ({subType: "totp", digits: 6, counter: 0, period: 30, algorithm: "HmacSHA1"} | tojson)}]}')"
+  app_id=$(mget "/users?exact=true&email=$(uri "$with_app")" | jq -r '.[0].id')
+  created_users+=("$app_id")
+  mchange POST "/$REALM/users/$app_id/federated-identity/$stand_in" "$(jq -n --arg email "$with_app" \
+    --arg id "$(REALM=$stand_in mget "/users?exact=true&email=$(uri "$with_app")" | jq -r '.[0].id')" \
+    '{userId: $id, userName: $email}')"
+  # stand_in_sign_in EMAIL: signs in to Chaox through the second realm in a new browser; prints what follows.
+  stand_in_sign_in() {
+    local link page
+    pkce_start chaox "$APP_REDIRECT_URI"
+    link=$(grep -o "href=\"[^\"]*broker/$stand_in/login[^\"]*\"" <<<"$(browser_get "$AUTH_URL")" | head -1 | cut -d'"' -f2 |
+      sed 's/&amp;/\&/g')
+    page=$(browser_open "$KEYCLOAK_URL$link")
+    browser_follow "$(browser_post "$(html_form_action "$page" kc-form-login)" "username=$1" "password=smoke-test-password" \
+      "credentialId=")"
+  }
+  result=$(mktemp)
+  for time in first second; do
+    stand_in_sign_in "$plain" >"$result"
+    rm -f "$COOKIE_JAR"
+    check "Google: without an authenticator app, signed in the $time time" "$(jq -Rs . <"$result")" \
+      "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+  done
+  plain_id=$(mget "/users?exact=true&email=$(uri "$plain")" | jq -r '.[0].id // empty')
+  [[ -n "$plain_id" ]] && created_users+=("$plain_id")
+  stand_in_sign_in "$with_app" >"$result"
+  if action=$(html_form_action "$(<"$result")" kc-otp-login-form); then
+    ok "Google: an account with an authenticator app is asked for its code"
+    browser_follow "$(browser_post "$action" "otp=000000")" >"$result"
+    if action=$(html_form_action "$(<"$result")" kc-otp-login-form); then
+      ok "Google: a wrong code doesn't get in"
+      check "Google: the right code does" \
+        "$(jq -Rs . <<<"$(browser_follow "$(browser_post "$action" "otp=$(totp "$secret")")")")" \
+        "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+    else
+      not_ok "Google: a wrong code doesn't get in"
+    fi
+  else
+    not_ok "Google: an account with an authenticator app is asked for its code"
+  fi
+  rm -f "$COOKIE_JAR" "$result"
+  remove_stand_in
+  stand_in=
 
   echo "# Realm settings"
   master_login
