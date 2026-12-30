@@ -223,6 +223,13 @@ public sealed class ProfileSupportTests
         var told = await Queued();
         Assert.Equal(new[] { $"{admin.Sub} AppNotice", $"{asker.Sub} AppActivity", $"{owner.Sub} AppNotice" }
             .Select(who => $"{who} ayrport 10:20 https://support.test"), told.Order());
+        // A Team's representative may also be the applicant. Deliver one required owner notice, even on a retry.
+        var overlapping = Guid.NewGuid();
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.NoContent, await Send("response",
+                [(admin.Sub, "applicant"), ("workspace/" + team, "owner"), (owner.Sub, "owner")], overlapping));
+        Assert.Equal(new[] { admin.Sub, owner.Sub }.Select(who => $"{who} AppNotice ayrport 10:20 https://support.test"),
+            (await Queued()).Order());
         Assert.Equal(HttpStatusCode.NoContent, await Send("response", []));
         Assert.Empty(await Queued());
 

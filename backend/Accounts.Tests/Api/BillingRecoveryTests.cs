@@ -34,6 +34,37 @@ public sealed class BillingRecoveryTests
     private static Task<WorkspaceBilling> RowAsync(BillingSetup s, string workspace) => s.Factory.WithScopeAsync(sp =>
         sp.GetRequiredService<AccountsDbContext>().WorkspaceBillings.AsNoTracking().SingleAsync(b => b.WorkspaceId == workspace));
 
+    [Theory]
+    [InlineData("checkout.session.completed", "active", "draft")]
+    [InlineData("checkout.session.async_payment_succeeded", "past_due", "open")]
+    public async Task Delayed_paid_checkout_does_not_pay_an_unpaid_renewal(string eventType, string status, string invoiceStatus)
+    {
+        await using var s = BillingSetup.Create();
+        var (_, team, subscription, _) = await TeamAsync(s, seats: 5);
+        var session = s.Stripe.Sessions.Values.Single();
+        var firstEnd = subscription.PeriodEnd;
+        (await RowAsync(s, team)).PaidThrough.Should().Be(firstEnd);
+
+        s.Factory.Time.SetUtcNow(firstEnd.AddHours(1));
+        s.Stripe.Renew(subscription);
+        subscription.Status = status;
+        var invoiceId = $"in_{subscription.Id}";
+        s.Stripe.Invoices[invoiceId] = new StripeInvoice(invoiceId, invoiceStatus, subscription.Id,
+            [subscription.PeriodEnd], "subscription_cycle", [subscription.PeriodStart]);
+        (await s.SendEventAsync(eventType, new { id = session.Id, @object = "checkout.session" })).Should().Be("applied");
+
+        var row = await RowAsync(s, team);
+        row.CurrentPeriodEnd.Should().Be(subscription.PeriodEnd);
+        row.PaidThrough.Should().Be(firstEnd);
+        row.AwaitingPeriodPayment.Should().Be(status == "active");
+        row.CurrentPeriodUnpaid.Should().Be(status == "past_due");
+
+        subscription.Status = "active";
+        s.Stripe.Invoices[invoiceId] = s.Stripe.Invoices[invoiceId] with { Status = "paid" };
+        await s.SendEventAsync("invoice.paid", BillingSetup.InvoiceObject(subscription));
+        (await RowAsync(s, team)).PaidThrough.Should().Be(subscription.PeriodEnd);
+    }
+
     [Fact]
     public async Task Confirming_a_change_again_after_its_answer_was_lost_returns_the_plan_and_charges_once()
     {
