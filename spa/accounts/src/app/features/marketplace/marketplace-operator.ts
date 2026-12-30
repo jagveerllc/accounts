@@ -57,7 +57,7 @@ const EXPLAINED = new Set([
   selector: 'app-marketplace-operator',
   imports: [FormsModule],
   template: `
-    <section class="card mt-6" aria-labelledby="review-title">
+    <section class="card" aria-labelledby="review-title">
       <div class="section-header">
         <h2 class="section-title" id="review-title">Operator review</h2>
         <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="load()">

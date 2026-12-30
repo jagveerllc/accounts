@@ -9,7 +9,7 @@ center. An app's menu links to it.
 - [Change or cancel a plan](#change-or-cancel-a-plan)
 - [Fix a failed payment](#fix-a-failed-payment)
 - [Set a spend limit and usage alerts](#set-a-spend-limit-and-usage-alerts)
-- [Manage Marketplace purchases](#manage-marketplace-purchases)
+- [Buy and sell in the Marketplace](#buy-and-sell-in-the-marketplace)
 - [Choose your email](#choose-your-email)
 - [Report a bug](#report-a-bug)
 - [Download your data or delete your account](#download-your-data-or-delete-your-account)
@@ -91,12 +91,16 @@ Usage takes the plan's included usage first, then prepaid credit. After that it 
 
 The **Usage** page shows what was used, by app, person and day. Members see their own.
 
-## Manage Marketplace purchases
+## Buy and sell in the Marketplace
 
 If your installation offers **Marketplace**, purchases there are separate from the workspace plan. Look under
-**Purchases and earnings** to check a purchase or request a refund where available. To stop a recurring purchase, choose
+**Purchases** to check a purchase or request a refund where available. To stop a recurring purchase, choose
 **Manage memberships**, find the membership, choose **Cancel at period end** and confirm.
-Use **Recent orders** to return to the list of purchases.
+Use **Recent purchases** to return to the list of purchases.
+
+Where creators can sell their own work, apply under **Apply to sell**. Once you are approved, **Payouts** has Stripe's form for the
+details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there,
+your sales by month under **Sales**, your details at Stripe under **Account details** and your 1099 forms under **Tax forms**.
 
 ## Choose your email
 

@@ -20,7 +20,7 @@ import { LoadingComponent } from '@/shared/loading';
         @if (rows.length === 0) {
           <p class="text-sm text-fg-3">No sales yet.</p>
         } @else {
-          <div class="panel overflow-x-auto">
+          <div class="panel overflow-x-auto" tabindex="0" role="group" aria-labelledby="statement">
             <table
               class="data-table [&_td:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5"
             >

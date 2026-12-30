@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { formatDate, formatMoney } from '@jagveerllc/platform/i18n';
 import { APP_CONFIG } from '@/core/config/app-config';
 import type { CreatorProgram, SellerApplication } from '@/core/services/marketplace-api';
@@ -14,6 +15,7 @@ export function canApply(program: CreatorProgram): boolean {
 
 @Component({
   selector: 'app-creator-application',
+  imports: [RouterLink],
   template: `
     @let seller = program();
     @let policy = seller.policy;
@@ -67,12 +69,18 @@ export function canApply(program: CreatorProgram): boolean {
           } @else if (application.status === 'approved') {
             <p class="font-semibold">Approved</p>
             <p class="text-sm">
-              @if (setUp()) {
-                Set up your payouts with Stripe below.
-              }
               In Studio, open one of your titles, choose Paid and enter its price. A free title can
               ask for a tip.
             </p>
+            @if (setUp()) {
+              <a
+                class="btn btn-primary"
+                routerLink="/marketplace"
+                queryParamsHandling="merge"
+                [queryParams]="{ view: 'payouts' }"
+                >Set up your payouts</a
+              >
+            }
           } @else if (application.status === 'pending') {
             <p class="font-semibold">Awaiting operator review</p>
             <p class="text-sm">

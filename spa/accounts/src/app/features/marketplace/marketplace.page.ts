@@ -5,6 +5,7 @@ import {
   ElementRef,
   inject,
   InjectionToken,
+  linkedSignal,
   OnDestroy,
   signal,
   viewChild,
@@ -17,6 +18,7 @@ import { AuthService } from '@/core/auth';
 import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { formatDate, formatMoney } from '@jagveerllc/platform/i18n';
+import { scrollBehavior } from '@jagveerllc/platform/ui';
 import { OneAtATime } from '@/core/one-at-a-time';
 import {
   MarketplaceApi,
@@ -32,22 +34,9 @@ import { CreatorApplication, canApply } from './creator-application';
 import { MarketplaceOperator } from './marketplace-operator';
 import { canViewSupport, OrderSupport, supportAction } from './order-support';
 import { SellerStatement } from './seller-statement';
+import { StripePartName, StripeView } from './stripe-view';
 
-interface StripeAppearance {
-  variables: Record<string, string>;
-}
-interface StripeSession {
-  create(name: string): HTMLElement;
-  update(options: { appearance: StripeAppearance }): void;
-  logout(): Promise<void>;
-}
-interface StripeConnect {
-  init(options: {
-    publishableKey: string;
-    appearance: StripeAppearance;
-    fetchClientSecret(): Promise<string>;
-  }): StripeSession;
-}
+type Tab = 'purchases' | 'sales' | 'payouts' | 'account' | 'tax' | 'application' | 'review';
 
 function orderId(input: string | null): string | null {
   if (!input || !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(input))
@@ -56,68 +45,6 @@ function orderId(input: string | null): string | null {
     .toLowerCase()
     .replaceAll('-', '')
     .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
-}
-
-async function loadConnect(): Promise<StripeConnect> {
-  const win = window as Window & { StripeConnect?: StripeConnect };
-  if (!win.StripeConnect) {
-    await new Promise<void>((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://connect-js.stripe.com/v1.0/connect.js';
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error('Unable to load Stripe Connect.'));
-      document.head.append(script);
-    });
-  }
-  if (!win.StripeConnect) throw new Error('Stripe Connect unavailable.');
-  return win.StripeConnect;
-}
-
-/** Stripe's views are frames that don't see this page's styles, so they are told the colors of the theme in use. */
-function stripeAppearance(host: HTMLElement): StripeAppearance {
-  const probe = host.ownerDocument.createElement('span');
-  host.after(probe);
-  const style = (classes: string) => {
-    probe.className = classes;
-    const { color, backgroundColor } = getComputedStyle(probe);
-    return { color, backgroundColor };
-  };
-  const primary = style('btn btn-primary');
-  const text = style('text-fg').color;
-  const accent = style('text-accent-fg').color;
-  const line = style('text-line-strong').color;
-  const raised = style('bg-surface-2').backgroundColor;
-  const neutral = style('bg-surface-3').backgroundColor;
-  const appearance = {
-    variables: {
-      fontFamily: 'system-ui, sans-serif',
-      borderRadius: '8px',
-      colorBackground: style('bg-surface').backgroundColor,
-      colorText: text,
-      colorSecondaryText: style('text-fg-2').color,
-      colorBorder: line,
-      colorDanger: style('text-danger-fg').color,
-      colorPrimary: accent,
-      actionPrimaryColorText: accent,
-      actionSecondaryColorText: text,
-      buttonPrimaryColorBackground: primary.backgroundColor,
-      buttonPrimaryColorBorder: primary.backgroundColor,
-      buttonPrimaryColorText: primary.color,
-      buttonSecondaryColorBackground: raised,
-      buttonSecondaryColorBorder: line,
-      buttonSecondaryColorText: text,
-      offsetBackgroundColor: raised,
-      formBackgroundColor: raised,
-      formHighlightColorBorder: accent,
-      formAccentColor: accent,
-      formPlaceholderTextColor: style('text-fg-3').color,
-      badgeNeutralColorBackground: neutral,
-      badgeNeutralColorBorder: line,
-      badgeNeutralColorText: text,
-    },
-  };
-  probe.remove();
-  return appearance;
 }
 
 export const MARKETPLACE_REDIRECT = new InjectionToken<(url: string) => void>(
@@ -146,7 +73,14 @@ export function stripeDestination(link: string, checkout: boolean): string {
 
 @Component({
   selector: 'app-marketplace-page',
-  imports: [RouterLink, CreatorApplication, MarketplaceOperator, OrderSupport, SellerStatement],
+  imports: [
+    RouterLink,
+    CreatorApplication,
+    MarketplaceOperator,
+    OrderSupport,
+    SellerStatement,
+    StripeView,
+  ],
   template: `
     <div class="page page-narrow">
       <header class="page-header">
@@ -163,7 +97,13 @@ export function stripeDestination(link: string, checkout: boolean): string {
       @if (!enabled) {
         <p class="notice notice-info">The marketplace is unavailable.</p>
       }
-      <p role="status" [class.mb-4]="!!message()" [class.hint]="!message()">
+      <p
+        #status
+        role="status"
+        class="scroll-mt-20"
+        [class.mb-4]="!!message()"
+        [class.hint]="!message()"
+      >
         {{ message() || (busy() ? 'Working…' : '') }}
       </p>
       @if (reopen(); as url) {
@@ -175,45 +115,34 @@ export function stripeDestination(link: string, checkout: boolean): string {
         </button>
       }
       @if (store(); as data) {
-        @if (data.creatorProgram; as program) {
-          @if (data.test) {
-            <p class="notice notice-info">
-              Creator marketplace test mode. No real payments or payouts. Use test information only.
-            </p>
-          }
-          <nav class="page-actions mt-4" aria-label="Marketplace">
-            <a
-              class="btn"
-              [class.btn-primary]="!selling()"
-              [class.btn-secondary]="selling()"
-              [attr.aria-current]="!selling() ? 'page' : null"
-              routerLink="/marketplace"
-              queryParamsHandling="merge"
-              [queryParams]="{ view: null, order: null }"
-              >Purchases and earnings</a
-            >
-            <a
-              class="btn"
-              [class.btn-primary]="selling()"
-              [class.btn-secondary]="!selling()"
-              [attr.aria-current]="selling() ? 'page' : null"
-              routerLink="/marketplace"
-              queryParamsHandling="merge"
-              [queryParams]="{ view: 'sell', order: null }"
-              >{{ program.application ? 'Seller settings' : 'Apply to sell' }}</a
-            >
-          </nav>
-          @if (selling()) {
-            <app-creator-application
-              class="mt-5 block"
-              [program]="program"
-              [payouts]="data.payoutStatus"
-              [busy]="busy()"
-              (apply)="apply($event)"
-            />
-          }
+        @if (data.creatorProgram && data.test) {
+          <p class="notice notice-info">
+            Creator marketplace test mode. No real payments or payouts. Use test information only.
+          </p>
         }
-        @if (!selling() && !receipt()) {
+        <nav class="tabs mt-4 mb-6" aria-label="Marketplace">
+          @for (item of tabs(); track item.key) {
+            <a
+              class="tab"
+              [class.tab-active]="tab() === item.key"
+              [attr.aria-current]="tab() === item.key ? 'page' : null"
+              routerLink="/marketplace"
+              queryParamsHandling="merge"
+              [queryParams]="{ view: item.key === 'purchases' ? null : item.key, order: null }"
+              >{{ item.label }}</a
+            >
+          }
+        </nav>
+        @if (tab() === 'application' && data.creatorProgram; as program) {
+          <app-creator-application
+            class="block"
+            [program]="program"
+            [payouts]="data.payoutStatus"
+            [busy]="busy()"
+            (apply)="apply($event)"
+          />
+        }
+        @if (tab() === 'purchases' && !receipt() && (filtered() || offers().length)) {
           <section class="section" aria-labelledby="offers">
             <div class="section-header">
               <h2 id="offers" class="section-title">Offers</h2>
@@ -238,15 +167,13 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   }
                   <p class="mt-3 font-medium">
                     {{ money(offer.amount, offer.currency) }}
-                    {{
-                      offer.kind === 'monthly'
-                        ? 'per month'
-                        : offer.kind === 'yearly'
-                          ? 'per year'
-                          : 'once'
-                    }}
+                    @if (offer.kind === 'monthly') {
+                      per month
+                    } @else if (offer.kind === 'yearly') {
+                      per year
+                    }
                     @if (offer.kind !== 'tip') {
-                      before tax
+                      plus tax
                     }
                   </p>
                   @if (offer.termsVersion) {
@@ -329,50 +256,57 @@ export function stripeDestination(link: string, checkout: boolean): string {
             </div>
           </section>
         }
-        @if (!selling()) {
+        @if (tab() === 'sales') {
+          <app-seller-statement />
+        }
+        @if (tab() === 'purchases' || tab() === 'sales') {
           <section class="section" aria-labelledby="orders">
             <h2 id="orders" class="section-title mb-4">
               {{
-                library()
-                  ? 'Your purchases and tips'
-                  : memberships()
-                    ? 'Your open memberships'
-                    : 'Purchases and earnings'
+                tab() === 'sales'
+                  ? 'Recent sales and tips'
+                  : library()
+                    ? 'All purchases and tips'
+                    : memberships()
+                      ? 'Your open memberships'
+                      : 'Recent purchases'
               }}
             </h2>
-            <div class="page-actions mb-3">
-              @if (memberships() || library()) {
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  [disabled]="busy()"
-                  (click)="recentOrders()"
-                >
-                  Recent orders
-                </button>
-              }
-              @if (!library()) {
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  [disabled]="busy()"
-                  (click)="loadLibrary()"
-                >
-                  Purchases and tips
-                </button>
-              }
-              @if (!memberships()) {
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  [disabled]="busy()"
-                  (click)="loadMemberships()"
-                >
-                  Manage memberships
-                </button>
-              }
-            </div>
-            @if (data.creatorProgram) {
+            @if (tab() === 'purchases') {
+              <div class="page-actions mb-3">
+                @if (memberships() || library()) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    [disabled]="busy()"
+                    (click)="recentOrders()"
+                  >
+                    Recent purchases
+                  </button>
+                }
+                @if (!library()) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    [disabled]="busy()"
+                    (click)="loadLibrary()"
+                  >
+                    All purchases and tips
+                  </button>
+                }
+                @if (!memberships()) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    [disabled]="busy()"
+                    (click)="loadMemberships()"
+                  >
+                    Manage memberships
+                  </button>
+                }
+              </div>
+            }
+            @if (data.creatorProgram && tab() === 'purchases') {
               <p class="hint mb-3">
                 For help with a purchase or tip, choose Get order help on the receipt. If you cannot
                 find your order, contact
@@ -387,7 +321,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
             <p role="status" [class]="arrival() ? 'notice notice-info mb-3' : ''">
               {{ arrival() }}
             </p>
-            @for (order of library() ?? memberships() ?? data.orders; track $index) {
+            @for (order of listed(); track $index) {
               <article
                 class="card mt-3 wrap-anywhere"
                 [class.border-accent-fg]="receipt()?.id === order.id"
@@ -556,7 +490,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
                     ? 'No more purchases or tips.'
                     : memberships()
                       ? 'No more memberships.'
-                      : 'No orders yet.'
+                      : tab() === 'sales'
+                        ? 'No sales yet.'
+                        : 'No purchases yet.'
                 }}
               </p>
             }
@@ -582,22 +518,21 @@ export function stripeDestination(link: string, checkout: boolean): string {
             }
           </section>
         }
-        @if (
-          !data.creatorProgram ||
-          (selling() && (data.creator || data.countries.length || approved() || data.payoutStatus))
-        ) {
-          <section class="card section" aria-labelledby="creator">
-            <h2 id="creator" class="section-title">Creator payouts</h2>
+        @if (tab() === 'payouts') {
+          <section aria-labelledby="payouts">
+            <h2 id="payouts" class="section-title mb-2">Creator payouts</h2>
             @switch (data.payoutStatus) {
               @case ('not-started') {
-                <p class="hint">
-                  Set up payouts with Stripe. Your titles are approved for sale only after that.
+                <p>
+                  Set up payouts with Stripe. Nobody can buy your titles before that, even approved
+                  ones.
                 </p>
               }
               @case ('needs-attention') {
                 <p role="status">
-                  New sales and tips are on hold. Open Verification and account details to check
-                  your identity and payout account, then refresh this page.
+                  Your payout setup isn’t finished, so nobody can buy your titles or leave a tip.
+                  Give Stripe the details it asks for below. Sales start by themselves about a
+                  minute later.
                 </p>
               }
               @case ('unavailable') {
@@ -610,16 +545,27 @@ export function stripeDestination(link: string, checkout: boolean): string {
               }
             }
             @if (data.payoutStatus === 'suspended') {
-              <p class="hint">Payouts are suspended. Contact the operator for help.</p>
-            } @else if (!data.creator && !data.countries.length) {
-              <p class="hint">
+              <p>Payouts are suspended. Contact the operator for help.</p>
+            } @else if (data.creator) {
+              @if (data.payoutStatus !== 'needs-attention') {
+                <button
+                  class="btn btn-secondary mt-4"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="dashboard()"
+                >
+                  Open Stripe Express
+                </button>
+              }
+            } @else if (!data.countries.length) {
+              <p>
                 {{
                   approved()
                     ? 'Payout enrollment is unavailable. Please contact the operator.'
                     : 'Contact the operator to request creator access and confirm payout availability.'
                 }}
               </p>
-            } @else if (!data.creator) {
+            } @else {
               <label class="label mt-4" for="creator-country">Country of your payout account</label>
               <select
                 #country
@@ -646,55 +592,28 @@ export function stripeDestination(link: string, checkout: boolean): string {
               >
                 Set up payouts
               </button>
-            } @else {
-              <div class="page-actions mt-4">
-                <button
-                  class="btn btn-primary"
-                  type="button"
-                  [disabled]="busy()"
-                  (click)="connect()"
-                >
-                  Verification and account details
-                </button>
-                @if (data.creatorProgram) {
-                  <button
-                    class="btn btn-secondary"
-                    type="button"
-                    [disabled]="busy()"
-                    (click)="connect('documents')"
-                  >
-                    Tax forms
-                  </button>
-                }
-                <button
-                  class="btn btn-secondary"
-                  type="button"
-                  [disabled]="busy()"
-                  (click)="dashboard()"
-                >
-                  Open Stripe Express
-                </button>
-              </div>
-              @if (data.creatorProgram) {
-                <p class="hint mt-3">
-                  If your earnings call for a 1099, it appears under Tax forms in January. Keep your
-                  tax details up to date under Verification and account details.
-                </p>
-              }
             }
           </section>
         }
-        @if (data.admin && !operatorDelegated) {
+        @if (tab() === 'account') {
+          <h2 class="section-title mb-2">Account details</h2>
+          <p>Your details at Stripe, and the bank account that your payouts go to.</p>
+        }
+        @if (tab() === 'tax') {
+          <h2 class="section-title mb-2">Tax forms</h2>
+          <p>If your earnings call for a 1099, it appears here in January.</p>
+        }
+        @if (tab() === 'review') {
           <app-marketplace-operator (reauthenticate)="signIn()" />
         }
       }
-      <div
-        #embedded
-        class="card mt-4 empty:hidden"
-        [hidden]="!!store()?.creatorProgram && !selling()"
-      ></div>
-      @if (selling() && store()?.creator) {
-        <app-seller-statement class="mt-8 block" />
+      @if (stripeKey(); as key) {
+        <app-stripe-view
+          [publishableKey]="key"
+          [parts]="stripeParts()"
+          (left)="refresh()"
+          (failed)="message.set(failure($event))"
+        />
       }
     </div>
   `,
@@ -710,9 +629,7 @@ export class MarketplacePage implements OnDestroy {
   private readonly query = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
-  private readonly embedded = viewChild.required<ElementRef<HTMLElement>>('embedded');
-  private session?: StripeSession;
-  private theme?: MutationObserver;
+  private readonly status = viewChild.required<ElementRef<HTMLElement>>('status');
   private destroyed = false;
   private readonly config = inject(APP_CONFIG).settings;
   protected readonly terms = inject(APP_CONFIG).customization.links.find((l) => l.key === 'terms')
@@ -722,14 +639,55 @@ export class MarketplacePage implements OnDestroy {
   readonly support = this.config.supportOrigin;
   readonly reopen = signal<string | null>(null);
   readonly store = signal<MarketplaceStore | null>(null);
-  readonly selling = computed(
-    () => !!this.store()?.creatorProgram && this.query().get('view') === 'sell'
-  );
   readonly approved = computed(() => {
     const program = this.store()?.creatorProgram;
     return (
       program?.application?.status === 'approved' && program.application.terms === program.terms
     );
+  });
+  /** One thing at a time. They stay while the page reads everything again. */
+  readonly tabs = linkedSignal<MarketplaceStore | null, readonly { key: Tab; label: string }[]>({
+    source: this.store,
+    computation: (data, previous) => (data ? this.tabsFor(data) : (previous?.value ?? [])),
+  });
+  readonly tab = computed<Tab>(() => {
+    const view = this.query().get('view');
+    const has = (key: string | null) => this.tabs().some((tab) => tab.key === key);
+    if (has(view)) return view as Tab;
+    // "sell" is where the apps and our emails send a seller: to the first thing that is still missing.
+    if (view !== 'sell' || !has('application')) return 'purchases';
+    if (!this.approved()) return 'application';
+    return has('sales') && this.store()?.payoutStatus === 'ready' ? 'sales' : 'payouts';
+  });
+  /** The orders of this tab: what somebody bought and what they sold are apart. */
+  readonly listed = computed(() => {
+    const orders = this.store()?.orders ?? [];
+    return this.tab() === 'sales'
+      ? orders.filter((order) => !order.buyer)
+      : (this.library() ?? this.memberships() ?? orders.filter((order) => order.buyer));
+  });
+  /** Set for a creator who has an account at Stripe. */
+  readonly stripeKey = linkedSignal<MarketplaceStore | null, string | null>({
+    source: this.store,
+    computation: (data, previous) =>
+      data ? (data.creator ? data.publishableKey : null) : (previous?.value ?? null),
+  });
+  /** Never the setup form together with the account: both ask for the same details. */
+  readonly stripeParts = computed<readonly StripePartName[]>(() => {
+    const data = this.store();
+    if (!data?.creator) return [];
+    switch (this.tab()) {
+      case 'payouts':
+        return data.payoutStatus === 'ready'
+          ? ['notification-banner', 'payouts']
+          : ['account-onboarding'];
+      case 'account':
+        return ['notification-banner', 'account-management'];
+      case 'tax':
+        return ['documents'];
+      default:
+        return [];
+    }
   });
   readonly accepted = signal<MarketplaceOffer | null>(null);
   readonly licensed = signal<MarketplaceOffer | null>(null);
@@ -777,6 +735,32 @@ export class MarketplacePage implements OnDestroy {
   constructor() {
     void this.refresh();
     if (this.returned()) this.awaitConfirmation();
+    // A button further down can be the one that failed.
+    effect(() => {
+      if (this.message())
+        this.status().nativeElement.scrollIntoView?.({
+          behavior: scrollBehavior(),
+          block: 'nearest',
+        });
+    });
+  }
+
+  private tabsFor(data: MarketplaceStore): { key: Tab; label: string }[] {
+    const program = data.creatorProgram;
+    const tabs: [Tab, string, unknown][] = [
+      ['purchases', 'Purchases', true],
+      ['sales', 'Sales', data.creator || data.orders.some((order) => !order.buyer)],
+      [
+        'payouts',
+        'Payouts',
+        !program || data.creator || data.countries.length || this.approved() || data.payoutStatus,
+      ],
+      ['account', 'Account details', data.creator && data.payoutStatus !== 'needs-attention'],
+      ['tax', 'Tax forms', data.creator && program],
+      ['application', program?.application ? 'Application' : 'Apply to sell', program],
+      ['review', 'Operator review', data.admin && !this.operatorDelegated],
+    ];
+    return tabs.filter(([, , shown]) => shown).map(([key, label]) => ({ key, label }));
   }
 
   private awaitConfirmation(): void {
@@ -799,7 +783,7 @@ export class MarketplacePage implements OnDestroy {
     if (store && !this.destroyed) this.store.set(store);
   }
 
-  private failure(error: unknown): string {
+  protected failure(error: unknown): string {
     switch (problemCode(error)) {
       case 'sign-in-needed':
         this.signInNeeded.set(true);
@@ -853,7 +837,6 @@ export class MarketplacePage implements OnDestroy {
     const store = await firstValueFrom(this.api.store());
     if (store.countries.length === 1) this.chosen.set(store.countries[0]);
     this.store.set(store);
-    if (!store.creator) this.closeSession();
   }
 
   refresh(): Promise<void> {
@@ -1137,7 +1120,7 @@ export class MarketplacePage implements OnDestroy {
     if (
       !program ||
       !canApply(program) ||
-      !this.selling() ||
+      this.tab() !== 'application' ||
       input.terms !== program.terms ||
       input.termsUrl !== program.termsUrl ||
       input.policyRevision !== program.policy.revision ||
@@ -1157,40 +1140,7 @@ export class MarketplacePage implements OnDestroy {
     return this.run(async () => {
       await firstValueFrom(this.api.enroll(country));
       await this.load();
-      this.message.set('Continue with verification and account details.');
-    });
-  }
-
-  /** Stripe's own views: the seller's account with its payouts, or only their tax forms. */
-  connect(view: 'account' | 'documents' = 'account'): Promise<void> {
-    const data = this.store();
-    if (!data?.creator) return Promise.resolve();
-    return this.run(async () => {
-      const stripe = await loadConnect();
-      if (this.destroyed) return;
-      const host = this.embedded().nativeElement;
-      this.session ??= stripe.init({
-        publishableKey: data.publishableKey,
-        appearance: stripeAppearance(host),
-        fetchClientSecret: async () => {
-          try {
-            return (await firstValueFrom(this.api.accountSession())).clientSecret;
-          } catch (error) {
-            if (!this.destroyed) this.message.set(this.failure(error));
-            throw error;
-          }
-        },
-      });
-      const session = this.session;
-      const parts =
-        view === 'documents'
-          ? ['documents']
-          : ['notification-banner', 'account-onboarding', 'account-management', 'payouts'];
-      host.replaceChildren(...parts.map((name) => session.create(name)));
-      this.theme ??= new MutationObserver(() =>
-        this.session?.update({ appearance: stripeAppearance(host) })
-      );
-      this.theme.observe(host.ownerDocument.documentElement, { attributeFilter: ['data-theme'] });
+      this.message.set('Now give Stripe the details it asks for.');
     });
   }
 
@@ -1202,16 +1152,7 @@ export class MarketplacePage implements OnDestroy {
     });
   }
 
-  private closeSession(): void {
-    this.theme?.disconnect();
-    if (!this.session) return;
-    if (!this.destroyed) this.embedded().nativeElement.replaceChildren();
-    void this.session.logout().catch(() => {});
-    this.session = undefined;
-  }
-
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.closeSession();
   }
 }

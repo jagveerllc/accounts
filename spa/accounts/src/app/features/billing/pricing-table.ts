@@ -41,7 +41,7 @@ import {
           </button>
         }
       </div>
-      <p class="text-xs text-fg-3">Prices in {{ pricing().currency.toUpperCase() }} before tax.</p>
+      <p class="text-xs text-fg-3">Prices in {{ pricing().currency.toUpperCase() }}, plus tax.</p>
     </div>
 
     <div class="card-flush" data-testid="pricing-table">

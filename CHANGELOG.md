@@ -4,6 +4,14 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.39.0 (2026-12-30)
+
+- **The Marketplace page has tabs**: Purchases, Sales, Payouts, Account details, Tax forms and Application. Stripe's views stood below each other and
+  cut each other off. Now each has a tab, and a seller sees only the setup form until their payouts are set up.
+- A seller who isn't set up yet reads that nobody can buy their titles before that. **Open Stripe Express** appears once Stripe has the page for it.
+- What went wrong comes into view, also after a click further down the page.
+- Prices say "$3.00 plus tax" where they said "before tax".
+
 ## 0.38.0 (2026-12-29)
 
 - Administration shows what Accounts offers in groups (Creators, People and access, Plans and prices), and each kind of record under a tab of its
