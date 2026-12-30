@@ -547,6 +547,11 @@ public partial class PostgresMarketplaceTests
         var purchase = (await buyer.Client.GetJsonAsync(Market)).GetProperty("purchases").EnumerateArray().Single();
         foreach (var name in new[] { "payable", "transferred", "review", "pending", "release_at", "disputed" })
             purchase.TryGetProperty(name, out _).Should().BeFalse();
+        var receipt = $"{Market}/receipts/{purchase.Str("receipt")}";
+        (await buyer.Client.GetJsonAsync(receipt)).Str("url").Should().Be("https://pay.stripe.com/receipts/payment/story");
+        (await buyer.Client.GetAsync(Market + "/receipts/ch_story")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        foreach (var other in new[] { "Creator", "Operator" })
+            (await new TestUser(setup.Factory, other).Client.GetAsync(receipt)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await buyer.Client.PostJsonAsync(path + "/refund-request?receipt=unknown", null, HttpStatusCode.NotFound);
         await buyer.Client.PostJsonAsync(path + "/refund-request?receipt=" + purchase.Str("receipt"), null, HttpStatusCode.Accepted);
         var admin = new TestUser(setup.Factory, "Operator");

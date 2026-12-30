@@ -276,6 +276,11 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         Request("v1/subscriptions/" + PathId(id), ct, "end:" + id,
             new Dictionary<string,string> { ["cancel_at_period_end"] = "true" });
 
+    /// <summary>A link to Stripe's receipt: what was bought, the tax, how it was paid and what came back.</summary>
+    public async Task<string> Receipt(string charge, CancellationToken ct) =>
+        Text(await Request("v1/charges/" + PathId(charge), ct), "receipt_url")
+            ?? throw new InvalidDataException("Charge without a receipt.");
+
     public async Task<ChargeState> Charge(string charge, long tax, DateTimeOffset? end, string? invoice, CancellationToken ct)
     {
         var observedAt = DateTimeOffset.UtcNow;

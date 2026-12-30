@@ -10,7 +10,12 @@ import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/p
 import { provideTestAppConfig, testProduct } from '@/core/config/app-config.testing';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { testMe } from '@/core/services/workspace.testing';
-import { MarketplacePage, MARKETPLACE_REDIRECT, stripeDestination } from './marketplace.page';
+import {
+  MarketplacePage,
+  MARKETPLACE_REDIRECT,
+  RECEIPT_TAB,
+  stripeDestination,
+} from './marketplace.page';
 
 const base = '/api/marketplace';
 const offer = {
@@ -79,6 +84,8 @@ const tabs = (el: HTMLElement) =>
 function setup(params: Params = {}, enabled = true, marketplaceDelegated = false) {
   const query = new BehaviorSubject(convertToParamMap(params));
   const redirect = vi.fn();
+  const show = vi.fn();
+  const openTab = vi.fn(() => show);
   const auth = new StubAuthProvider().signIn();
   const login = vi.spyOn(auth, 'login');
   TestBed.configureTestingModule({
@@ -98,6 +105,7 @@ function setup(params: Params = {}, enabled = true, marketplaceDelegated = false
       { provide: WorkspaceStore, useValue: { me: signal(testMe()) } },
       provideStubAuth(auth),
       { provide: MARKETPLACE_REDIRECT, useValue: redirect },
+      { provide: RECEIPT_TAB, useValue: openTab },
     ],
   });
   const fixture = TestBed.createComponent(MarketplacePage);
@@ -133,6 +141,8 @@ function setup(params: Params = {}, enabled = true, marketplaceDelegated = false
     query,
     http,
     redirect,
+    openTab,
+    show,
     login,
     ready,
     fixture,
@@ -251,6 +261,37 @@ it('replaces a stale offer with the new price', async () => {
   await page.checkout(item);
 });
 
+it('opens the receipt of the payment that was meant in a tab of its own, and closes that without one', async () => {
+  const { el, ready, http, click, openTab, show, settle } = setup();
+  await ready({ purchases: ['latest', 'older'].map((receipt) => ({ ...purchase, receipt })) });
+  const label = 'Receipt for Membership, opens in a new tab';
+  await click(label);
+  // Before the answer, or the browser would block it.
+  expect(openTab).toHaveBeenCalledOnce();
+  expect(show).not.toHaveBeenCalled();
+  const url = 'https://pay.stripe.com/receipts/payment/test';
+  http.expectOne(base + '/receipts/latest').flush({ url });
+  await settle();
+  expect(show).toHaveBeenLastCalledWith(url);
+
+  await click(label);
+  http.expectOne(base + '/receipts/latest').flush({ url: 'https://pay.stripe.com.other.invalid/' });
+  await settle();
+  expect(show).toHaveBeenLastCalledWith(null);
+  expect(el.textContent).toContain('That didn’t work.');
+});
+
+it('has no receipt for a checkout that nobody paid', async () => {
+  const { el, ready, http, settle } = setup({ order: purchase.id });
+  await ready();
+  http
+    .expectOne(base + '/orders/' + purchase.id)
+    .flush([{ ...purchase, gross: null, receipt: null, closed: true }]);
+  await settle();
+  expect(el.textContent).toContain('This checkout ended without a payment.');
+  expect(el.textContent).not.toContain('Receipt');
+});
+
 it('asks once before it requests a refund, for the one payment of a membership that was meant', async () => {
   const { el, ready, http, click, again, buttons, settle } = setup();
   const [latest, older] = ['latest', 'older'].map((receipt) => ({ ...purchase, receipt }));
@@ -330,8 +371,8 @@ it('requires an eligible country and fresh sign-in, then opens the creator dashb
   http.expectOne(base + '/dashboard').flush({ url: 'https://connect.stripe.com/express/test' });
   await opened;
   expect(redirect).toHaveBeenCalledWith('https://connect.stripe.com/express/test');
-  expect(() => stripeDestination('https://fake.stripe.com/express', false)).toThrow();
-  expect(() => stripeDestination('https://anything@connect.stripe.com/', false)).toThrow();
+  expect(() => stripeDestination('https://fake.stripe.com/express', 'account')).toThrow();
+  expect(() => stripeDestination('https://anything@connect.stripe.com/', 'account')).toThrow();
 });
 
 /** Stripe's script, with what the page asked it to show. */

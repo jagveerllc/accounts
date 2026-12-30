@@ -90,6 +90,12 @@ public static class MarketplaceEndpoints
             await store.OrdersAsync(http.AccountId(), OrderList.Order, ct, order: id) is var payments && payments.GetArrayLength() == 0
                 ? Results.NotFound() : Results.Ok(payments));
 
+        // Stripe's receipt of one payment. Its links end after 30 days, so each look asks for a new one.
+        signed.MapGet("/receipts/{receipt}", async (string receipt, HttpContext http, MarketStore store,
+            MarketplaceStripe stripe, CancellationToken ct) =>
+            await store.ChargeAsync(http.AccountId(), receipt, ct) is { } charge
+                ? Results.Ok(new { url = await stripe.Receipt(charge, ct) }) : Results.NotFound());
+
         signed.MapGet("/statement", async (HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.StatementAsync(http.AccountId(), ct)));
 

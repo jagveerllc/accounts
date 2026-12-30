@@ -216,6 +216,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             {
                 id = "ch_story", amount_captured = 2000 + Tax, currency = "usd", amount_refunded = Refunded,
                 paid = true, captured = true, status = "succeeded", created = PaidAt, livemode = Live,
+                receipt_url = "https://pay.stripe.com/receipts/payment/story",
                 balance_transaction = new { id = "txn_story", currency = SettlementCurrency, amount = Settled + Tax,
                     fee = ProcessingFee, net = Settled + Tax - ProcessingFee, exchange_rate = Settled / 2000m }
             },

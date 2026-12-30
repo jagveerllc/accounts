@@ -338,6 +338,12 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         WHERE NOT EXISTS (SELECT FROM market_audit WHERE action='cancel-membership' AND reference=$2) RETURNING seq
         """, ct, buyer, order.ToString());
 
+    /// <summary>The charge of a payment that this person made, by the <c>receipt</c> of <see cref="OrdersAsync"/>.</summary>
+    public async Task<string?> ChargeAsync(string buyer, string receipt, CancellationToken ct) => (string?)await Query("""
+        SELECT p.charge FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+        WHERE o.buyer=$1 AND encode(sha256(convert_to(p.charge,'UTF8')),'hex')=$2
+        """, ct, buyer, receipt);
+
     public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct)
     {
         var recorded = await Query("""

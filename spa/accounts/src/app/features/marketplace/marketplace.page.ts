@@ -53,16 +53,39 @@ export const MARKETPLACE_REDIRECT = new InjectionToken<(url: string) => void>(
   }
 );
 
+/**
+ * Opens an empty tab at once, while the click still allows it, and answers what fills it. Without an address it closes. Where
+ * the browser opens none, the page itself goes there.
+ */
+export const RECEIPT_TAB = new InjectionToken<() => (url: string | null) => void>('Receipt tab', {
+  providedIn: 'root',
+  factory: () => () => {
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    return (url) => {
+      if (!url) tab?.close();
+      else if (tab) tab.location.replace(url);
+      else window.location.assign(url);
+    };
+  },
+});
+
+/** Stripe's pages that this one leads to, by their hosts. */
+const STRIPE = {
+  checkout: ['checkout.stripe.com'],
+  account: ['connect.stripe.com', 'dashboard.stripe.com'],
+  receipt: ['pay.stripe.com'],
+};
+
 /** Never hand an arbitrary return link, userinfo, port or lookalike domain to the browser. */
-export function stripeDestination(link: string, checkout: boolean): string {
+export function stripeDestination(link: string, page: keyof typeof STRIPE): string {
   const url = new URL(link);
-  const hosts = checkout ? ['checkout.stripe.com'] : ['connect.stripe.com', 'dashboard.stripe.com'];
   if (
     url.protocol !== 'https:' ||
     url.port ||
     url.username ||
     url.password ||
-    !hosts.includes(url.hostname)
+    !STRIPE[page].includes(url.hostname)
   ) {
     throw new Error('Invalid payment destination.');
   }
@@ -198,6 +221,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   class="mt-3"
                   [order]="order"
                   [busy]="busy()"
+                  (receipt)="openReceipt(order)"
                   (refund)="act(order, 'refund-request')"
                   (help)="requestSupport(order, $event)"
                 />
@@ -248,6 +272,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
                   class="mt-3"
                   [order]="order"
                   [busy]="busy()"
+                  (receipt)="openReceipt(order)"
                   (refund)="act(order, 'refund-request')"
                   (help)="requestSupport(order, $event)"
                 />
@@ -428,6 +453,7 @@ export class MarketplacePage implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly me = inject(WorkspaceStore).me;
   private readonly redirect = inject(MARKETPLACE_REDIRECT);
+  private readonly openTab = inject(RECEIPT_TAB);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly query = toSignal(this.route.queryParamMap, {
@@ -732,6 +758,20 @@ export class MarketplacePage implements OnDestroy {
     });
   }
 
+  openReceipt({ receipt }: MarketplaceOrder): Promise<void> {
+    return this.run(async () => {
+      if (!receipt) return;
+      const show = this.openTab();
+      try {
+        const { url } = await firstValueFrom(this.api.receipt(receipt));
+        show(stripeDestination(url, 'receipt'));
+      } catch (error) {
+        show(null);
+        throw error;
+      }
+    });
+  }
+
   act(order: MarketplaceOrder, action: OrderAction): Promise<void> {
     return this.run(async () => {
       await firstValueFrom(this.api.act(order.id, action, order.receipt));
@@ -771,7 +811,7 @@ export class MarketplacePage implements OnDestroy {
         return;
       }
       if (this.destroyed || account !== this.me()?.id || !this.offers().includes(offer)) return;
-      const url = stripeDestination(result.url, true);
+      const url = stripeDestination(result.url, 'checkout');
       this.redirect(url);
       // A buyer who leaves Stripe can reopen the same unpaid order. A tip is a separate voluntary payment.
       if (offer.kind === 'tip') sessionStorage.removeItem(key);
@@ -816,7 +856,7 @@ export class MarketplacePage implements OnDestroy {
     if (!this.store()?.creator) return Promise.resolve();
     return this.run(async () => {
       const { url } = await firstValueFrom(this.api.dashboard());
-      if (!this.destroyed) this.redirect(stripeDestination(url, false));
+      if (!this.destroyed) this.redirect(stripeDestination(url, 'account'));
     });
   }
 

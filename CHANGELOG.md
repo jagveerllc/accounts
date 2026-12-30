@@ -4,6 +4,13 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.42.0 (2026-12-30)
+
+- **Every purchase has its receipt.** **Receipt** on the Marketplace page opens Stripe's receipt of that payment, also of each payment of a membership,
+  with the tax, how it was paid and any refund. The order number and the terms are under **Order number and terms**.
+- A product can show a person what they bought of it: `POST /v1/commerce/purchases` answers every resource of the product that they have access to, the
+  latest purchase first. Ayrport lists them on its Saved page from 0.57.0 on.
+
 ## 0.41.0 (2026-12-30)
 
 - A product can show a creator what one title sold, next to its own statistics: `POST /v1/commerce/sales` answers the seller's totals for a

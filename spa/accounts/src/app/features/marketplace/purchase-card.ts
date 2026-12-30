@@ -42,6 +42,16 @@ import { describeTitle, isActive, titleLink } from './titles';
           @if (link(); as url) {
             <a class="btn btn-primary" [href]="url" rel="noreferrer">Open {{ item.label }}</a>
           }
+          @if (item.receipt) {
+            <button
+              class="btn btn-secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="receipt.emit()"
+            >
+              Receipt<span class="sr-only"> for {{ item.label }}, opens in a new tab</span>
+            </button>
+          }
           @if (refundable() && !confirming()) {
             <button
               class="btn btn-secondary"
@@ -94,7 +104,7 @@ import { describeTitle, isActive, titleLink } from './titles';
           </div>
         }
         <details class="mt-3 text-sm">
-          <summary class="cursor-pointer text-fg-2">Receipt and terms</summary>
+          <summary class="cursor-pointer text-fg-2">Order number and terms</summary>
           @if (item.tax) {
             <p class="mt-2">
               {{ money(item.gross - item.tax, item.currency) }} and
@@ -121,6 +131,7 @@ import { describeTitle, isActive, titleLink } from './titles';
 export class PurchaseCard {
   readonly order = input.required<MarketplaceOrder>();
   readonly busy = input.required<boolean>();
+  readonly receipt = output<void>();
   readonly refund = output<void>();
   readonly help = output<OrderSupportRequest>();
   private readonly products = inject(APP_CONFIG).settings.products;

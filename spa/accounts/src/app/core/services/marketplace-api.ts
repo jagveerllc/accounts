@@ -224,6 +224,11 @@ export class MarketplaceApi {
     });
   }
 
+  /** A link to Stripe's receipt of one payment. It ends after some weeks, so it is never kept. */
+  receipt(receipt: string): Observable<{ url: string }> {
+    return this.http.get<{ url: string }>(`${base}/receipts/${enc(receipt)}`, this.silent);
+  }
+
   /** One order of the buyer with its payments, newest first. It has a row without one while it isn't paid. */
   order(id: string): Observable<MarketplaceOrder[]> {
     return this.http.get<MarketplaceOrder[]>(`${base}/orders/${enc(id)}`, this.silent);

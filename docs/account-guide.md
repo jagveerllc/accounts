@@ -97,8 +97,10 @@ If your installation offers **Marketplace**, purchases there are separate from t
 title's price here, and **Continue to checkout** leads to Stripe, which adds the tax and shows the total. A price is good for 15
 minutes. After that, go back to the title and choose **Buy** again.
 
-**Purchases** lists everything you paid for. There you open a title again, choose **Request a refund** or **Get help**, and find the
-order number and the terms under **Receipt and terms**. If you pay for something every month or year, it is on top under
+**Purchases** lists everything you paid for. There you open a title again, and choose **Request a refund** or **Get help**.
+**Receipt** opens Stripe's receipt in a new tab, with the tax, how you paid and any refund. You can print it or save it as a PDF from
+your browser. The invoices of a plan are on the workspace's **Billing** page. The order number and the terms of a purchase are under
+**Order number and terms**. If you pay for something every month or year, it is on top under
 **Memberships**. Choose **Cancel membership** to end it. You keep it for the time you have paid for.
 
 Where creators can sell their own work, apply under **Apply to sell**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
