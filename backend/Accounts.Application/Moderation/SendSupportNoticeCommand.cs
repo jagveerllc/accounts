@@ -52,9 +52,13 @@ public sealed class SendSupportNoticeCommandHandler(IAccountsDbContext db, AppEm
         {
             db.ClearChanges();
             var staff = false;
-            foreach (var person in request.Recipients)
+            // A person can be named directly and through one or more Teams. Queue once per account,
+            // giving staff alerts and required owner notices priority over optional applicant email.
+            var notified = new HashSet<string>();
+            foreach (var person in request.Recipients.OrderBy(p => p.Audience switch { "staff" => 0, "owner" => 1, _ => 2 }))
                 foreach (var account in await AccountsAsync(person.Subject, cancellationToken))
                 {
+                    if (!notified.Add(account)) continue;
                     if (person.Audience == "staff") { await TellStaffAsync(request, account, cancellationToken); staff = true; }
                     else await TellAsync(request, account, person.Audience == "owner", cancellationToken);
                 }

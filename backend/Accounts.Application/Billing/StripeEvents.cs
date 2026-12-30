@@ -213,7 +213,7 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
                 ? "unknown-customer"
                 : await IsDeletedAsync(workspaceId, cancellationToken)
                     ? await _deleted.SyncAsync(billing, subscriptionId, cancellationToken)
-                    : await _sync.SyncAsync(billing, subscriptionId, cancellationToken);
+                    : await _sync.SyncAsync(billing, subscriptionId, cancellationToken, checkLatestInvoice: paidSession);
             if (result == "unknown-customer")
                 _logger.LogError(LogEvents.CorrectByHand, "Subscription {SubscriptionId} names workspace {WorkspaceId}, which has no Stripe customer; ignored",
                     subscriptionId, workspaceId);
@@ -229,14 +229,9 @@ public sealed class HandleStripeEventCommandHandler : IRequestHandler<HandleStri
                 }
                 result = "duplicate-pending";
             }
-            if (result == "applied" && billing.StripeSubscriptionId == subscriptionId && billing.CurrentPeriodEnd is { } periodEnd)
-            {
-                if (paidSession)
-                    billing.MarkPaidThrough(periodEnd);
-                if (paidInvoiceId is not null &&
-                    (await _gateway.GetInvoiceAsync(paidInvoiceId, cancellationToken))?.PaidThrough(subscriptionId, billing.CurrentPeriodStart) is { } paid)
-                    billing.MarkPaidThrough(paid);
-            }
+            if (paidInvoiceId is not null && result == "applied" && billing.StripeSubscriptionId == subscriptionId &&
+                billing.CurrentPeriodEnd is not null)
+                await _sync.RecordInvoiceAsync(billing, subscriptionId, paidInvoiceId, cancellationToken);
             if (completedSessionId is not null && billing.CheckoutSessionId == completedSessionId &&
                 result is "applied" or "duplicate-pending" or DeletedWorkspaceSubscriptions.Unwanted)
                 billing.ClearCheckout();

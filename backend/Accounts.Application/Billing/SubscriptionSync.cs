@@ -118,7 +118,8 @@ public sealed class SubscriptionSync
     /// Re-reads <paramref name="subscriptionId"/> and records it when it belongs on this row. Returns the outcome
     /// (<c>applied</c>, <c>stale-subscription</c>, <c>duplicate-subscription</c>, <c>subscription-not-found</c>).
     /// </summary>
-    public async Task<string> SyncAsync(WorkspaceBilling billing, string subscriptionId, CancellationToken cancellationToken)
+    public async Task<string> SyncAsync(
+        WorkspaceBilling billing, string subscriptionId, CancellationToken cancellationToken, bool checkLatestInvoice = false)
     {
         await _prices.EnsureLoadedAsync(_gateway, cancellationToken);
         var subscription = await _gateway.GetSubscriptionAsync(subscriptionId, cancellationToken);
@@ -127,7 +128,20 @@ public sealed class SubscriptionSync
             _logger.LogWarning("Stripe has no subscription {SubscriptionId} (workspace {WorkspaceId})", subscriptionId, billing.WorkspaceId);
             return "subscription-not-found";
         }
-        return Apply(billing, subscription);
+        var result = Apply(billing, subscription);
+        // Checkout only paid for the first period. A delayed completion may be reading an unpaid renewal.
+        if (checkLatestInvoice && result == "applied" && subscription.LatestInvoiceId is { } latest &&
+            billing.CurrentPeriodEnd is { } end && (billing.PaidThrough is null || billing.PaidThrough < end))
+            await RecordInvoiceAsync(billing, subscriptionId, latest, cancellationToken);
+        return result;
+    }
+
+    internal async Task RecordInvoiceAsync(
+        WorkspaceBilling billing, string subscriptionId, string invoiceId, CancellationToken cancellationToken)
+    {
+        var invoice = await _gateway.GetInvoiceAsync(invoiceId, cancellationToken);
+        if (invoice?.PaidThrough(subscriptionId, billing.CurrentPeriodStart) is { } paid)
+            billing.MarkPaidThrough(paid);
     }
 
     /// <summary>Records <paramref name="subscription"/> (already read from Stripe) when it belongs on this row.</summary>

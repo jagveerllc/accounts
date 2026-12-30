@@ -184,14 +184,16 @@ public sealed class InviteLinkHandlers :
         _db.RetryTransactionAsync(async (_, ct) =>
         {
             await _db.LockLiveAccountAsync(request.AccountId, ct);
-            var now = Now;
             var hash = InvitationTokens.Hash(request.Token);
-            var link = await _db.InviteLinks.FirstOrDefaultAsync(l => l.TokenHash == hash, ct)
-                ?? throw NotFound();
             var account = await _db.Accounts.FirstOrDefaultAsync(a => a.Id == request.AccountId, ct)
                 ?? throw DomainException.NotFound("account-not-found", "Account not found.");
+            // Read the workspace version before loading the link. A concurrent renewal or revocation will
+            // then either be visible on the link or conflict with the membership change and force a retry.
             var workspace = await _db.Workspaces.Include(w => w.Members)
-                .FirstOrDefaultAsync(w => w.Id == link.WorkspaceId && w.DeletedAt == null, ct)
+                .FirstOrDefaultAsync(w => w.DeletedAt == null &&
+                    _db.InviteLinks.Any(l => l.WorkspaceId == w.Id && l.TokenHash == hash), ct)
+                ?? throw NotFound();
+            var link = await _db.InviteLinks.FirstOrDefaultAsync(l => l.WorkspaceId == workspace.Id && l.TokenHash == hash, ct)
                 ?? throw NotFound();
 
             if (workspace.FindMember(account.Id) is not null)
@@ -199,7 +201,7 @@ public sealed class InviteLinkHandlers :
 
             var entitlements = await _entitlements.ForAsync(workspace, ct);
             await _db.EnsureRoomForWorkspaceAsync(account.Id, ct);
-            workspace.JoinByInviteLink(account, link, entitlements.Caps, now);
+            workspace.JoinByInviteLink(account, link, entitlements.Caps, Now);
             await _db.SaveChangesAsync(ct);
             return WorkspaceDto.From(workspace, account.Id);
         }, cancellationToken);
