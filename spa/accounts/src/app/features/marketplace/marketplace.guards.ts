@@ -3,10 +3,11 @@ import { CanActivateFn, CanMatchFn, ParamMap, Router } from '@angular/router';
 
 /**
  * Whether an address of the Marketplace names a title to buy, and no order that was made of it. An app that links to the
- * purchases names only itself (`?product=&workspace=&return=`).
+ * purchases names only itself (`?product=&workspace=&return=`), and with `?view=` a creator comes from a title of their own.
  */
 export function namesTitle(query: ParamMap): boolean {
-  return !query.has('order') && (query.has('resource') || query.has('offer'));
+  const other = query.has('order') || query.has('view');
+  return !other && (query.has('resource') || query.has('offer'));
 }
 
 export const buysOneTitle: CanMatchFn = () => {

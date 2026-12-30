@@ -167,6 +167,7 @@ describe('ShellLayout', () => {
       ['/marketplace?app=ayrport&workspace=ada', null, true],
       ['/marketplace?order=0123', null, true],
       ['/marketplace?view=sell', '/marketplace/selling', true],
+      ['/marketplace?product=ayrport&resource=title-1&view=sell', '/marketplace/selling', true],
       ['/marketplace?view=payouts', '/marketplace/selling?view=payouts', true],
       ['/marketplace?product=ayrport&resource=title-1', null, false],
       ['/marketplace?offer=read', null, false],
