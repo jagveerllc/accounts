@@ -85,6 +85,10 @@ public sealed partial class MarketStore
         {
             if (request.Revision != revision || request.Action != "pause" && request.PolicyRevision != policy.Revision)
                 throw ListingRules.Changed();
+            // Retention may have removed the release. A pause can use the listing's
+            // immutable type, but any new sale still needs its own classification.
+            if (prior != null && request.Action == "pause" && request.ArtifactType == null)
+                request = request with { ArtifactType = prior.Artifact };
             // What the app no longer sells can still be paused.
             if (prior != null && prior.Artifact != request.ArtifactType || request.Action != "pause" &&
                 catalog?.FindProduct(product)?.Marketplace?.Find(request.ArtifactType) == null)

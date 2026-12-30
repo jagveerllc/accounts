@@ -56,7 +56,7 @@ public partial class PostgresMarketplaceTests
         await client.PostJsonAsync(Listings, work with { Revision = 3 }, HttpStatusCode.Conflict);
         await Offer(work with { Amount = 1500 }, 4, "active");
         await Offer(work with { Action = "price", Amount = 1800, Label = null, Rating = null }, 5, "active");
-        await Offer(work with { Action = "pause", Amount = null }, 6, "paused");
+        await Offer(work with { Action = "pause", Amount = null, ArtifactType = null }, 6, "paused");
         await Offer(work, 7, "active");
         Assert.Equal(work.Version, (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("approved"));
 

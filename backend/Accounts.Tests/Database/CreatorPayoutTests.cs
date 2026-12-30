@@ -77,7 +77,7 @@ public partial class PostgresMarketplaceTests
         // Who asks and where the title is, so that the reviewer can look at it.
         var handle = (await seller.Client.GetJsonAsync("/api/workspaces")).EnumerateArray().First().Str("slug");
         Assert.Equal((work.Label,"@"+handle,"$20.00"),(pending.Values["target"],pending.Values["seller"],pending.Values["price"]));
-        Assert.Equal($"https://app.ayrport.test/stories/{Guid.ParseExact(work.Resource[6..],"N"):D}",pending.Values["page"]);
+        Assert.Equal($"https://app.ayrport.test/artifacts/{Guid.ParseExact(work.Resource[6..],"N"):D}",pending.Values["page"]);
         Assert.Equal("return",Assert.Single(pending.Actions));
         await seller.Client.PostJsonAsync(Market+"/enroll",new { country="US" },HttpStatusCode.OK);
         stub.EnabledForPayouts = false;

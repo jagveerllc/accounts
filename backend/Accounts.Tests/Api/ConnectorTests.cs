@@ -271,7 +271,7 @@ public sealed class ConnectorTests
         metadata.GetProperty("code_challenge_methods_supported")[0].GetString().Should().Be("S256");
         metadata.GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString()).Should().Contain(
             ["arxtic.read", "arxtic.comment", "arxtic.suggest", "arxtic.apply", "arxtic.manage",
-                "biostox.read", "biostox.follow", "biostox.views", "ayrport.read", "ayrport.write", "ayrport.publish"]);
+                "biostox.read", "biostox.follow", "biostox.views", "ayrport.read", "ayrport.write", "ayrport.project", "ayrport.publish"]);
         foreach (var redirect in new[] { Claude + "/", Chat + "?next=https://untrusted.test", "https://claude.ai.evil.test/api/mcp/auth_callback" })
             (await browser.PostJsonAsync(Api + "/register", new { redirect_uris = new[] { redirect } },
                 HttpStatusCode.BadRequest)).Str("error").Should().Be("invalid_redirect_uri");
@@ -361,7 +361,7 @@ public sealed class ConnectorTests
     /// <summary>What OpenAI's plugin page registers: a callback with an ID of its own for every connection.</summary>
     [Theory]
     [InlineData("arxtic", Arxtic, "arxtic.read arxtic.comment arxtic.suggest arxtic.apply arxtic.manage offline_access")]
-    [InlineData("ayrport", Ayrport, "ayrport.read ayrport.write ayrport.publish offline_access")]
+    [InlineData("ayrport", Ayrport, "ayrport.read ayrport.write ayrport.project ayrport.publish offline_access")]
     [InlineData("biostox", Biostox, "biostox.read biostox.follow biostox.views offline_access")]
     [InlineData("caxadia", Caxadia, "caxadia.read caxadia.drafts caxadia.post offline_access")]
     [InlineData("chaox", Chaox, "chaox.read chaox.source chaox.write chaox.run offline_access")]
@@ -539,7 +539,7 @@ public sealed class ConnectorTests
         preview.Str("redirectUri").Should().Be(redirect);
         preview.Str("resource").Should().Be(Ayrport);
         preview.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should()
-            .Equal("ayrport.read", "ayrport.write", "ayrport.publish", "offline_access");
+            .Equal("ayrport.read", "ayrport.write", "ayrport.project", "ayrport.publish", "offline_access");
         // One whose callback names no app here has to say which it wants.
         const string unknown = "user_bound_custom-mcp-1a2b3c-example_org";
         var refused = await browser.GetAsync(Authorize("jg_gemini_" + unknown, "ayrport.read", redirect: Relay + unknown)
@@ -636,7 +636,7 @@ public sealed class ConnectorTests
         foreach (var (resource, scopes) in new[]
                  {
                      (Arxtic, "arxtic.read offline_access"), (Biostox, "biostox.read offline_access"),
-                     (Ayrport, "ayrport.read ayrport.write ayrport.publish")
+                     (Ayrport, "ayrport.read ayrport.write ayrport.project ayrport.publish")
                  })
         {
             var ticket = await Ticket(browser, client, scopes, resource);
@@ -667,7 +667,7 @@ public sealed class ConnectorTests
     [InlineData("xygnal", Xygnal, "xygnal.read xygnal.triage xygnal.drafts xygnal.outcomes", "xygnal.read")]
     [InlineData("arxtic", Arxtic, "arxtic.read arxtic.comment arxtic.suggest arxtic.apply arxtic.manage", "arxtic.read")]
     [InlineData("biostox", Biostox, "biostox.read biostox.follow biostox.views", "biostox.read biostox.follow")]
-    [InlineData("ayrport", Ayrport, "ayrport.read ayrport.write ayrport.publish", "ayrport.read")]
+    [InlineData("ayrport", Ayrport, "ayrport.read ayrport.write ayrport.project ayrport.publish", "ayrport.read")]
     public async Task Product_permissions_are_scoped_to_one_membership_and_rechecked_after_demotion(
         string product, string resource, string requested, string viewer)
     {
