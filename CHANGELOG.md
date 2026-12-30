@@ -9,6 +9,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - **The Marketplace page has tabs**: Purchases, Sales, Payouts, Account details, Tax forms and Application. Stripe's views stood below each other and
   cut each other off. Now each has a tab, and a seller sees only the setup form until their payouts are set up.
 - A seller who isn't set up yet reads that nobody can buy their titles before that. **Open Stripe Express** appears once Stripe has the page for it.
+- **The steps of a seller are a list on top**: apply, wait for the review, set up payouts, with the ones that are done. Ayrport shows the same list
+  beside the price of a title. What a seller reads no longer speaks of the operator, an enrollment or a revision.
 - What went wrong comes into view, also after a click further down the page.
 - Prices say "$3.00 plus tax" where they said "before tax".
 

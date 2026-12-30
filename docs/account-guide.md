@@ -98,7 +98,7 @@ If your installation offers **Marketplace**, purchases there are separate from t
 **Manage memberships**, find the membership, choose **Cancel at period end** and confirm.
 Use **Recent purchases** to return to the list of purchases.
 
-Where creators can sell their own work, apply under **Apply to sell**. Once you are approved, **Payouts** has Stripe's form for the
+Where creators can sell their own work, apply under **Apply to sell**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
 details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there,
 your sales by month under **Sales**, your details at Stripe under **Account details** and your 1099 forms under **Tax forms**.
 

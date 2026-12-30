@@ -319,7 +319,7 @@ it('requires an eligible country and fresh sign-in, then opens the creator dashb
     .expectOne(base + '/enroll')
     .flush({ code: 'verification-required' }, { status: 403, statusText: 'Forbidden' });
   await unverified;
-  expect(page.message()).toContain('Verify your account email');
+  expect(page.message()).toContain('Verify your email address');
   const attempt = page.enroll('CA');
   const enroll = http.expectOne(base + '/enroll');
   expect(enroll.request.body).toEqual({ country: 'CA' });
@@ -752,9 +752,16 @@ const listed = {
   license: 'Personal license. Request a refund within 14 days.',
 };
 
+/** Which steps of a seller are done, and which is next. */
+const steps = (el: Element) =>
+  [...el.querySelectorAll('app-seller-steps li')].map((step) =>
+    step.querySelector('.sr-only') ? 'done' : (step.getAttribute('aria-current') ?? '')
+  );
+
 it('accepts a US seller application without an invitation and waits for operator approval before enrollment', async () => {
   const { el, ready, http, settle } = setup({ view: 'sell' });
   await ready({ creatorProgram: program, countries: [] });
+  expect(steps(el)).toEqual(['step', '', '']);
   expect(el.textContent).toContain('$0.99 to $199.99 USD');
   expect(el.textContent).toContain('10% platform fee');
   expect(el.textContent).toContain('$25.00');
@@ -789,7 +796,8 @@ it('accepts a US seller application without an invitation and waits for operator
   request.flush({ submitted: true });
   await settle();
   await ready({ creatorProgram: { ...program, application: pending }, countries: [] });
-  expect(el.textContent).toContain('Awaiting operator review');
+  expect(el.textContent).toContain('You get an email once it is decided');
+  expect(steps(el)).toEqual(['done', 'step', '']);
   expect(el.querySelector('textarea')).toBeNull();
   expect(el.textContent).not.toContain('Set up payouts');
 });
@@ -1307,6 +1315,7 @@ it('shows payout recovery steps for an approved creator and refreshes readiness'
   const { page, el, ready } = setup({ view: 'payouts' });
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'needs-attention' });
   expect(el.textContent).toContain('Your payout setup isn’t finished');
+  expect(steps(el)).toEqual(['done', 'done', 'step']);
   // Stripe has no Express page for a seller who hasn't finished.
   expect(el.textContent).not.toContain('Open Stripe Express');
   void page.refresh();
@@ -1314,6 +1323,7 @@ it('shows payout recovery steps for an approved creator and refreshes readiness'
   expect(el.textContent).toContain('Refresh to check again before selling');
   void page.refresh();
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'ready' });
+  expect(steps(el)).toEqual([]);
   expect(el.textContent).toContain('Your payout account is ready.');
   expect(el.textContent).toContain('Open Stripe Express');
   expect(el.textContent).not.toContain('isn’t finished');
@@ -1323,6 +1333,7 @@ it('shows payout recovery steps for an approved creator and refreshes readiness'
     payoutStatus: 'suspended',
     countries: [],
   });
-  expect(el.textContent).toContain('Payouts are suspended. Contact the operator for help.');
+  expect(steps(el)).toEqual([]);
+  expect(el.textContent).toContain('Your payouts are on hold.');
   expect(el.textContent).not.toContain('Set up payouts');
 });

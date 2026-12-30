@@ -34,6 +34,7 @@ import { CreatorApplication, canApply } from './creator-application';
 import { MarketplaceOperator } from './marketplace-operator';
 import { canViewSupport, OrderSupport, supportAction } from './order-support';
 import { SellerStatement } from './seller-statement';
+import { SellerSteps } from './seller-steps';
 import { StripePartName, StripeView } from './stripe-view';
 
 type Tab = 'purchases' | 'sales' | 'payouts' | 'account' | 'tax' | 'application' | 'review';
@@ -79,6 +80,7 @@ export function stripeDestination(link: string, checkout: boolean): string {
     MarketplaceOperator,
     OrderSupport,
     SellerStatement,
+    SellerSteps,
     StripeView,
   ],
   template: `
@@ -133,6 +135,9 @@ export function stripeDestination(link: string, checkout: boolean): string {
             >
           }
         </nav>
+        @if (data.creatorProgram && (tab() === 'application' || tab() === 'payouts')) {
+          <app-seller-steps [program]="data.creatorProgram" [payouts]="data.payoutStatus" />
+        }
         @if (tab() === 'application' && data.creatorProgram; as program) {
           <app-creator-application
             class="block"
@@ -545,7 +550,14 @@ export function stripeDestination(link: string, checkout: boolean): string {
               }
             }
             @if (data.payoutStatus === 'suspended') {
-              <p>Payouts are suspended. Contact the operator for help.</p>
+              <p>
+                Your payouts are on hold.
+                @if (support) {
+                  <a class="link" [href]="support" rel="noreferrer">Support</a> can tell you more.
+                } @else {
+                  Ask the people who run this service about it.
+                }
+              </p>
             } @else if (data.creator) {
               @if (data.payoutStatus !== 'needs-attention') {
                 <button
@@ -561,8 +573,8 @@ export function stripeDestination(link: string, checkout: boolean): string {
               <p>
                 {{
                   approved()
-                    ? 'Payout enrollment is unavailable. Please contact the operator.'
-                    : 'Contact the operator to request creator access and confirm payout availability.'
+                    ? 'Payouts can’t be set up right now. Please try again later.'
+                    : 'You can set up payouts once the people who run this service let you sell here.'
                 }}
               </p>
             } @else {
@@ -789,7 +801,7 @@ export class MarketplacePage implements OnDestroy {
         this.signInNeeded.set(true);
         return 'Sign in again before managing payments.';
       case 'verification-required':
-        return 'Verify your account email address before enrolling as a creator.';
+        return 'Verify your email address before you set up payouts.';
       case 'seller-ineligible':
         return 'Verify your email and confirm eligibility for a US payout account.';
       case 'seller-application':
@@ -797,7 +809,7 @@ export class MarketplacePage implements OnDestroy {
       case 'seller-application-changed':
         return 'Your application changed. Refresh to check the latest decision and terms.';
       case 'creator-approval-required':
-        return 'Check your seller approval and accept the latest terms before enrolling.';
+        return 'Your seller application has to be approved, with the latest terms, before you set up payouts.';
       case 'creator-unavailable':
         return 'The creator is unable to accept payments right now.';
       case 'offer-changed':
@@ -1130,7 +1142,7 @@ export class MarketplacePage implements OnDestroy {
     return this.run(async () => {
       await firstValueFrom(this.api.apply(input));
       await this.load();
-      this.message.set('Application submitted for operator review.');
+      this.message.set('Your application is sent. You get an email once it is decided.');
     });
   }
 

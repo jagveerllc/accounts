@@ -56,9 +56,7 @@ export function canApply(program: CreatorProgram): boolean {
       </dl>
       @if (application) {
         <div role="status" class="space-y-2 border-t border-line pt-4">
-          <p class="hint">
-            Submitted {{ date(application.submittedAt) }} · Revision {{ application.revision }}
-          </p>
+          <p class="hint">Sent {{ date(application.submittedAt) }}</p>
           @if (application.status === 'suspended') {
             <p class="font-semibold">Selling suspended</p>
           } @else if (application.terms !== seller.terms) {
@@ -82,9 +80,9 @@ export function canApply(program: CreatorProgram): boolean {
               >
             }
           } @else if (application.status === 'pending') {
-            <p class="font-semibold">Awaiting operator review</p>
+            <p class="font-semibold">In review</p>
             <p class="text-sm">
-              Refresh this page to check the decision. Payout setup follows approval.
+              You get an email once it is decided. After that you set up your payouts.
             </p>
           } @else {
             <p class="font-semibold">Application declined</p>
@@ -98,7 +96,7 @@ export function canApply(program: CreatorProgram): boolean {
                 >Contact Support for a review</a
               >
             } @else {
-              <p class="hint">Contact the operator to request a review.</p>
+              <p class="hint">Ask the people who run this service to look at it again.</p>
             }
           }
         </div>
