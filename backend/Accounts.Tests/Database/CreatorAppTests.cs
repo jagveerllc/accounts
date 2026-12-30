@@ -77,7 +77,17 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(resource, (await Play("purchases")).GetProperty("resources")[0].GetString());
         Assert.Equal(1, (await Play("sales")).GetProperty("sales")[0].GetProperty("allTime").GetProperty("count").GetInt32());
         await Play("withdraw");
-        Assert.Equal("paused", (await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK)).Str("state"));
+        var paused = await client.PostJsonAsync(Listings + "/status", work, HttpStatusCode.OK);
+        Assert.Equal("paused", paused.Str("state"));
+
+        // The app stopped selling this type: nothing new, but its owner can still end the sale.
+        await db.ScalarAsync("""
+            WITH resources AS (UPDATE market_resources SET artifact_type='retired')
+            UPDATE market_listings SET artifact_type='retired',state='active'
+            """);
+        var old = work with { ArtifactType = "retired", Revision = paused.GetProperty("revision").GetInt32() };
+        await client.PostJsonAsync(Listings, old with { Action = "price" }, HttpStatusCode.BadRequest);
+        Assert.Equal("paused", (await client.PostJsonAsync(Listings, old with { Action = "pause" }, HttpStatusCode.OK)).Str("state"));
     }
 
     [PostgresFact]

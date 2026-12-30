@@ -11,7 +11,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
   where a price is set. Before, Accounts' own code listed the types of Ayrport. [Creator listings](docs/creator-listings.md#give-an-app-a-marketplace) says
   what an app does to get one. Nothing changes for what is on sale, and only Ayrport's descriptor has it so far.
 - **To do** with an explicit `ProductDescriptors` map in the catalog: take over `marketplace` from Ayrport's `deploy/product.json`. An instance in
-  `Marketplace:CreatorProducts` whose descriptor lacks it stops startup. A catalog without the map needs nothing.
+  `Marketplace:CreatorProducts` whose descriptor lacks it stops startup. A catalog without the map needs nothing. Going back to an older
+  version needs the older map too, because it refuses a section that it doesn't know.
 - `artifactType` of a listing has to be a type of the product. `GET /api/config` has `marketplace` for each product that people sell in.
 - A seller's page links to every app in which they can set a price. Purchases and the page before a checkout no longer call everything a "title".
 - The calls between an app and Accounts about selling are in the shared packages 0.1.10, for both sides.

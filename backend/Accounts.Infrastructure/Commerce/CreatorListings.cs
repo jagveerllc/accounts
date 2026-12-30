@@ -85,7 +85,8 @@ public sealed partial class MarketStore
         {
             if (request.Revision != revision || request.Action != "pause" && request.PolicyRevision != policy.Revision)
                 throw ListingRules.Changed();
-            if (prior != null && prior.Artifact != request.ArtifactType ||
+            // What the app no longer sells can still be paused.
+            if (prior != null && prior.Artifact != request.ArtifactType || request.Action != "pause" &&
                 catalog?.FindProduct(product)?.Marketplace?.Find(request.ArtifactType) == null)
                 throw DomainException.Invalid("validation", "Give a type of work that the app sells. It can't change later.");
             state = ListingRules.NextState(state, request.Action, prior?.SameAsApproved == true);
