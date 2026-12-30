@@ -16,11 +16,14 @@ namespace Accounts.Infrastructure.Commerce;
 public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     IOptions<MarketplaceOptions> market) : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("taxes", AdminGroups.Creators, "Tax tasks",
+    public static AdminResource Definition { get; } = Define("taxes", AdminGroups.Creators, "Taxes to file",
         "Returns and forms by due date. File sales tax with the totals of Stripe's tax report, which has the plans too, and 1099 forms under Connect in Stripe's Dashboard. Then record it here.",
-        [new("records", "Tasks")],
-        new AdminAction("done", "Record as filed", "Say what was filed for this period and where the confirmation is.",
+        [new("target", "Task"), new("due", "Due"), new("state", "Status"), new("details", "Figures")],
+        [new("open", "To file", Queue: true), new("later", "Not over yet"), new("filed", "Filed")],
+        new AdminAction("done", "Record as filed", "Say what was filed for this period and where the confirmation is.", RequiresReason: false,
             Fields: [new("reference", "Confirmation number", "text", true, 120)]));
+
+    protected override string ViewOf(AdminItem target) => target.Values["state"] switch { "Filed" => "filed", "Not over yet" => "later", _ => "open" };
 
     private const int DoneShown = 12;
 
@@ -42,10 +45,10 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
                 if (query.Length > 0 ? query != period.Id && query != task.Id : filed != null && ++shown > DoneShown) continue;
                 var ended = period.End <= today;
                 var state = filed != null ? "Filed" : !ended ? "Not over yet" : period.Due < today ? "Overdue" : "To file";
-                var details = $"Due {period.Due:yyyy-MM-dd} · " + await FiguresAsync(period, ct) + (filed == null ? "" : $" · Filed: {filed}");
+                var details = await FiguresAsync(period, ct) + (filed == null ? "" : $" · Filed: {filed}");
                 rows.Add((filed != null ? 2 : ended ? 0 : 1, period.Due, Row(period.Id,
                     CatalogProposal.Digest(new { period.Id, task.Label, task.Region, period.Start, period.End, period.Due, filed }),
-                    "Task", $"{task.Label}, {period.Name}", state, details, ended && filed == null ? ["done"] : []) with { ScopeId = period.Id }));
+                    "Task", $"{task.Label}, {period.Name}", state, details, ended && filed == null ? ["done"] : [], ("due", $"{period.Due:yyyy-MM-dd}")) with { ScopeId = period.Id }));
             }
         }
         // What is open first, the earliest due date on top; then what was filed, the newest on top.
@@ -77,8 +80,6 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
             """).SingleAsync(ct);
         return $"{creators} creators sold something. Stripe's list of tax forms says who needs one";
     }
-
-    private static string Usd(long cents) => "USD " + (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 
     protected override async Task<AdminItem> VerifyAsync(string target, string action, string? value, string[] staffIds, CancellationToken ct)
     {

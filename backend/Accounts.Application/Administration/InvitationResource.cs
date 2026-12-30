@@ -72,10 +72,10 @@ public sealed class InvitationConsent(IAccountsDbContext db, PrivacyHashes hashe
 public sealed class InvitationResource(IAccountsDbContext db, IOptions<AdministrationOptions> options,
     TimeProvider time, InvitationConsent consent) : ReviewedResource(db, options, time, Definition)
 {
-    public static AdminResource Definition { get; } = Define("invitations", AdminGroups.People, "Invitation preferences",
-        "Only requests from signed-in owners of verified email addresses are eligible. Requests expire in 24 hours.",
-        [new("records", "Opt-ins")],
-        new AdminAction("reinstate", "Review invitation opt-in", "Restore future invitations only after separate approval."));
+    public static AdminResource Definition { get; } = Define("invitations", AdminGroups.People, "Invitations by email",
+        "People who had stopped invitations to their address and want them again. They asked while signed in, with a verified address. A request ends after 24 hours.",
+        Plain, [new("records", "To review", Queue: true)],
+        new AdminAction("reinstate", "Allow invitations again", "People can invite this address again.", RequiresReason: false, Kind: "approve"));
 
     protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
     {

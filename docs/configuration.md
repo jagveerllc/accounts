@@ -224,7 +224,7 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 | `Marketplace:Offers:{id}` | | What is for sale: `Product`, `Resource`, `Label`, `Kind` (`sale`, `tip`, `monthly`, `yearly`), `CreatorSub`, `Currency`, `Amount` in minor units, `Revision`, `Enabled`. |
 | `Marketplace:SaleFees:{currency}`, `Marketplace:TipFees:{currency}` | | The operator's fee: `BasisPoints` and a `Minimum` in minor units. Every currency offered needs one. |
 | `Marketplace:MinimumPurchase:{currency}` | | The lowest price an offer may have, in minor units. |
-| `Marketplace:TaxTasks` | `[]` | Returns and forms that the operator files, for [Tax tasks](administration.md#tax-tasks): `Id`, `Label`, `Region` (`US-WA`, or empty for a form about creators), `From` (the first of a month), `Months` (1, 3 or 12) and `DueDays` after the end of a period. |
+| `Marketplace:TaxTasks` | `[]` | Returns and forms that the operator files, for [Taxes to file](administration.md#taxes-to-file): `Id`, `Label`, `Region` (`US-WA`, or empty for a form about creators), `From` (the first of a month), `Months` (1, 3 or 12) and `DueDays` after the end of a period. |
 
 ## Administration and Support
 
@@ -238,7 +238,7 @@ says how to connect it and what each delegation changes. In the chart these sect
 | `Administration:InstanceId` | `accounts` | The name of this service in the console's settings. |
 | `Administration:SigningKey` | | Required when enabled. The console signs every request with it. Secret. |
 | `Administration:Grants` | `[]` | Who may do what: `Subject`, `Permissions`, and `MemberInstances` and `GrantInstances` for access to single apps. At least one when enabled. |
-| `Administration:SoleOperator` | `false` | One person runs the installation and approves their own requests. Needs exactly one entry in `Grants` ([One operator](administration.md#one-operator)). |
+| `Administration:SoleOperator` | `false` | One person runs the installation, and what they decide needs no second person. Needs exactly one entry in `Grants` ([One operator](administration.md#one-operator)). |
 | `Administration:ManageAccess` | `false` | The console decides who gets in, instead of `/operator` ([Move access decisions](administration.md#move-access-decisions)). |
 | `Administration:ManageIdentity` | `false` | It also changes profiles, handles and blocks on invitations ([Exceptional identity decisions](administration.md#exceptional-identity-decisions)). |
 | `Administration:ManageMarketplace`, `:LiveMarketplace` | `false`, empty | It reviews the marketplace, and what it may do with real payments ([Delegated marketplace review](administration.md#delegated-marketplace-review)). |

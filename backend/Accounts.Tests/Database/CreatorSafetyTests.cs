@@ -52,7 +52,7 @@ public partial class PostgresMarketplaceTests
         await service.ManifestAsync("sub-operator");
         var row = Assert.Single((await service.ListAsync("sub-operator", "balances")).Items, i => i.Actions.Contains("payout"));
         Assert.Equal("On hold", row.Values["state"]);
-        Assert.EndsWith("USD 1712 cents not sent yet", row.Values["details"]);
+        Assert.Equal("$17.12 not sent yet", row.Values["amount"]);
 
         await CreatorTest.Review(setup, "payout", account, resource: "balances");
         await SettleNow(setup, db);
@@ -237,11 +237,8 @@ public partial class PostgresMarketplaceTests
         async Task<HttpResponseMessage> Refund()
         {
             var row = (await Rows()).Single(i => i.Actions.Contains("refund"));
-            (await service.SendAsync("sub-operator", "marketplace.refund",
-                new AdminChange(row.Id, row.Revision, "Within the window", Guid.NewGuid()))).EnsureSuccessStatusCode();
-            var review = (await Rows()).Single(i => i.Actions.Contains("approve"));
-            return await service.SendAsync("sub-operator", "marketplace.approve",
-                new AdminChange(review.Id, review.Revision, "Checked", Guid.NewGuid()));
+            return await service.SendAsync("sub-operator", "marketplace.refund",
+                new AdminChange(row.Id, row.Revision, "Within the window", Guid.NewGuid()));
         }
 
         // Refused: nothing happened, so it can be decided again at once.
@@ -255,7 +252,7 @@ public partial class PostgresMarketplaceTests
             ? throw new HttpRequestException("Simulated outage") : Task.CompletedTask;
         Assert.False((await Refund()).IsSuccessStatusCode);
         stub.BeforeResponse = null;
-        Assert.DoesNotContain(await Rows(), i => i.Actions.Contains("approve"));
+        Assert.DoesNotContain("refund", (await Rows()).SelectMany(i => i.Actions));
         setup.Factory.Time.Advance(TimeSpan.FromMinutes(16));
         (await Refund()).EnsureSuccessStatusCode();
         var sent = stub.Calls.Where(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).ToArray();

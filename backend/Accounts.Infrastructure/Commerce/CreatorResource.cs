@@ -10,26 +10,28 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
-/// <summary>Administration's generic review protocol: a request, then an approval of exactly that decision.</summary>
+/// <summary>Who may sell, what is on sale and at which price, and the terms for all of it.</summary>
 public sealed class CreatorResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
-    IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices)
+    IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices, CreatorPayoutChecks payouts)
     : ReviewedResource(db, administration, clock, Definition)
 {
     internal static AdminAction Response(string id, string label, string? kind = null) =>
-        new(id,label,"Provide a message for the seller. Keep internal review notes in the reason field.",
+        new(id,label,"They get your message by email. The reason stays here.",RequiresReason: false,
             Fields: [new("response","Message to seller","text",true,240)], Kind: kind);
 
     private static AdminAction Number(string id, string label, string units) =>
-        new(id,label,"Apply to future orders after approval.",
+        new(id,label,"For future orders. Sellers accept the new terms before they sell again.",RequiresReason: false,
             Fields: [new("value",units,"text",true,7)]);
 
-    public static AdminResource Definition { get; } = Define("creators",AdminGroups.Creators,"Creator marketplace",
-        "Search by account, title reference or listing ID. Review applications, offers and future policy. Each change needs approval.",
-        [new("sellers","Sellers"), new("listings","Listings"), new("policy","Policy")],
-        new("admit","Approve seller","Allow the applicant to start verified payout onboarding.",Kind: "approve"),
+    public static AdminResource Definition { get; } = Define("creators",AdminGroups.Creators,"Sellers and listings",
+        "Who may sell, what is for sale and at which price. Search by account, title reference or listing ID.",
+        [new("target","Name"), new("kind","Type"), new("price","Price"), new("seller","Seller"), new("state","Status"),
+            new("page","Page","link"), new("details","Details")],
+        [new("review","To review",Queue: true), new("sellers","Sellers"), new("listings","Listings"), new("policy","Fees and limits")],
+        new("admit","Approve seller","They can set up their payouts next, and offer their work for review.",RequiresReason: false,Kind: "approve"),
         Response("decline","Return application","reject"), Response("suspend","Suspend new sales","remove"),
         new("reinstate","Reinstate seller","Restore eligibility after review of the prior suspension."),
-        new("accept","Approve listing","It goes on sale at once, at this price.",Kind: "approve"),
+        new("accept","Approve listing","It goes on sale at once, at this price.",RequiresReason: false,Kind: "approve"),
         Response("return","Return listing","reject"), Response("restrict","Stop listing","remove"),
         new("restore","Restore listing","It goes on sale again, at its last price."),
         Number("commission","Change commission","Basis points, 0 to 5000"),
@@ -39,16 +41,18 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         Number("hold","Change hold","Days before transfer, up to 90"),
         Number("window","Change refund window","Days, no longer than the hold"));
 
-    protected override string ViewOf(AdminItem target) => target.Values["kind"] switch
-    {
-        "Seller" => "sellers", "Listing" => "listings", _ => "policy"
-    };
+    private const string Waiting = "To review";
+    private const string OnSale = "On sale";
+    private const string MaySell = "Can sell";
+
+    protected override string ViewOf(AdminItem target) => target.Values["state"] == Waiting ? "review" :
+        target.Id == "policy" ? "policy" : target.Id.StartsWith("seller-",StringComparison.Ordinal) ? "sellers" : "listings";
 
     private sealed record Applicant(string Account, string? Handle, string Status, string Terms, string Url, string Description,
         int Revision, DateTime Submitted, bool Verified, string? Reason);
     private sealed record Listing(Guid Id, string Owner, string Workspace, string? Handle, string Product, string Resource, string Artifact,
         string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
-        string? Reason, string? Rating);
+        string? Reason, string? Rating, long? Before);
 
     private sealed record Listed(string Owner, string Product, string Label, string Kind);
 
@@ -77,9 +81,9 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         if (query is "" or "policy")
         {
             var policy = await Policy(ct);
-            rows.Add(Row("policy",CatalogProposal.Digest(policy),"Policy","Future orders",$"Revision {policy.Revision}",
-                $"Commission {policy.BasisPoints} basis points · USD {policy.MinimumCents}–{policy.MaximumCents} cents · " +
-                $"Transfer at {policy.PayoutCents} cents after {policy.HoldDays} days · Refund window {policy.RefundDays} days",
+            rows.Add(Row("policy",CatalogProposal.Digest(policy),"Terms","Fees and limits of future orders",$"Revision {policy.Revision}",
+                $"Commission {(policy.BasisPoints / 100m).ToString(CultureInfo.InvariantCulture)}% · Prices from {Usd(policy.MinimumCents)} to {Usd(policy.MaximumCents)} · " +
+                $"Payout from {Usd(policy.PayoutCents)} after {policy.HoldDays} days · Refund window {policy.RefundDays} days",
                 ["commission","minimum","maximum","threshold","hold","window"]) with { ScopeId = "policy" });
         }
         var applications = await db.Database.SqlQuery<Applicant>($"""
@@ -105,9 +109,13 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" => ["reinstate"],
                 _ => []
             };
-            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller","@"+a.Handle,a.Status,
-                $"{a.Account} · {a.Submitted:O} · US adult and rights attested · Agreement {a.Terms}" +
-                (current ? "" : " · Verification or terms out of date") + $" · {a.Description} {a.Reason}",
+            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller","@"+a.Handle,a.Status switch
+                {
+                    "pending" => current ? Waiting : "Waiting for the applicant: their email isn’t verified or the terms have changed",
+                    "approved" => MaySell, "suspended" => "Suspended", _ => "Returned"
+                },
+                a.Description + (string.IsNullOrEmpty(a.Reason) ? "" : $"\nTold them: {a.Reason}") +
+                $"\nApplied {a.Submitted:O} as a US adult who owns the rights · Agreement {a.Terms} · {a.Account}",
                 actions) with { ScopeId = a.Account });
         }
         var listings = await db.Database.SqlQuery<Listing>($"""
@@ -116,6 +124,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 l.resource AS "Resource",l.artifact_type AS "Artifact",l.version AS "Version",l.kind AS "Kind",
                 l.revision AS "Revision",l.state AS "State",r.label AS "Label",r.amount AS "Amount",
                 l.updated_at AS "Updated",l.reason AS "Reason",r.evidence->>'rating' AS "Rating",s.stripe_id IS NULL AS "Enrolling",
+                CASE WHEN l.approved_revision<>l.revision THEN (SELECT b.amount FROM market_revisions b
+                    WHERE b.listing=l.id AND b.revision=l.approved_revision) END AS "Before",
                 (a.status='approved' AND a.terms={options.CreatorTerms} AND a.terms_url={options.CreatorTermsUrl}
                    AND EXISTS (SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
                      WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
@@ -140,16 +150,48 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" when eligible => ["restore"],
                 _ => []
             };
-            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),"Listing",$"{l.Label} · {l.Kind} · @{l.Handle}",l.State,
-                $"@{l.Handle} · {l.Product} · {l.Artifact} · {l.Label} · {l.Kind} USD {l.Amount} cents · {l.Resource} · " +
-                (l.Rating is null ? "" : $"Rated {l.Rating} · ") +
-                (Page(l) is { } page ? page + " · " : "") +
-                $"Version {l.Version} · #{l.Revision} · Seller {l.Owner} · Workspace {l.Workspace} {l.Reason}" +
-                (l.Enrolling ? " · Awaiting payout enrollment. Ask the seller to set up payouts in Accounts before approval." : ""),
-                actions) with { ScopeId = l.Owner+"|"+l.Workspace });
+            var type = char.ToUpperInvariant(l.Artifact[0]) + l.Artifact[1..];
+            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),l.Kind == "tip" ? "Tips for a " + l.Artifact : type,l.Label,l.State switch
+                {
+                    "pending" => eligible ? Waiting : l.Enrolling ? "Waiting for the seller to set up their payouts" : NotReady,
+                    "active" => eligible ? OnSale : "Approved, but not on sale. " + NotReady,
+                    "paused" => "Paused by the seller", "suspended" => "Stopped", _ => "Returned"
+                },
+                (string.IsNullOrEmpty(l.Reason) ? "" : $"Told them: {l.Reason}\n") + (l.Rating is null ? "" : $"Rated {l.Rating} · ") +
+                $"Version {l.Version} · Offer {l.Revision} · {l.Product} · {l.Resource} · Seller {l.Owner} · Workspace {l.Workspace}",
+                actions,("price",Usd(l.Amount) + (l.Before is { } before && before != l.Amount ? $" (approved before at {Usd(before)})" : "")),
+                ("seller","@"+l.Handle),("page",Page(l) ?? "")) with { ScopeId = l.Owner+"|"+l.Workspace });
         }
         return rows;
     }
+
+    private const string NotReady = "The seller can’t sell right now";
+
+    /// <summary>
+    /// Whether people can really buy it. Stripe alone knows if a seller finished their payouts, so what it says stands here and
+    /// never in the way of a decision.
+    /// </summary>
+    protected override async Task AddAsync(IReadOnlyList<AdminItem> page, CancellationToken ct)
+    {
+        var selling = page.Where(i => i.Values["state"] is OnSale or MaySell || i.Values["state"] == Waiting && i.Id.StartsWith("offer-",StringComparison.Ordinal))
+            .Select(i => (Item: i, Owner: i.ScopeId!.Split('|')[0])).ToArray();
+        if (selling.Length == 0) return;
+        var owners = selling.Select(s => s.Owner).Distinct().ToArray();
+        var sellers = await db.Database.SqlQuery<Payee>($"""
+            SELECT owner_id AS "Owner",stripe_id AS "Stripe" FROM market_sellers WHERE owner_id=ANY({owners}) AND stripe_id IS NOT NULL
+            """).ToDictionaryAsync(s => s.Owner,s => s.Stripe,ct);
+        var ready = await payouts.ReadAsync(sellers.Values,Settings,(await Policy(ct)).HoldDays,ct,recent: true);
+        foreach (var (item,owner) in selling)
+        {
+            var listing = item.Values["state"] != MaySell;
+            var note = !sellers.TryGetValue(owner,out var account) ? "Payouts not set up yet." :
+                !ready.TryGetValue(account,out var paid) ? "Couldn’t check their payouts at Stripe." :
+                paid ? "" : "Payouts not finished at Stripe." + (listing ? " Nobody can buy it yet." : "");
+            if (note != "") item.Values["state"] = item.Values["state"] == OnSale ? "Approved. " + note : item.Values["state"] + ". " + note;
+        }
+    }
+
+    private sealed record Payee(string Owner, string Stripe);
 
     /// <summary>Where the reviewer sees the title: once the creator has published it, with what is free of it.</summary>
     private string? Page(Listing listing)
@@ -259,8 +301,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "restore" => what + (listing.Kind == "tip" ? " are approved again" : " is approved for sale again"),
                 "return" => what + (listing.Kind == "tip" ? " need changes" : " needs changes before it can be sold"),
                 _ => what + (listing.Kind == "tip" ? " are paused" : " was taken off sale")
-            },state != "active" ? request.Value : listing.Kind == "tip" ? "People can leave one now." :
-                "People can buy it now. If this was a new release of a title you already sell, publish that release in your studio first.",
+            },state != "active" ? request.Value : listing.Kind == "tip" ? "People can leave one as soon as your payouts are set up." :
+                "People can buy it as soon as your payouts are set up. If this was a new release of a title you already sell, publish that release in your studio first.",
                 "Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         if (affected != 1) throw Stale();

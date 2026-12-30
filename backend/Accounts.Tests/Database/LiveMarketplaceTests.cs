@@ -156,7 +156,7 @@ public sealed class LiveMarketplaceTests
         Assert.True(config.GetProperty("marketplaceDelegated").GetBoolean());
         Assert.DoesNotContain("CHG-82", config.GetRawText());
         var api = new ProviderRequests(active.Factory);
-        Assert.Contains("LIVE marketplace", await api.ManifestAsync(clerk.Sub));
+        Assert.Contains("Payments and refunds (live)", await api.ManifestAsync(clerk.Sub));
         var item = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "event");
         Assert.Empty(item.Actions);
         var retry = new AdminChange(item.Id, item.Revision, "Investigated", Guid.NewGuid());

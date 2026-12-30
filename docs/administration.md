@@ -63,9 +63,10 @@ sha256sum accounts-manifest.json
 ```
 
 The manifest also arranges the pages in Administration, which grants nothing. The resources stand under **Creators**, **People and access**
-and **Plans and prices**. A resource whose changes need approval has tabs: its records, **Waiting for approval** with every request that is
+and **Plans and prices**. Those whose changes are reviewed have tabs: their records, **Waiting for a second person** with every request that is
 still open, and **History**. A change that you request waits there until it is approved or rejected, for at most 24 hours. If the record
-changes in the meantime, the request can only be rejected: request the change again.
+changes in the meantime, the request can only be rejected: request the change again. An installation with [one operator](#one-operator)
+has no such requests.
 
 ## Prepare a release
 
@@ -209,13 +210,13 @@ deployment, because it is about the operators' own workspaces. It may name peopl
 registration in delegated mode. The old `/api/operator` access routes disappear and the Accounts SPA hides
 their link. The signed-in user routes for requesting membership remain available.
 
-* **Installation admissions** shows subjects who have yet to register: who is **Waiting**, and who was **Decided** before.
+* **New accounts** shows subjects who have yet to register: who is **Waiting**, and who was **Decided** before.
   An invitation (**Invite**, above the list) sets a prior authorization for an exact subject without sending email. It cannot override a
   previous decision. Installation closure still blocks new users.
-* **Instance admissions** lists existing requests and decisions. Search with a workspace ID or an exact
+* **Members of an app** lists existing requests and decisions. Search with a workspace ID or an exact
   workspace ID and account ID separated by a space for a member without a request. Allow, deny and reset
   never add a member. Role ceilings can only reduce an existing Team role. Personal access uses no ceiling.
-* **Workspace entitlements** requires an exact workspace ID. The rows show scoped decisions and audit history.
+* **Access of a workspace** requires an exact workspace ID. The rows show scoped decisions and audit history.
   A manual grant leaves paid access in place. Overriding it requires the distinct override permission and a
   future UTC expiry. Replacing an active override also requires that permission. A suspension is an independent
   hold. Resume leaves the underlying grant, expiry and billing intact. A hold or grant does not stop payment.
@@ -419,12 +420,12 @@ Grants:
 Each operation needs the resource's read permission. Approval requires the same operation permission and
 `profiles.approve` or `invitations.approve`. Both accounts and grants must still be active. An owner or
 member of the affected workspace cannot propose, approve or reject. Rejection requires a different reviewer
-even if the request is stale. Requests expire in 24 hours. **Waiting for approval** shows each one
+even if the request is stale. Requests expire in 24 hours. **Waiting for a second person** shows each one
 with the current state of its target. Keep reasons free of unnecessary personal data. Owners receive the reason given for an
 applied profile change. The immutable journal stores references, decisions and reasons. It does not copy
 removed profile text or pictures.
 
-* **Profile actions** uses an exact workspace or agent ID. Grant `profiles.hide` and `profiles.restore`
+* **Names and profiles** uses an exact workspace or agent ID. Grant `profiles.hide` and `profiles.restore`
   separately for Accounts suspensions of people and Teams. `profiles.clear` removes a single selected field
   from a profile. Only a personal profile can have its name removed. `profiles.reclaim` retires an exact
   current or earlier handle selected from the numbered history. Zero means the current handle. Up to 30
@@ -438,7 +439,7 @@ removed profile text or pictures.
   reservations, active references, missing provenance or restrictions cannot be released. Check external
   links and impersonation risk before proceeding. When in doubt leave the name retired. Deleted identities
   and old orphaned handles stay unavailable.
-* **Invitation preferences** uses `invitations.reinstate`. A verified address owner with a recent sign-in
+* **Invitations by email** uses `invitations.reinstate`. A verified address owner with a recent sign-in
   first requests future invitations on **Your account**. Staff see only the account reference and time.
   Withdrawal, expiration or another unsubscribe invalidates consent. A fresh opt-in is then required.
   Allowing invitations preserves the existing rate counters and unsubscribe link. The account export
@@ -447,10 +448,14 @@ removed profile text or pictures.
 ### One operator
 
 An installation that one person runs has nobody to approve their requests. Set `Administration:SoleOperator` there, with exactly
-one entry in `Administration:Grants` that also has the `approve` and `reject` permissions. That person submits a request and
-approves it in a second step, in every review: people, prices, sellers and listings, payments, order cases and their appeals, also
-where it is about themselves or their own work. Both steps are in the journal under their name. Remove the setting when a second
-operator joins.
+one entry in `Administration:Grants`. What that person decides is done at once: people, sellers and listings, payments, order cases
+and their appeals, also where it is about themselves or their own work. Everything is still checked again at that moment, and the
+journal has both the request and its approval, under their name. Only a new price catalog keeps its steps.
+
+The manifest then has no **Waiting for a second person** and no `approve` and `reject` of these reviews. So add the word `one-operator`
+to the modules when you generate it, for example `scripts/catalog-review manifest accounts access,marketplace,creators,one-operator`. The
+permissions `approve` and `reject` can stay in the grants: they count again when a second operator joins. Then remove the setting and
+pin the new manifest.
 
 ## Delegated marketplace review
 
@@ -479,9 +484,9 @@ For the [creator extension](creator-marketplace.md), enable both `Administration
 | Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
 | Confirm or reject a proposal | `creators.approve`, `creators.reject` |
 
-Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. The defaults are under **Policy**. A listing goes on sale as soon as it is approved or restored, without another step of the seller. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
+Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. What waits for a decision is under **To review**, with the title, its price, its seller and a link to its page. The defaults are under **Fees and limits**. A listing goes on sale as soon as it is approved or restored, without another step of the seller. Nobody can buy it before Stripe has everything it needs for the seller’s payouts: its status says so, and a decision never waits for that. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
-The same module exposes **Creator balances** as a separate resource, with `balances.read` and, for the independent reviewer, `balances.approve` or `balances.reject`.
+The same module exposes **Payouts to sellers** as a separate resource, with `balances.read` and, for the independent reviewer, `balances.approve` or `balances.reject`.
 
 It lists each seller with a Stripe account and what they are still owed. **Hold payouts** (`balances.withhold`) stops every transfer to that seller, takes their offers off sale and tells them why. **Resume payouts** (`balances.payout`) ends that. Suspending a seller in the creators resource only stops new sales: someone who leaves in good standing still gets what they earned. So hold the payouts as well when you doubt the sales themselves. Money that was already transferred is in the seller's own Stripe balance: pause their payouts in Stripe's Dashboard too.
 
@@ -489,9 +494,9 @@ For a closing seller with less than the threshold, use `balances.qualify`. Verif
 
 A later refund or chargeback can reverse a transfer after account deletion. The worker checks the original Stripe transfer against the stored operation, destination, currency and amount. It cannot issue a new payout through this recovery path. For a refused reversal, retry recovery through the payment review queue if appropriate. If recovery is exhausted after closure, two independent staff with `balances.absorb` can book the exact unpaid recovery as an operator loss. The second reviewer also needs `balances.approve`. Include the protected case and provider evidence references in each reason. This action moves no funds. It requires a first-attempt `balance_insufficient` refusal and no unconfirmed movement, open refund request or pending provider decision. Reconcile other refusals or mismatched transfers with the provider first. A later provider correction can unwind the loss in the journal. While the seller still sells, a refused recovery is tried again by itself as soon as they get a share that covers it.
 
-### Tax tasks
+### Taxes to file
 
-The `creators` module also publishes **Tax tasks** with the permissions `taxes.read`, `taxes.done`, `taxes.approve` and
+The `creators` module also publishes **Taxes to file** with the permissions `taxes.read`, `taxes.done`, `taxes.approve` and
 `taxes.reject`. It lists what is configured as `Marketplace:TaxTasks`: each period that is over and not filed, first the one that is
 due first, then the current period and what was filed. A sales tax return shows the creators' sales in that state before tax, the tax
 collected and what was refunded. The return also covers your own plans, so take the totals from Stripe's tax report. A yearly form
@@ -500,9 +505,9 @@ shows how many creators were paid, and how many of them passed the federal limit
 Nothing is filed from here. File the return with the state and the forms in Stripe's Dashboard, then choose **Record as filed** with
 the confirmation number. Operators are emailed from 14 days before a due date until it is recorded.
 
-### Creator order support
+### Buyers who need help
 
-The `creators` module also publishes **Creator order support**. Refresh the manifest pin and explicitly grant
+The `creators` module also publishes **Buyers who need help**. Refresh the manifest pin and explicitly grant
 `remedies.read` and the applicable action, `remedies.respond` for a progress update or `remedies.resolve`
 for a decision. The second person needs the same permissions and `remedies.approve`. A reviewer can
 decline a proposal with `remedies.reject`. Prepare four eligible people for a full case and appeal. The
@@ -548,7 +553,7 @@ Administration:
 Generate the matching manifest with
 `scripts/catalog-review manifest accounts marketplace-live:studio:acct_platform:CHG-82:resolve`.
 For multiple approved operations join their names with `+`. Include all other enabled modules.
-Inspect the **LIVE marketplace** label, installation, platform account, approval ID and actions
+Inspect the label **Payments and refunds (live)**, installation, platform account, approval ID and actions
 before changing the digest trusted by Administration. Any of those changes requires a new pin.
 Choose a unique approval reference for each release and finish or reject outstanding requests first.
 
@@ -586,7 +591,7 @@ the same restriction covers everyone in the seller workspace. A proposer cannot 
 their own request. Movements and events wait until their retry time. Unconfirmed movements block both
 release and refund of their charge. Readiness is checked again under a row lock before dispatch.
 
-The [one operator](#one-operator) of an installation takes both steps and may decide on their own orders.
+The [one operator](#one-operator) of an installation decides alone, also on their own orders.
 
 Requests expire after 24 hours. Reopen the queue to review the referenced order and current amounts.
 The approval is bound to the exact queue state and Stripe account, installation and mode. An approved

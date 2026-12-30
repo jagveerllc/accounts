@@ -65,24 +65,28 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         var pending = Assert.Single((await service.ListAsync("sub-operator","creators",work.Resource)).Items);
-        Assert.Equal("pending",pending.Values["state"]);
+        Assert.Equal("Waiting for the seller to set up their payouts",pending.Values["state"]);
         async Task<string[]> Kinds(string view) => (await service.ListAsync("sub-operator","creators",view: view)).Items
             .Select(i => i.Values["kind"]).ToArray();
         Assert.Equal(["Seller"],await Kinds("sellers"));
-        Assert.Equal(["Listing"],await Kinds("listings"));
-        Assert.Equal(["Policy"],await Kinds("policy"));
+        Assert.Equal(["Story"],await Kinds("listings"));
+        Assert.Empty(await Kinds("review"));
+        Assert.Equal(["Terms"],await Kinds("policy"));
         Assert.Contains("Audit",await Kinds("history"));
-        Assert.Contains("Awaiting payout enrollment",pending.Values["details"]);
         // Who asks and where the title is, so that the reviewer can look at it.
         var handle = (await seller.Client.GetJsonAsync("/api/workspaces")).EnumerateArray().First().Str("slug");
-        Assert.EndsWith($" · sale · @{handle}",pending.Values["target"]);
-        Assert.StartsWith($"@{handle} · ",pending.Values["details"]);
-        Assert.Contains($"https://app.ayrport.test/stories/{Guid.ParseExact(work.Resource[6..],"N"):D} · ",pending.Values["details"]);
+        Assert.Equal((work.Label,"@"+handle,"$20.00"),(pending.Values["target"],pending.Values["seller"],pending.Values["price"]));
+        Assert.Equal($"https://app.ayrport.test/stories/{Guid.ParseExact(work.Resource[6..],"N"):D}",pending.Values["page"]);
         Assert.Equal("return",Assert.Single(pending.Actions));
         await seller.Client.PostJsonAsync(Market+"/enroll",new { country="US" },HttpStatusCode.OK);
+        stub.EnabledForPayouts = false;
         var resumed = Assert.Single((await service.ListAsync("sub-operator","creators",work.Resource)).Items);
         Assert.Equal(pending.Id,resumed.Id);
         Assert.Contains("accept",resumed.Actions);
+        Assert.Equal(["Story"],await Kinds("review"));
+        // Stripe still wants something from the seller. It is said, and doesn't stand in the way.
+        const string open = "Payouts not finished at Stripe. Nobody can buy it yet.";
+        Assert.Equal("To review. "+open,resumed.Values["state"]);
         await CreatorTest.Review(setup,"accept",work.Resource);
         Assert.Equal("active",(await client.PostJsonAsync(Listings+"/status",work,HttpStatusCode.OK)).Str("state"));
     }

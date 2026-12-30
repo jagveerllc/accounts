@@ -37,7 +37,7 @@ Accounts locks the displayed agreement address and policy revision when recordin
 
 For creator purchases the guarantee and hold start when Accounts first verifies a successful payment. A provider reversal reopens an outstanding request at its original filing time. The receipt shows the restored guarantee. Check provider evidence before proposing another payment. Unsettled requests remain on hold.
 
-For overlapping remedies use **Marketplace review** to record the verified total in cents and a restricted case reference. A separate finance reviewer must approve. If a guaranteed request still has a shortfall, escalate it with the provider and retain the hold. The statement shows an upper bound for the remaining buyer payment until overlap is resolved. A write-off of a creator recovery does not satisfy a buyer request.
+For overlapping remedies use **Payments and refunds** to record the verified total in cents and a restricted case reference. A separate finance reviewer must approve. If a guaranteed request still has a shortfall, escalate it with the provider and retain the hold. The statement shows an upper bound for the remaining buyer payment until overlap is resolved. A write-off of a creator recovery does not satisfy a buyer request.
 
 A confirmed full chargeback satisfies a buyer's refund request and must not prompt another refund. A pending dispute keeps the payment on hold. Reconcile partial chargebacks and overlapping refunds with Stripe and document the buyer's remaining remedy. The service blocks additional automatic refunds on disputed creator payments.
 
@@ -91,7 +91,7 @@ Stripe's reports have the amounts for each return. Filing stays with the operato
 ]
 ```
 
-[Tax tasks](administration.md#tax-tasks) in Administration then lists each period with its due date and the creators' sales in it, and the operator records there what was filed. Take the dates from your own registration.
+[Taxes to file](administration.md#taxes-to-file) in Administration then lists each period with its due date and the creators' sales in it, and the operator records there what was filed. Take the dates from your own registration.
 
 ## Creators' tax forms
 

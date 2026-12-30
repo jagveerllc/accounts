@@ -11,12 +11,15 @@ namespace Accounts.Infrastructure.Commerce;
 public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     MarketplaceNotices notices) : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("remedies", AdminGroups.Creators, "Creator order support",
-        "Open cases by deadline. Search an order ID for history. Keep evidence in the private reason.",
-        [new("records", "Cases")],
+    public static AdminResource Definition { get; } = Define("remedies", AdminGroups.Creators, "Buyers who need help",
+        "Open cases by deadline. Search an order ID for a closed one. Keep evidence in the reason: the buyer doesn’t see it.",
+        [new("target", "Title"), new("kind", "About"), new("due", "Due"), new("state", "Status"), new("payment", "Payment"), new("details", "Messages")],
+        [new("records", "Open", Queue: true)],
         new AdminAction("respond", "Send update and escalate", "Take ownership and tell the buyer what will happen next. Follow up within 48 hours.",
+            RequiresReason: false,
             Fields: [new("response", "Message to buyer", "text", true, 240)]),
         new AdminAction("resolve", "Send decision and close", "Explain the outcome to the buyer after all payment holds are cleared. An appeal decision is final.",
+            RequiresReason: false,
             Fields: [new("response", "Message to buyer", "text", true, 240)]));
 
     protected override bool RequiresIndependentReader => true;
@@ -71,23 +74,25 @@ public sealed class CreatorRemedyResource(AccountsDbContext db, IOptions<Adminis
             GROUP BY c.order_id,o.id,original.message,original.response ORDER BY c.due_at,c.order_id LIMIT 200
             """).ToListAsync(ct);
         var now = Now;
-        static string Flag(bool value) => value ? "yes" : "no";
         return rows.Select(c =>
         {
             var blocked = c.Pending || c.Held || c.Requested || c.Guaranteed || c.Uncertain;
             var next = c.Due == null ? "Closed." : blocked ? "Check the Marketplace payment queue before closing." :
                 c.Appealed ? "Review the appeal and explain the final decision." : "Check delivery and explain the decision.";
-            var state = (c.Due < now ? "Overdue · " : "") + $"{c.Status} · Owner {c.Owner ?? "Support team"} · " +
-                (c.Due == null ? "" : $"Due {c.Due:u} · ") + next;
-            // Keep routing in Status. Review has 2,000 characters including the proposed reply
-            // and timestamp. Preserve both 500-character messages and each 240-character answer.
-            var details = $"USD cents · gross {c.Gross}, refunded {c.Refunded}, disputed {c.Disputed}, remaining {(c.Uncertain ? "≤" : "")}{c.Remaining}" +
-                $" · pending {Flag(c.Pending)}, held {Flag(c.Held)}, refund request {Flag(c.Requested)}, guaranteed {Flag(c.Guaranteed)}" +
-                (c.Appealed ? $" · Complaint: {c.Complaint} · Decision: {c.Decision} · Appeal: {c.Message}" : $" · Case: {c.Message}") +
-                (c.Response == null || c.Response == c.Decision ? "" : $" · Update: {c.Response}");
+            var state = (c.Due < now ? "Overdue · " : "") + $"{c.Status} · Owner {c.Owner ?? "Support team"} · " + next;
+            var payment = string.Join(" · ", new[]
+            {
+                Usd(c.Gross) + " paid", c.Refunded > 0 ? Usd(c.Refunded) + " refunded" : "", c.Disputed > 0 ? Usd(c.Disputed) + " disputed" : "",
+                (c.Uncertain ? "at most " : "") + Usd(c.Remaining) + " left", c.Pending ? "not settled yet" : "", c.Held ? "held for review" : "",
+                c.Requested ? "refund requested" : "", c.Guaranteed ? "refund guaranteed" : ""
+            }.Where(fact => fact != ""));
+            // Details have 2,000 characters with the proposed reply: room for both 500-character messages and each 240-character answer.
+            var details = (c.Appealed ? $"Complaint: {c.Complaint}\nDecision: {c.Decision}\nAppeal: {c.Message}" : $"Case: {c.Message}") +
+                (c.Response == null || c.Response == c.Decision ? "" : $"\nUpdate: {c.Response}");
             var missingDecision = c.Appealed && (c.Complaint == null || c.Decision == null);
             return Row(c.Id.ToString(), CatalogProposal.Digest(c), c.Reason, c.Label, state, details,
-                c.Due == null || missingDecision ? [] : blocked ? ["respond"] : ["respond", "resolve"]) with { ScopeId = c.Id.ToString() };
+                c.Due == null || missingDecision ? [] : blocked ? ["respond"] : ["respond", "resolve"],
+                ("due", c.Due is { } due ? $"{due:O}" : ""), ("payment", payment)) with { ScopeId = c.Id.ToString() };
         }).ToList();
     }
 

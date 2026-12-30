@@ -85,13 +85,18 @@ public sealed class CatalogReviewOptions
     public string[] ProposalFiles { get; set; } = [];
 }
 
-public sealed record AdminColumn(string Key, string Label);
+/// <summary>A column of the type <c>link</c> holds an address of our own making, never one that a person wrote.</summary>
+public sealed record AdminColumn(string Key, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type = null);
 public sealed record AdminField(string Key, string Label, string Type, bool Required, int MaxLength);
 public sealed record AdminAction(string Id, string Label, string Description, bool RequiresReason = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminField[]? Fields = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null)
 {
-    public bool Accepts(Dictionary<string, string>? values)
+    public bool Accepts(AdminChange change) => change.RequestId != Guid.Empty && change.Reason.Length <= 500 &&
+        (!RequiresReason || !string.IsNullOrWhiteSpace(change.Reason)) && Accepts(change.Values);
+
+    private bool Accepts(Dictionary<string, string>? values)
     {
         if (Fields == null) return values == null;
         if (values == null || values.Count != Fields.Length) return false;
@@ -107,13 +112,24 @@ public sealed record AdminAction(string Id, string Label, string Description, bo
         return true;
     }
 }
-/// <summary>A tab of a resource. Every record is in one.</summary>
-public sealed record AdminView(string Id, string Label);
+/// <summary>A tab of a resource. Every record is in one. What stands in a queue waits for a decision: the console counts it.</summary>
+public sealed record AdminView(string Id, string Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Queue = false);
 
 /// <summary>The group, the views and the kind of an action only arrange what the console shows. They grant nothing.</summary>
 public sealed record AdminResource(string Id, string Label, string Description, AdminColumn[] Columns, AdminAction[] Actions,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Group = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminView[]? Views = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AdminView[]? Views = null)
+{
+    internal const string Requests = "requests";
+    private bool Reviewed => Views?.Any(v => v.Id == Requests) == true;
+
+    /// <summary>With one operator nothing waits for a second person, so there is no list of requests and nothing to approve in it.</summary>
+    public AdminResource ForOneOperator() => !Reviewed ? this : this with
+    {
+        Actions = Actions.Where(a => a.Id is not ("approve" or "reject")).ToArray(), Views = Views!.Where(v => v.Id != Requests).ToArray()
+    };
+}
 public sealed record AdminItem(string Id, string Revision, Dictionary<string, string> Values, string[] Actions)
 {
     [JsonIgnore] public string? ScopeId { get; init; }
@@ -143,9 +159,15 @@ public static class AdminGroups
 /// <summary>Shared by the offline review tool and the deployed provider, including byte ordering.</summary>
 public static class AdministrationManifest
 {
+    // What an operator opens most often stands first in its group.
+    private static readonly string[] Places =
+    [
+        "creators", "marketplace", "remedies", "balances", "taxes", "admissions", "members", "entitlements", "profiles", "invitations", "catalog"
+    ];
+
     /// <summary>Resources of one group stand together, as the console expects.</summary>
     public static AdminResource[] Order(IEnumerable<AdminResource> definitions) => definitions
-        .OrderBy(d => d.Group, StringComparer.Ordinal).ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
+        .OrderBy(d => d.Group, StringComparer.Ordinal).ThenBy(d => Array.IndexOf(Places, d.Id)).ToArray();
 
     public static byte[] Encode(string instanceId, IEnumerable<AdminResource> definitions)
     {

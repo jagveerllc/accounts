@@ -115,11 +115,16 @@ public partial class PostgresMarketplaceTests
         async Task Decide(string resource, string target, string action, string? answer = null)
         {
             var row = await Find(resource, target, action);
-            (await service.SendAsync(lead.Sub, $"{resource}.{action}", new AdminChange(row.Id, row.Revision, "Checked", Guid.NewGuid(),
-                answer == null ? null : new() { ["response"] = answer }))).EnsureSuccessStatusCode();
-            var review = await Find(resource, target, "approve");
-            (await service.SendAsync(lead.Sub, resource + ".approve",
-                new AdminChange(review.Id, review.Revision, "Checked again", Guid.NewGuid()))).EnsureSuccessStatusCode();
+            var decision = new AdminChange(row.Id, row.Revision, "", Guid.NewGuid(), answer == null ? null : new() { ["response"] = answer });
+            var receipt = await service.SendAsync(lead.Sub, $"{resource}.{action}", decision);
+            receipt.EnsureSuccessStatusCode();
+            // It is applied at once, and a repeated request finds what came of the first.
+            Assert.DoesNotContain((await service.ListAsync(lead.Sub, resource, target)).Items, i => i.Actions.Contains(action));
+            var again = await service.SendAsync(lead.Sub, $"{resource}.{action}", decision);
+            again.EnsureSuccessStatusCode();
+            Assert.Equal(await receipt.Content.ReadAsStringAsync(), await again.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.Conflict,
+                (await service.SendAsync(lead.Sub, $"{resource}.{action}", decision with { Reason = "Another" })).StatusCode);
         }
 
         foreach (var seller in new[] { new TestUser(setup.Factory, "Applicant"), lead })
@@ -159,6 +164,7 @@ public partial class PostgresMarketplaceTests
         var (_, buyer, _) = await PayCreator(setup, stub, client);
         var path = $"{Market}/orders/{stub.Order}/support";
         await buyer.Client.PostJsonAsync(path, new { reason = "delivery", message = "It stopped opening.", revision = 0 }, HttpStatusCode.Accepted);
+        // Whoever decided first is alone from now on.
         setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator = true;
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
@@ -169,9 +175,6 @@ public partial class PostgresMarketplaceTests
             var row = await Find("resolve");
             (await service.SendAsync("sub-operator", "remedies.resolve", new AdminChange(row.Id, row.Revision, "Checked", Guid.NewGuid(),
                 new() { ["response"] = answer }))).EnsureSuccessStatusCode();
-            var review = await Find("approve");
-            (await service.SendAsync("sub-operator", "remedies.approve",
-                new AdminChange(review.Id, review.Revision, "Checked again", Guid.NewGuid()))).EnsureSuccessStatusCode();
         }
         await Resolve("It is available again.");
         await buyer.Client.PostJsonAsync(path, new { reason = "appeal", message = "A chapter is missing.", revision = 2 }, HttpStatusCode.Accepted);
@@ -197,8 +200,8 @@ public partial class PostgresMarketplaceTests
         Assert.Equal("respond", Assert.Single(held.Actions));
         Assert.Contains("Overdue", held.Values["state"]);
         Assert.Contains("Support team", held.Values["state"]);
-        Assert.Contains("remaining 2000", held.Values["details"]);
-        Assert.Contains("guaranteed yes", held.Values["details"]);
+        Assert.Contains("$20.00 left", held.Values["payment"]);
+        Assert.Contains("refund guaranteed", held.Values["payment"]);
         static AdminChange Update(AdminItem row) => new(row.Id, row.Revision, "Checked refund", Guid.NewGuid(),
             new() { ["response"] = "We are checking the refund." });
         Assert.Equal(HttpStatusCode.Conflict,

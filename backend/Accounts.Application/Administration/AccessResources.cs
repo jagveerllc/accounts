@@ -47,9 +47,7 @@ public abstract class AccessResource(IAccountsDbContext db, OperatorAccess acces
     {
         if (!grant.Allows(Description.Id + ".read") || !grant.Allows(Description.Id + "." + action))
             throw AccessReview.Denied();
-        if (Description.Actions.SingleOrDefault(a => a.Id == action)?.Accepts(change.Values) != true ||
-            change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) || change.Reason.Length > 500)
-            throw Invalid();
+        if (Description.Actions.SingleOrDefault(a => a.Id == action)?.Accepts(change) != true) throw Invalid();
         var actor = await db.Accounts.AsNoTracking().Where(a => a.Sub == grant.Subject && a.DeletedAt == null)
             .Select(a => a.Id).SingleOrDefaultAsync(ct) ?? throw AccessReview.Denied();
         var review = new AccessReview(grant, Description.Id, action, change);
@@ -64,15 +62,15 @@ public abstract class AccessResource(IAccountsDbContext db, OperatorAccess acces
 public sealed class AdmissionResource(IAccountsDbContext db, OperatorAccess access, IOptions<AdmissionOptions> policy)
     : AccessResource(db, access, Definition)
 {
-    public static AdminResource Definition { get; } = new("admissions", "Installation admissions",
-        "Review unregistered subjects. Invitations use exact identity-provider subjects. Closed installations remain closed.",
+    public static AdminResource Definition { get; } = new("admissions", "New accounts",
+        "Who may create an account here, when registration needs approval or an invitation. An invitation needs the person's exact ID at the sign-in service.",
         [new("subject", "Subject"), new("state", "Status"), new("decision", "Last decision")],
         [
-            new("allow", "Allow", "Admit this subject on their next sign-in.", Kind: "approve"),
-            new("deny", "Deny", "Deny registration for this subject.", Kind: "reject"),
-            new("invite", "Invite", "Authorize a new subject without sending a message.",
+            new("allow", "Allow", "They get their account at their next sign-in.", RequiresReason: false, Kind: "approve"),
+            new("deny", "Deny", "They can't create an account.", Kind: "reject"),
+            new("invite", "Invite", "They can create an account. Nobody writes to them.",
                 Fields: [new("subject", "Exact subject", "text", true, 255)], Kind: "create")
-        ], AdminGroups.People, [new("waiting", "Waiting"), new("decided", "Decided")]);
+        ], AdminGroups.People, [new("waiting", "Waiting", Queue: true), new("decided", "Decided")]);
 
     protected override async Task<AdminPage> RowsAsync(AdministrationGrant grant, string query, string? view, int offset,
         CancellationToken ct)
@@ -112,8 +110,8 @@ public sealed class AdmissionResource(IAccountsDbContext db, OperatorAccess acce
 public sealed class MembershipResource(IAccountsDbContext db, OperatorAccess access, ProductCatalog catalog)
     : AccessResource(db, access, Definition)
 {
-    public static AdminResource Definition { get; } = new("members", "Instance admissions",
-        "Pending requests appear first. Search by workspace ID for decisions or by workspace ID and account ID for an existing member.",
+    public static AdminResource Definition { get; } = new("members", "Members of an app",
+        "Who may use one app with their workspace, when it needs approval. Requests stand first. Search with a workspace ID for its decisions, or add an account ID for one member.",
         [new("account", "Account"), new("instance", "Instance"), new("workspace", "Workspace"), new("membership", "Membership"),
             new("state", "Decision"), new("ceiling", "Role ceiling"), new("subject", "Subject"), new("history", "Last decision")],
         [
@@ -194,8 +192,8 @@ public sealed class MembershipResource(IAccountsDbContext db, OperatorAccess acc
 public sealed class EntitlementResource(IAccountsDbContext db, OperatorAccess access, ProductCatalog catalog, TimeProvider clock)
     : AccessResource(db, access, Definition)
 {
-    public static AdminResource Definition { get; } = new("entitlements", "Workspace entitlements",
-        "Search by exact workspace ID. Grants never add members. A paid override requires a separate permission and expiry.",
+    public static AdminResource Definition { get; } = new("entitlements", "Access of a workspace",
+        "What a workspace may use beside what it pays for. Search with its exact ID. This never adds members. Replacing paid access needs an end date.",
         [new("instance", "Instance"), new("state", "Access"), new("profile", "Profile"), new("expiresAt", "Expiry"),
             new("actor", "Decided by"), new("reason", "Reason"), new("workspace", "Workspace"), new("profiles", "Available profiles")],
         [

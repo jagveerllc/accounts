@@ -13,15 +13,22 @@ GitHub Release). The annotated tag's message is the release's summary below.
   beside the price of a title. What a seller reads no longer speaks of the operator, an enrollment or a revision.
 - What went wrong comes into view, also after a click further down the page.
 - Prices say "$3.00 plus tax" where they said "before tax".
-
-## 0.38.0 (2026-12-29)
-
-- Administration shows what Accounts offers in groups (Creators, People and access, Plans and prices), and each kind of record under a tab of its
-  own, with what waits for approval and what was decided beside it. Approvals, and what takes something away from people, are apart from the
-  other actions. This needs Administration 0.2.0: update it first, then pin the new manifest. Requests that still wait then have to be made again.
-- **Waiting for approval** lists every open request with the current state of its record, without a search for the exact ID.
+- **One operator decides in one step.** With `Administration:SoleOperator` there is no request to approve afterwards. The journal keeps both
+  entries, and approving no longer asks for a reason.
+- **Administration shows what Accounts offers in groups** (Creators, People and access, Plans and prices), and each kind of record under a tab of
+  its own. Approvals, and what takes something away from people, are apart from the other actions. With several operators, a tab lists every
+  request that waits for a second person, with the current state of its record.
+- **Administration shows what a decision is about**: a listing has its title, type, price, seller and page in fields of their own, amounts in
+  dollars and states in words. What needs a decision has a tab of its own in each part, and its number is on the overview. A listing says when
+  nobody can buy it yet, because Stripe still waits for its seller.
+- The parts have plainer names, the most used first: **Sellers and listings**, **Payments and refunds**, **Buyers who need help**, **Payouts to
+  sellers**, **Taxes to file**, **New accounts**, **Members of an app**, **Access of a workspace**, **Names and profiles** and **Invitations by email**.
+- The email about an approved listing says that people can buy it as soon as the seller's payouts are set up.
+- A payment that was sent to Stripe without an answer says so, and offers no action until it can be tried again.
 - The footer's links end with Terms, Privacy, Support, Preferences and the source code. Preferences was called Analytics preferences. The shared
   packages are 0.1.8.
+- **To update**: this needs Administration 0.3.0, so update that first. The manifest has changed. Generate it, for one operator with the new word
+  `one-operator` ([guide](docs/administration.md#one-operator)), and pin it. Requests that still wait have to be made again.
 
 ## 0.37.0 (2026-12-29)
 

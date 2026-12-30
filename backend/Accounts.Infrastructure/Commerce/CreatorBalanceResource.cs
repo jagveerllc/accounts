@@ -12,12 +12,13 @@ public sealed class CreatorBalanceResource(AccountsDbContext db, IOptions<Admini
     MarketplaceNotices notices)
     : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("balances",AdminGroups.Creators,"Creator balances",
+    public static AdminResource Definition { get; } = Define("balances",AdminGroups.Creators,"Payouts to sellers",
         "Hold a seller’s payouts, or review mature earnings and a closed seller’s refused recovery. Search by account or order ID.",
-        [new("sellers","Payouts"), new("closing","Closing balances")],
+        [new("target","Seller"), new("kind","Type"), new("amount","Amount"), new("state","Status"), new("details","Details")],
+        [new("closing","Closing balances",Queue: true), new("sellers","Sellers")],
         CreatorResource.Response("withhold","Hold payouts","remove"),
         new AdminAction("payout","Resume payouts","Send the seller’s shares again as they become due, and let them sell."),
-        new AdminAction("qualify","Request final settlement","Waive only the minimum balance for this payment. Include the closure case in the reason."),
+        new AdminAction("qualify","Pay the final balance","Waive only the minimum balance for this payment. Include the closure case in the reason."),
         new AdminAction("absorb","Book an unrecoverable loss","Confirm the provider refused the reversal, no transfer is uncertain and recovery is exhausted. Cite the case and evidence in the reason."));
 
     private const string SellerPrefix = "seller-";
@@ -77,12 +78,12 @@ public sealed class CreatorBalanceResource(AccountsDbContext db, IOptions<Admini
             ORDER BY s.suspended DESC,s.created_at,s.owner_id LIMIT 200
             """).ToListAsync(ct);
         return sellers.Select(s => Row(SellerPrefix+s.Account,CatalogProposal.Digest(new { s.Account, s.Held }),"Payouts","@"+s.Handle,
-            s.Held ? "On hold" : "As they become due",$"{s.Account} · USD {s.Owed} cents not sent yet",
-            [s.Held ? "payout" : "withhold"]) with { ScopeId = SellerPrefix + s.Account })
+            s.Held ? "On hold" : "As they become due",s.Account,
+            [s.Held ? "payout" : "withhold"],("amount",Usd(s.Owed) + " not sent yet")) with { ScopeId = SellerPrefix + s.Account })
             .Concat(rows.Select(b => Row(b.Id.ToString(),CatalogProposal.Digest(b),"Closing balance",b.Seller,
             b.Amount < 0 ? "Reversal refused" : "Awaiting threshold",
-            $"Order {b.Id} · USD {Math.Abs(b.Amount)} cents " + (b.Amount < 0 ? "unrecovered" : "outstanding"),
-            [b.Amount < 0 ? "absorb" : "qualify"]) with { ScopeId = b.Id.ToString() })).ToList();
+            $"Order {b.Id}",[b.Amount < 0 ? "absorb" : "qualify"],
+            ("amount",Usd(Math.Abs(b.Amount)) + (b.Amount < 0 ? " not recovered" : " outstanding"))) with { ScopeId = b.Id.ToString() })).ToList();
     }
 
     protected override async Task<AdminItem> VerifyAsync(string target, string action, string? value,

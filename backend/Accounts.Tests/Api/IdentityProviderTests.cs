@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Accounts.Application.Administration;
 using Accounts.Application.Common;
 using Accounts.Domain.Invitations;
@@ -73,7 +74,7 @@ public sealed class IdentityProviderTests
     }
 
     [Fact]
-    public async Task A_sole_operator_approves_their_own_request_about_themselves_too()
+    public async Task A_sole_operator_decides_in_one_step_about_themselves_too()
     {
         var settings = ProviderRequests.Settings(new AdministrationGrant
         {
@@ -85,7 +86,12 @@ public sealed class IdentityProviderTests
         var lead = new TestUser(factory, "lead");
         await lead.MeAsync();
         var api = new ProviderRequests(factory);
-        await api.ManifestAsync(lead.Sub);
+        var manifest = await api.ManifestAsync(lead.Sub);
+        Assert.DoesNotContain("\"requests\"", manifest);
+        using (var document = JsonDocument.Parse(manifest))
+            Assert.DoesNotContain(document.RootElement.GetProperty("resources").EnumerateArray()
+                .Single(r => r.GetProperty("id").GetString() == "profiles").GetProperty("actions").EnumerateArray(),
+                a => a.GetProperty("id").GetString() == "approve");
         async Task<AdminItem> Find(string target, string key) =>
             (await api.ListAsync(lead.Sub, "profiles", target)).Items.Single(i => i.Id == key);
 
@@ -93,17 +99,14 @@ public sealed class IdentityProviderTests
         {
             var request = Change(await Find(profile, profile));
             (await api.SendAsync(lead.Sub, "profiles.hide", request)).EnsureSuccessStatusCode();
-            Assert.Equal("Visible", (await Find(profile, profile)).Values["state"]);
-            // Without a search: what waits is there with its target's current state.
-            var waiting = Assert.Single((await api.ListAsync(lead.Sub, "profiles", view: "requests")).Items);
-            Assert.Equal(request.RequestId.ToString("N"), waiting.Id);
-            Assert.Equal(["approve", "reject"], waiting.Actions);
-            Assert.Equal(profile, Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "records")).Items).Id);
-            Assert.Empty((await api.ListAsync(lead.Sub, "profiles", profile, "history")).Items);
-            (await api.SendAsync(lead.Sub, "profiles.approve", Change(waiting))).EnsureSuccessStatusCode();
-            Assert.Empty((await api.ListAsync(lead.Sub, "profiles", view: "requests")).Items);
-            Assert.Equal("approved", Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "history")).Items).Values["state"]);
             Assert.NotEqual("Visible", (await Find(profile, profile)).Values["state"]);
+            Assert.Equal(profile, Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "records")).Items).Id);
+            var past = Assert.Single((await api.ListAsync(lead.Sub, "profiles", profile, "history")).Items).Values;
+            Assert.Equal(("Done", "Suspend profile", request.Reason), (past["state"], past["operation"], past["reason"]));
+            // Without the reason that a suspension needs, and with a permission that only counts with a second operator.
+            Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(lead.Sub, "profiles.hide",
+                Change(await Find(profile, profile)) with { Reason = " " })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(lead.Sub, "profiles.approve", request)).StatusCode);
         }
 
         AdministrationOptions Options(Action<AdministrationOptions> change)

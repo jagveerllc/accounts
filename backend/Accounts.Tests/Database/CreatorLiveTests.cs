@@ -21,15 +21,12 @@ public partial class PostgresMarketplaceTests
             .Where(e => e.IdempotencyKey!.StartsWith("marketplace")).OrderBy(e => e.Id).ToListAsync()))
         .Select(e => (e.AccountId, e.Product!, JsonSerializer.Deserialize<AppEmailContent>(e.Content!)!)).ToList();
 
-    /// <summary>One operator proposes and approves; nobody else works here.</summary>
+    /// <summary>Nobody else works here, so what the operator does is done.</summary>
     private static async Task Decide(ProviderRequests service, string resource, string action, string query, Dictionary<string, string>? fields = null)
     {
         var row = (await service.ListAsync("sub-operator", resource, query)).Items.Single(i => i.Actions.Contains(action));
         (await service.SendAsync("sub-operator", $"{resource}.{action}",
             new AdminChange(row.Id, row.Revision, "Checked", Guid.NewGuid(), fields))).EnsureSuccessStatusCode();
-        var review = (await service.ListAsync("sub-operator", resource, query)).Items.Single(i => i.Actions.Contains("approve"));
-        (await service.SendAsync("sub-operator", resource + ".approve",
-            new AdminChange(review.Id, review.Revision, "Checked again", Guid.NewGuid()))).EnsureSuccessStatusCode();
     }
 
     [PostgresFact]
@@ -87,7 +84,7 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         // The tool writes the same manifest without a running service, for the digest that Administration trusts.
         Assert.Equal(Encoding.UTF8.GetString(CatalogReviewCli.Manifest("accounts",
-            "creators,marketplace-live:studio:acct_platform:CHG-90:refund+release+resolve+reconcile")), await service.ManifestAsync("sub-operator"));
+            "creators,one-operator,marketplace-live:studio:acct_platform:CHG-90:refund+release+resolve+reconcile")), await service.ManifestAsync("sub-operator"));
         await Decide(service, "marketplace", "refund", "ch_story");
         Assert.Equal("2211", stub.Calls.Single(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).Field("amount"));
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=2211 AND payable=0 AND NOT entitled"));
@@ -179,7 +176,8 @@ public partial class PostgresMarketplaceTests
         ], rows.Select(r => (r.Id, r.Values["state"], r.Actions.Contains("done"))));
         var december = rows.Single(r => r.Id == "wa-sales-tax-2026-12");
         Assert.Equal("Washington sales tax, December 2026", december.Values["target"]);
-        Assert.StartsWith("Due 2027-01-25 · Creators' sales in US-WA: 1, USD 20.00 before tax, USD 2.11 tax collected", december.Values["details"]);
+        Assert.Equal("2027-01-25", december.Values["due"]);
+        Assert.StartsWith("Creators' sales in US-WA: 1, $20.00 before tax, $2.11 tax collected", december.Values["details"]);
         Assert.Contains("1 creators sold something", rows.Single(r => r.Id == "1099-2026-01").Values["details"]);
 
         var early = rows.Single(r => r.Id == "1099-2027-01");

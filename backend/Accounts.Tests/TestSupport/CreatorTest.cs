@@ -9,7 +9,7 @@ namespace Accounts.Tests.TestSupport;
 
 internal static class CreatorTest
 {
-    /// <param name="alone">One operator who takes both steps of a review, instead of independent pairs.</param>
+    /// <param name="alone">One operator whose decisions apply at once, instead of independent pairs.</param>
     public static Dictionary<string,string?> Settings(bool alone = false)
     {
         static AdministrationGrant Support(string actor) => new()
@@ -52,9 +52,7 @@ internal static class CreatorTest
     {
         var alone = setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator;
         var first = new TestUser(setup.Factory,"operator");
-        var second = alone ? first : new TestUser(setup.Factory,"finance");
         await first.MeAsync();
-        await second.MeAsync();
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync(first.Sub);
         var row = (await service.ListAsync(first.Sub,resource,target)).Items.Single(i =>
@@ -62,9 +60,16 @@ internal static class CreatorTest
         var proposed = new AdminChange(row.Id,row.Revision,"Staff note",Guid.NewGuid(),value == null ? null :
             new() { [row.Id == "policy" ? "value" : "response"] = value });
         (await service.SendAsync(first.Sub,resource+"."+action,proposed)).EnsureSuccessStatusCode();
+        if (alone)
+        {
+            (await service.SendAsync(first.Sub,resource+"."+action,proposed)).EnsureSuccessStatusCode();
+            return;
+        }
+        var second = new TestUser(setup.Factory,"finance");
+        await second.MeAsync();
         var review = (await service.ListAsync(second.Sub,resource,target)).Items.Single(i => i.Actions.Contains("approve"));
         var decision = new AdminChange(review.Id,review.Revision,"Independent check",Guid.NewGuid());
-        if (!alone) Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,resource+".approve",decision)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await service.SendAsync(first.Sub,resource+".approve",decision)).StatusCode);
         (await service.SendAsync(second.Sub,resource+".approve",decision)).EnsureSuccessStatusCode();
         (await service.SendAsync(second.Sub,resource+".approve",decision)).EnsureSuccessStatusCode();
     }

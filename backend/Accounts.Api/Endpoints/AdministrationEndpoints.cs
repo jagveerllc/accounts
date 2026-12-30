@@ -135,8 +135,9 @@ internal static class AdministrationEndpoints
         }
         using var scope = app.Services.CreateScope();
         var resources = AdministrationManifest.Order(scope.ServiceProvider.GetServices<IAdministrationResource>().Select(r => r.Description));
-        var permissions = resources.SelectMany(r =>
-            r.Actions.Select(a => r.Id + "." + a.Id).Prepend(r.Id + ".read")).ToHashSet(StringComparer.Ordinal);
+        // One operator keeps the permissions to approve and reject: they count again as soon as there is a second one.
+        var permissions = resources.SelectMany(r => r.Actions.Select(a => a.Id)
+            .Concat(options.SoleOperator ? ["read", "approve", "reject"] : ["read"]).Select(a => r.Id + "." + a)).ToHashSet(StringComparer.Ordinal);
         if (options.Grants.SelectMany(g => g.Permissions).Any(p => !permissions.Contains(p)))
             throw new InvalidOperationException("Administration grants include an unregistered permission.");
 
@@ -266,10 +267,8 @@ internal static class AdministrationEndpoints
         AdminChange? command;
         try { command = JsonSerializer.Deserialize<AdminChange>(bytes.AsSpan(0, size), Wire); }
         catch (JsonException) { throw Invalid(); }
-        if (command == null || command.RequestId == Guid.Empty || command.Reason.Length > 500 ||
-            action.RequiresReason && string.IsNullOrWhiteSpace(command.Reason) || command.Reason.Any(char.IsControl) ||
-            command.ItemId.Length is 0 or > 128 || command.Revision.Length is 0 or > 128 ||
-            !action.Accepts(command.Values)) throw Invalid();
+        if (command == null || !action.Accepts(command) || command.Reason.Any(char.IsControl) ||
+            command.ItemId.Length is 0 or > 128 || command.Revision.Length is 0 or > 128) throw Invalid();
         if (actor.RequestId != command.RequestId.ToString("D")) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Json(await Resolve(http, resource).ExecuteAsync(actor.Grant, action.Id, command, ct), Wire);
     }

@@ -31,6 +31,9 @@ internal static class CatalogReviewCli
     {
         var definitions = new List<AdminResource>();
         var enabled = modules == "all" ? ["catalog", "access"] : modules.Split(',');
+        // An installation with Administration:SoleOperator.
+        var alone = enabled.Contains("one-operator");
+        enabled = enabled.Where(m => m != "one-operator").ToArray();
         var live = enabled.Where(m => m.StartsWith("marketplace-live:", StringComparison.Ordinal)).ToArray();
         if (live.Length > 0)
         {
@@ -60,7 +63,7 @@ internal static class CatalogReviewCli
             definitions.AddRange([IdentityResource.Definition, InvitationResource.Definition]);
         if (enabled.Contains("access"))
             definitions.AddRange([AdmissionResource.Definition, MembershipResource.Definition, EntitlementResource.Definition]);
-        return AdministrationManifest.Encode(instance, definitions);
+        return AdministrationManifest.Encode(instance, alone ? definitions.Select(d => d.ForOneOperator()) : definitions);
     }
 
     public static async Task<int> RunAsync(string[] args)

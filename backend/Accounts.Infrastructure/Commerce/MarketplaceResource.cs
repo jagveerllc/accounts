@@ -20,11 +20,12 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     ILogger<MarketplaceResource> logger)
     : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
-    public static AdminResource Definition { get; } = Define("marketplace", AdminGroups.Creators, "Marketplace review",
-        "Test mode only. Propose repairs or payment decisions for approval. Search the queue, orders and audit by reference.",
-        [new("records", "Queue")],
-        new("release", "Request release", "Settle a held payment at the reviewed totals."),
-        new("refund", "Request refund", "Refund the remaining balance of a held charge."),
+    public static AdminResource Definition { get; } = Define("marketplace", AdminGroups.Creators, "Payments and refunds",
+        "Test mode: no real money moves. Payments that need a decision, and anything that Stripe hasn't confirmed. Search by order or reference.",
+        [new("name", "Title"), new("kind", "Type"), new("amount", "Paid"), new("state", "Status"), new("target", "Reference"), new("details", "Details")],
+        [new("records", "To decide", Queue: true)],
+        new("release", "Release payment", "The seller gets their share as usual. For a payment that was held."),
+        new("refund", "Refund", "The buyer gets back everything that is left of the payment."),
         new("reconcile", "Reconcile buyer remedy",
             "Count overlapping refunds and chargebacks once. Enter the verified total and the case ID. No refund is sent.",
             Fields: [new("remedy", "Distinct cents and evidence ID (e.g. 2000 case_42)", "text", true, 96)]),
@@ -48,8 +49,8 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         if (!live.Valid()) throw new InvalidDataException("Invalid live marketplace approval.");
         return Definition with
         {
-            Label = "LIVE marketplace",
-            Description = $"LIVE · {live.InstallationId} · {live.PlatformAccount} · {live.ApprovalId}. Approving can move real funds. Verify amounts and references.",
+            Label = "Payments and refunds (live)",
+            Description = $"LIVE · {live.InstallationId} · {live.PlatformAccount} · {live.ApprovalId}. These decisions move real money. Check the amounts and references.",
             Actions = Definition.Actions.Where(a => a.Id is "approve" or "reject" || live.Actions.Contains(a.Id)).ToArray()
         };
     }
@@ -92,7 +93,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             revision = CatalogProposal.Digest(new { revision, live.ApprovalId, actions = live.Actions.Order(StringComparer.Ordinal) });
         }
         return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!,
-            operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations)
+            operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations, Named(item))
             with { ScopeId = item.GetProperty("order_id").GetString() ?? "event-" + Id(item) };
     }
 
@@ -128,6 +129,20 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     {
         var text = string.Join(" · ", Facts(item));
         return text.Length > 2000 ? text[..1999] + "…" : text;
+    }
+
+    /// <summary>The title that was paid for and the amount, where the record has them.</summary>
+    private static (string, string)[] Named(JsonElement item)
+    {
+        var payment = item.TryGetProperty("payment", out var held) && held.ValueKind == JsonValueKind.Object ? held : item;
+        return
+        [
+            ("name", Text("label") ?? Words(Text("kind") ?? Text("action") ?? "record")),
+            ("amount", payment.TryGetProperty("gross", out var gross) && gross.ValueKind == JsonValueKind.Number &&
+                payment.TryGetProperty("currency", out var currency) && currency.GetString() == "usd" ? Usd(gross.GetInt64()) : "")
+        ];
+        string? Text(string key) => new[] { payment, item }.Select(part => part.TryGetProperty(key, out var value) &&
+            value.ValueKind == JsonValueKind.String ? value.GetString() : null).FirstOrDefault(value => value != null);
     }
 
     /// <summary>What a record says, in words: "The harbor · reason full refund requested · gross 442 cents".</summary>
@@ -175,7 +190,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             {
                 var key = kind == "Order" ? item.GetProperty("id").ToString() : item.GetProperty("reference").ToString();
                 var id = CatalogProposal.Digest(new { kind, item });
-                rows.Add(Row(id, id, kind, key, "History", Detail(item), []));
+                rows.Add(Row(id, id, kind, key, "History", Detail(item), [], Named(item)));
             }
         }
         return rows.Where(row => query.Length == 0 || row.Id == query ||
