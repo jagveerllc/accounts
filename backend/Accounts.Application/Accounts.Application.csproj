@@ -21,7 +21,7 @@
     <InternalsVisibleTo Include="Accounts.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Jagveer.Platform.Contracts" Version="[0.1.8]" />
-    <PackageReference Include="Jagveer.Platform.Runtime" Version="[0.1.8]" />
+    <PackageReference Include="Jagveer.Platform.Contracts" Version="[0.1.9]" />
+    <PackageReference Include="Jagveer.Platform.Runtime" Version="[0.1.9]" />
   </ItemGroup>
 </Project>
