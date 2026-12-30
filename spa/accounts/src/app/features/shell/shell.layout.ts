@@ -21,7 +21,13 @@ import { AppsMenu } from './apps-menu';
   ],
   template: `
     @if (store.me()) {
-      <app-shell homeLink="/" [nav]="[]" [userMenu]="userMenu">
+      <!-- No Settings in the menu behind the picture: the navigation has General, and a workspace's own Settings. -->
+      <app-shell
+        class="[&_[data-testid=user-menu-settings]]:hidden"
+        homeLink="/"
+        [nav]="[]"
+        [userMenu]="userMenu"
+      >
         <app-apps-menu appbarTools />
         <div pageNotice class="mx-auto w-full max-w-6xl px-2 sm:px-4 lg:px-6 [&:has(a)]:pt-3">
           <app-back-to-product />

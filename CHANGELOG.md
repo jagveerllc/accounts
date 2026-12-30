@@ -4,6 +4,11 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.44.1 (2026-12-30)
+
+- **The menu behind the picture has no Settings any more.** It led to **General** under **You**, while a workspace has **Settings** of its own. Both are in the
+  navigation beside each page.
+
 ## 0.44.0 (2026-12-30)
 
 What operators decide in Administration is simpler: one entry for each payment, one record for each decision, one place to find it.

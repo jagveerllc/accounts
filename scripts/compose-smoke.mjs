@@ -238,6 +238,8 @@ try {
   await audit(page, 'workspace overview');
   await page.click('[data-testid=user-menu]');
   await page.waitForSelector('[role=menu][aria-label=Account]');
+  const accountMenu = (await page.locator('[role=menu][aria-label=Account] a:visible').allInnerTexts()).map((text) => text.trim()).join();
+  check('The account menu has only the profile and the account', accountMenu === 'Your profile,Your account', accountMenu);
   await audit(page, 'account menu');
   await page.keyboard.press('Escape');
   // compose.yaml links Arxtic's app (App:ProductLinks).

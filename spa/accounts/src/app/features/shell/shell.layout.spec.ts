@@ -281,7 +281,9 @@ describe('ShellLayout', () => {
     await open('/w/acme/members');
     await press('user-menu');
     const menu = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')];
+    // The styles hide the last one (scripts/compose-smoke.mjs looks at what is visible).
     expect(menu.map((a) => a.getAttribute('href'))).toEqual(['/profile', '/account', '/settings']);
+    expect(el().querySelector('app-shell')?.className).toContain('user-menu-settings');
     expect(menu.every((a) => a.querySelector('path')?.getAttribute('d'))).toBe(true);
   });
 
