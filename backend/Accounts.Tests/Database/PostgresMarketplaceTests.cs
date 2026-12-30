@@ -358,6 +358,46 @@ public partial class PostgresMarketplaceTests
     }
 
     [PostgresFact]
+    public async Task A_product_reads_what_a_person_owns_of_it_the_latest_purchase_first()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub();
+        await using var setup = stub.Start(db);
+        async Task<string[]> Owned(string subject)
+        {
+            using var service = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+            var answer = await service.PostJsonAsync("/v1/commerce/purchases", new { product = "ayrport", accountSub = subject }, HttpStatusCode.OK);
+            return [.. answer.GetProperty("resources").EnumerateArray().Select(resource => resource.GetString()!)];
+        }
+        var buyer = await Purchase(setup, stub);
+        (await Owned(buyer.Sub)).Should().BeEmpty("nothing is paid yet");
+        await Pay(setup, stub);
+        // The others were paid before the story: a pass that was renewed since, and what isn't theirs (a tip, a refund, what has ended, another product's).
+        await db.ScalarAsync("""
+            WITH others(resource,product,kind,entitled,ends,days) AS (VALUES
+                ('pass','ayrport','monthly',true,now()+interval '1 day',ARRAY[60,30]),('album','ayrport','sale',true,NULL,ARRAY[40]),
+                ('thanks','ayrport','tip',true,NULL,ARRAY[1]),('returned','ayrport','sale',false,NULL,ARRAY[2]),
+                ('ended','ayrport','monthly',true,now()-interval '1 day',ARRAY[3]),('model','chaox','sale',true,NULL,ARRAY[4])),
+            orders AS (
+              INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
+              SELECT gen_random_uuid(),o.buyer,o.seller,x.product,x.resource,x.kind,o.offer,o.terms FROM market_orders o CROSS JOIN others x
+              RETURNING id,resource)
+            INSERT INTO market_payments(charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,release_at,review,entitled,valid_until)
+            SELECT 'ch_'||x.resource||day,orders.id,p.currency,p.gross,p.tax,0,0,p.payable,p.paid_at-day*interval '1 day',p.release_at,false,x.entitled,x.ends
+            FROM market_payments p CROSS JOIN others x JOIN orders USING (resource) CROSS JOIN unnest(x.days) AS day
+            """);
+        (await Owned(buyer.Sub)).Should().Equal("story_one", "album", "pass");
+        (await Owned("sub-creator")).Should().BeEmpty("nobody owns what they sell");
+        (await Owned("sub-nobody")).Should().BeEmpty();
+
+        using var sibling = setup.Factory.ClientFor(TestTokens.Service("chaox-service"));
+        await sibling.PostJsonAsync("/v1/commerce/purchases", new { product = "ayrport", accountSub = buyer.Sub }, HttpStatusCode.Forbidden);
+        await buyer.Client.PostJsonAsync("/v1/commerce/purchases", new { product = "ayrport", accountSub = buyer.Sub }, HttpStatusCode.Unauthorized);
+        using var product = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        await product.PostJsonAsync("/v1/commerce/purchases", new { product = "ayrport", accountSub = " " }, HttpStatusCode.BadRequest);
+    }
+
+    [PostgresFact]
     public async Task Recovery_matches_session_metadata_and_requeues_a_signed_event_once_with_operator_audit()
     {
         await using var db = TemporaryDatabase.Create();

@@ -25,6 +25,8 @@ namespace Accounts.Api.Endpoints;
 public sealed record CreatorEnrollment(string Country);
 public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null,
     bool Adult = false, string? Country = null);
+/// <param name="AccountSub">Whose purchases of the product to name.</param>
+public sealed record OwnedRequest(string? AccountSub, string? Product);
 public sealed record OrderSupportRequest(string? Reason, string? Message, int Revision);
 public sealed record ResolveRefundRequest(string? Reason);
 public sealed record ConfirmMovement(string? ProviderId);
@@ -161,14 +163,22 @@ public static class MarketplaceEndpoints
             if (string.IsNullOrWhiteSpace(body.AccountSub) || body.AccountSub.Length>255 ||
                 string.IsNullOrWhiteSpace(body.Resource) || body.Resource.Length>63)
                 throw DomainException.Invalid("validation","Account and resource required.");
-            if (catalog.HasInstanceBindings)
-            {
-                var account = await db.Accounts.AsNoTracking().Where(a => a.Sub == body.AccountSub && a.DeletedAt == null)
-                    .Select(a => a.Id).SingleOrDefaultAsync(ct);
-                if (account == null || !(await InstanceMembership.AdmittedAsync(db, catalog, account, ct)).Contains(product))
-                    return Results.Ok(new { granted = false });
-            }
+            if (!await AdmittedAsync(db, catalog, product, body.AccountSub, ct)) return Results.Ok(new { granted = false });
             return Results.Ok(new { granted = await store.AccessAsync(product,body.Resource,body.AccountSub,ct) });
+        }).RequireAuthorization(AuthenticationSetup.AppServicePolicy)
+            .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
+        // What a product shows a person as theirs. It asks for access again before it opens one of them.
+        app.MapPost("/v1/commerce/purchases", async (OwnedRequest body, HttpContext http, MarketStore store,
+            AppClients clients, IAccountsDbContext db, ProductCatalog catalog, CancellationToken ct) =>
+        {
+            var product = clients.Product(http.User, body.Product);
+            if (string.IsNullOrWhiteSpace(body.AccountSub) || body.AccountSub.Length > 255)
+                throw DomainException.Invalid("validation", "Supply a valid account subject.");
+            return Results.Ok(new
+            {
+                resources = await AdmittedAsync(db, catalog, product, body.AccountSub, ct)
+                    ? await store.OwnedAsync(product, body.AccountSub, ct) : []
+            });
         }).RequireAuthorization(AuthenticationSetup.AppServicePolicy)
             .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
         // What a product shows next to something for sale. It is the same for everyone, so no person is named.
@@ -184,6 +194,15 @@ public static class MarketplaceEndpoints
                     .Select(o => new CommerceOffer(o.Resource, o.Label, o.Kind, o.Amount, o.Currency)).ToArray()
             });
         }).RequireAuthorization(AuthenticationSetup.AppServicePolicy).WithTags("Marketplace");
+    }
+
+    /// <summary>Whether this installation admits the person to the product. Only one with instance bindings leaves anybody out.</summary>
+    internal static async Task<bool> AdmittedAsync(IAccountsDbContext db, ProductCatalog catalog, string product, string subject, CancellationToken ct)
+    {
+        if (!catalog.HasInstanceBindings) return true;
+        var account = await db.Accounts.AsNoTracking().Where(a => a.Sub == subject && a.DeletedAt == null)
+            .Select(a => a.Id).SingleOrDefaultAsync(ct);
+        return account != null && (await InstanceMembership.AdmittedAsync(db, catalog, account, ct)).Contains(product);
     }
 
     /// <summary>The order in which a product lists what it sells: once, then by the month and the year.</summary>
