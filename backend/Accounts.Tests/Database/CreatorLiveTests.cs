@@ -40,7 +40,7 @@ public partial class PostgresMarketplaceTests
         settings[approval + "InstallationId"] = "studio";
         settings[approval + "PlatformAccount"] = "acct_platform";
         settings[approval + "ApprovalId"] = "CHG-90";
-        foreach (var (action, i) in new[] { "refund", "release", "resolve", "reconcile" }.Select((a, i) => (a, i)))
+        foreach (var (action, i) in new[] { "refund", "release", "resolve", "reconcile", "loss" }.Select((a, i) => (a, i)))
             settings[approval + "Actions:" + i] = action;
         await using var db = TemporaryDatabase.Create();
         using var stub = new MarketplaceStub
@@ -105,7 +105,7 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         // The tool writes the same manifest without a running service, for the digest that Administration trusts.
         Assert.Equal(Encoding.UTF8.GetString(CatalogReviewCli.Manifest("accounts",
-            "creators,one-operator,marketplace-live:studio:acct_platform:CHG-90:refund+release+resolve+reconcile")), await service.ManifestAsync("sub-operator"));
+            "creators,one-operator,marketplace-live:studio:acct_platform:CHG-90:refund+release+resolve+reconcile+loss")), await service.ManifestAsync("sub-operator"));
         await Decide(service, "marketplace", "refund", "ch_story");
         Assert.Equal("2211", stub.Calls.Single(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).Field("amount"));
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=2211 AND payable=0 AND NOT entitled"));

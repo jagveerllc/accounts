@@ -99,7 +99,7 @@ Stripe prepares the 1099 forms from what each creator was paid and the tax detai
 
 ## Emails
 
-Accounts emails creators when their application, a listing or their account is decided, and buyers when a refund is sent or an order case is answered. Operators get one email a day while something waits in Administration, and another within the hour after a new order case or a payment that needs a decision. It goes to everyone in `Administration:Grants` who may read that queue, with a link to `ProfileSupport:ConsoleOrigin`.
+Accounts emails creators when their application, a listing or their account is decided, and buyers when Stripe confirms a full refund or an order case is answered. If Stripe later reverses the refund, Accounts reopens review and queues one correction. Operators get one email a day while something waits in Administration, and another within the hour after a new order case or a payment that needs a decision. It goes to everyone in `Administration:Grants` who may read that queue, with a link to `ProfileSupport:ConsoleOrigin`.
 
 ## Go live
 

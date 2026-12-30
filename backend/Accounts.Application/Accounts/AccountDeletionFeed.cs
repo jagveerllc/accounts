@@ -19,7 +19,8 @@ public sealed class AccountDeletionFeed(IAccountsDbContext db)
     /// <summary>Every event's <c>kind</c>.</summary>
     public const string AccountDeleted = "account_deleted";
 
-    public async Task<AccountDeletionPage> ReadAsync(long after, int limit, CancellationToken cancellationToken)
+    /// <returns>A page, or null if the reader is ahead of the retained feed.</returns>
+    public async Task<AccountDeletionPage?> ReadAsync(long after, int limit, CancellationToken cancellationToken)
     {
         var events = await db.AccountDeletions.AsNoTracking()
             .Where(d => d.Id > after)
@@ -27,7 +28,17 @@ public sealed class AccountDeletionFeed(IAccountsDbContext db)
             .Select(d => new AccountDeletionEventDto(d.Id, d.Sub, AccountDeleted,
                 new DateTimeOffset(DateTime.SpecifyKind(d.DeletedAt, DateTimeKind.Utc))))
             .ToListAsync(cancellationToken);
-        return new AccountDeletionPage(events, events.Count == 0 ? after : events[^1].Id);
+        if (events.Count > 0)
+            return new AccountDeletionPage(events, events[^1].Id);
+
+        // Only this unfiltered, retained feed can use its last row to detect a reader ahead after a restore.
+        if (after > 0)
+        {
+            var head = await db.AccountDeletions.MaxAsync(d => (long?)d.Id, cancellationToken) ?? 0;
+            if (after > head)
+                return null;
+        }
+        return new AccountDeletionPage(events, after);
     }
 }
 

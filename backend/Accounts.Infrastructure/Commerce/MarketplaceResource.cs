@@ -9,15 +9,13 @@ using Accounts.Application.Commerce;
 using Accounts.Domain.Entitlements;
 using Accounts.Application.Billing;
 using Accounts.Infrastructure.Stripe;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Only the existing marketplace operations under the pinned deployment policy. No arbitrary provider request or amount.</summary>
 public sealed class MarketplaceResource(AccountsDbContext db, IOptions<AdministrationOptions> options, TimeProvider time,
-    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe, MarketplaceNotices notices,
-    ILogger<MarketplaceResource> logger)
+    IOptions<MarketplaceOptions> policy, MarketStore store, MarketplaceStripe stripe)
     : ReviewedResource(db, options, time, Describe(options.Value.LiveMarketplace))
 {
     public static AdminResource Definition { get; } = Define("marketplace", AdminGroups.Creators, "Payments and refunds",
@@ -30,6 +28,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             "Count overlapping refunds and chargebacks once. Enter the verified total and the case ID. No refund is sent.",
             Fields: [new("remedy", "Distinct cents and evidence ID (e.g. 2000 case_42)", "text", true, 96)]),
         new("resolve", "Resolve refund request", "Close a buyer request after review. No money is moved."),
+        new("loss", "Review permanent loss",
+            "Confirm retirement or permanent legal removal across releases. Hold this payment for a separate decision. No refund is sent.",
+            Fields: [new("evidence", "New evidence ID (retired-ID or legal-ID)", "text", true, 80)]),
         new("retry", "Retry event", "Requeue a failed marketplace event."),
         new("recover", "Recover checkout", "Verify a missing checkout against the existing order.",
             Fields: [new("providerId", "Verified Checkout Session ID", "text", true, 255)]),
@@ -62,13 +63,14 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         if (!market.Enabled || market.Live != (live != null) || live != null && !live.Matches(market)) throw Denied();
     }
 
-    private static string Id(JsonElement item) =>
-        CatalogProposal.Digest(new { kind = item.GetProperty("kind").GetString(), reference = item.GetProperty("reference").GetString() });
+    private static string Id(JsonElement item) => item.GetProperty("kind").GetString() == "title"
+        ? "loss-" + item.GetProperty("reference").GetString()
+        : CatalogProposal.Digest(new { kind = item.GetProperty("kind").GetString(), reference = item.GetProperty("reference").GetString() });
 
     private AdminItem QueueRow(JsonElement item, int aborted)
     {
         var kind = item.GetProperty("kind").GetString()!;
-        var payment = item.GetProperty("payment");
+        var payment = kind == "title" ? item : item.GetProperty("payment");
         string[] operations = !item.GetProperty("ready").GetBoolean() ? [] : kind switch
         {
             "payment" when payment.GetProperty("creatorDispute").GetBoolean() =>
@@ -81,6 +83,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             "checkout" => ["recover"],
             "event" => ["retry"],
             "refund-request" => ["resolve"],
+            "title" => ["loss"],
             _ => []
         };
         var scope = policy.Value;
@@ -92,9 +95,22 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
                 ? operations.Where(live.Actions.Contains).ToArray() : [];
             revision = CatalogProposal.Digest(new { revision, live.ApprovalId, actions = live.Actions.Order(StringComparer.Ordinal) });
         }
+        var state = kind == "title" ? TitleStatus(item) : operations.Length == 0 ? "Waiting" : "Pending";
         return Row(Id(item), revision, kind, item.GetProperty("reference").GetString()!,
-            operations.Length == 0 ? "Waiting" : "Pending", Detail(item), operations, Named(item))
+            state, Detail(item), operations, Named(item))
             with { ScopeId = item.GetProperty("order_id").GetString() ?? "event-" + Id(item) };
+    }
+
+    private static string TitleStatus(JsonElement item)
+    {
+        if (item.GetProperty("gross").ValueKind == JsonValueKind.Null) return "No capture · recheck";
+        if (item.GetProperty("pending").GetBoolean()) return "Pending · recheck";
+        if (item.GetProperty("verify_overlap").GetBoolean()) return "Verify refund and dispute overlap";
+        var left = item.GetProperty("remaining_upper_bound").GetInt64();
+        if (left == 0) return "Settled";
+        return Usd(left) + " left · " + (item.GetProperty("disputed").GetInt64() > 0 ? "check dispute" :
+            item.GetProperty("review").GetBoolean() ? "payment under review" :
+            item.GetProperty("ready").GetBoolean() ? "verify permanent loss" : "check listing and payment");
     }
 
     private static string[] DisputeActions(JsonElement payment)
@@ -169,23 +185,63 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private static readonly HashSet<string> Amounts =
     [
         "gross", "tax", "refunded", "disputed", "confirmedRemedy", "remedy_total", "creatorShare", "payable", "transferred", "writtenOff",
-        "platform_fee"
+        "platform_fee", "remaining_upper_bound"
     ];
 
     private static string Words(string name) => string.Concat(name.Select(c =>
         c == '_' ? " " : char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
 
-    protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
+    protected override async Task<List<AdminItem>?> RecordPageAsync(string query, int offset, int take, CancellationToken ct)
     {
+        if (query.Split(' ') is not [var product, var resource] || !resource.StartsWith("title-", StringComparison.Ordinal))
+            return null;
         RequireBound();
-        var queue = (await store.Queue(ct, readiness: true)).EnumerateArray().ToArray();
+        if (resource.Length != 38 || !resource[6..].All(char.IsAsciiHexDigitLower)) return [];
+        var titles = await store.TitleOrders(product, resource, null, offset, take, ct);
+        var rows = await Rows(titles, ct);
+        // Reuse the actual queue target and revision for a held payment. A title search
+        // must not mint a second path to dispatch the same refund.
+        var charges = titles.Where(t => t.GetProperty("review").ValueKind == JsonValueKind.True)
+            .Select(t => t.GetProperty("reference").GetString()!).ToArray();
+        if (charges.Length > 0)
+        {
+            var payments = (await store.Queue(ct, readiness: true, charges: charges)).EnumerateArray().ToArray();
+            var held = (await Rows(payments, ct)).ToDictionary(p => p.Values["target"]);
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var title = rows[index];
+                if (held.TryGetValue(title.Values["target"], out var payment))
+                {
+                    var detail = title.Values["details"] + " · " + payment.Values["details"];
+                    payment.Values["details"] = detail.Length > 2000 ? detail[..1999] + "…" : detail;
+                    payment.Values["state"] = title.Values["state"];
+                    rows[index] = payment;
+                }
+            }
+        }
+        return rows;
+    }
+
+    private async Task<List<AdminItem>> Rows(JsonElement[] queue, CancellationToken ct)
+    {
         var ids = queue.Select(Id).ToArray();
         var aborted = await Ended().Where(d => ids.Contains(d.Target)).GroupBy(d => d.Target)
             .Select(g => new { Key = g.Key, Count = g.Count() }).ToDictionaryAsync(d => d.Key, d => d.Count, ct);
-        var rows = queue.Select(item => QueueRow(item, aborted.GetValueOrDefault(Id(item)))).ToList();
+        return queue.Select(item => QueueRow(item, aborted.GetValueOrDefault(Id(item)))).ToList();
+    }
+
+    protected override async Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct)
+    {
+        RequireBound();
+        if (query.StartsWith("loss-", StringComparison.Ordinal))
+            return await Rows(await store.TitleOrders(null, null, query[5..], 0, 1, ct), ct);
+        var target = query.Length == 64 && query.All(char.IsAsciiHexDigitLower) ? query : null;
+        var queue = (await store.Queue(ct, readiness: true, target: target, reference: query)).EnumerateArray().ToArray();
+        var rows = await Rows(queue, ct);
         foreach (var kind in new[] { "Order", "Operator audit" })
         {
-            var history = kind == "Order" ? await store.OrdersAsync("", MarketStore.OrderList.Everyone, ct) : await store.Audit(ct);
+            var history = kind == "Order" ? await store.OrdersAsync("", MarketStore.OrderList.Everyone, ct,
+                order: Guid.TryParseExact(query, "D", out var orderId) ? orderId : null) : await store.Audit(ct);
             foreach (var item in history.EnumerateArray())
             {
                 var key = kind == "Order" ? item.GetProperty("id").ToString() : item.GetProperty("reference").ToString();
@@ -203,7 +259,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         if (scopeId?.StartsWith("event-", StringComparison.Ordinal) == true)
         {
             // An uncorrelated event may have acquired an order since the request.
-            var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == scopeId[6..]);
+            var row = (await store.Queue(ct, readiness: true, target: scopeId[6..])).EnumerateArray().FirstOrDefault(r => Id(r) == scopeId[6..]);
             if (row.ValueKind != JsonValueKind.Object || row.GetProperty("kind").GetString() != "event") return false;
             scopeId = row.GetProperty("order_id").GetString();
             if (scopeId == null) return !policy.Value.Live;
@@ -239,7 +295,9 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private async Task<JsonElement> Target(string target, string[] staff, CancellationToken ct)
     {
         RequireBound();
-        var row = (await store.Queue(ct, readiness: true)).EnumerateArray().FirstOrDefault(r => Id(r) == target);
+        var row = target.StartsWith("loss-", StringComparison.Ordinal)
+            ? (await store.TitleOrders(null, null, target[5..], 0, 1, ct)).SingleOrDefault()
+            : (await store.Queue(ct, readiness: true, target: target)).EnumerateArray().FirstOrDefault(r => Id(r) == target);
         if (row.ValueKind != JsonValueKind.Object) throw Stale();
         if (row.GetProperty("order_id") is { ValueKind: JsonValueKind.String } id)
         {
@@ -255,17 +313,23 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     protected override async Task<AdminItem> VerifyAsync(string target, string action, string? value,
         string[] staffIds, CancellationToken ct)
     {
-        if (action != "reconcile" && value != null && !value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw Invalid();
+        if (action == "loss")
+        {
+            if (value?.Split('-', 2) is not ["retired" or "legal", { Length: >= 3 } evidence] ||
+                !evidence.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')) throw Invalid();
+        }
+        else if (action != "reconcile" && value != null && !value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')) throw Invalid();
         // These locks are held only through the short EF transaction that records the decision.
         // Re-read readiness after waiting for a payment worker or an earlier reviewer to finish.
         var row = await Target(target, staffIds, ct);
+        if ((action == "loss") != (row.GetProperty("kind").GetString() == "title")) throw Invalid();
         if (action == "reconcile") Remedy(value, row.GetProperty("payment"));
         var reference = row.GetProperty("reference").GetString()!;
         FormattableString sql = row.GetProperty("kind").GetString() switch
         {
             "event" => $"SELECT FROM market_inbox WHERE event_id={reference} FOR UPDATE",
             "movement" => $"SELECT FROM market_moves WHERE id={Guid.Parse(reference)} FOR UPDATE",
-            "payment" => $"SELECT FROM market_payments WHERE charge={reference} FOR UPDATE",
+            "payment" or "title" => $"SELECT FROM market_payments WHERE charge={reference} FOR UPDATE",
             "checkout" => $"SELECT FROM market_orders WHERE id={Guid.Parse(reference)} FOR UPDATE",
             "refund-request" => $"SELECT FROM market_audit WHERE action='refund-request' AND reference={reference} FOR UPDATE",
             _ => throw Invalid()
@@ -294,17 +358,19 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             throw new NotDispatched(ex);
         }
         var reference = item.Values["target"];
-        var payment = row.GetProperty("payment");
+        var payment = request.Action == "loss" ? row : row.GetProperty("payment");
         try
         {
             switch (request.Action)
             {
+                case "loss":
+                    await store.ReviewLoss(approver, row, request.Value!, stripe, ct);
+                    return;
                 case "release":
                     await store.ReleasePayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, ct);
                     return;
                 case "refund":
                     await store.RefundPayment(approver, reference, payment.GetProperty("revision").GetInt32(), request.Reason, stripe, ct);
-                    await TellRefundedAsync(request.Id, row.GetProperty("order_id").GetGuid(), ct);
                     return;
                 case "reconcile":
                     var (total, evidence) = Remedy(request.Value, payment);
@@ -342,23 +408,5 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
                 "Stripe has nothing with this ID that belongs to this order, or it didn’t answer. Nothing was changed. Check the ID and try again."));
         }
         throw new NotDispatched(Stale());
-    }
-
-    /// <summary>The refund stands, whether or not its email can be written.</summary>
-    private async Task TellRefundedAsync(Guid decision, Guid orderId, CancellationToken ct)
-    {
-        try
-        {
-            if (await store.OrderAsync(orderId, ct) is { } refunded)
-                await notices.TellAsync(decision, refunded.Buyer, refunded.Terms.Offer.Product,
-                    $"Your payment for “{refunded.Terms.Offer.Label}” is refunded",
-                    "It goes back to the card you paid with. Your bank can take 5 to 10 days to show it.",
-                    "See your order", MarketplaceNotices.Order(refunded.Id), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            db.ChangeTracker.Clear();
-            logger.LogWarning(ex, "No email about the refund of order {Order}", orderId);
-        }
     }
 }

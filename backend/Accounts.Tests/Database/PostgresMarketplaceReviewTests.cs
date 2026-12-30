@@ -56,7 +56,7 @@ public partial class PostgresMarketplaceTests
         await Balanced(db, 0);
         stub.Refunded = 0;
         await Changed(setup);
-        await SettleNow(setup, db);
+        (await HeldPayment(new TestUser(setup.Factory, "Operator"))).Str("reference").Should().Be("ch_story");
         await SettleNow(setup, db, expected: false);
         stub.Calls.Count(c => c.Path == "/v1/transfers").Should().Be(1, "the charge can't fund a second transfer");
 

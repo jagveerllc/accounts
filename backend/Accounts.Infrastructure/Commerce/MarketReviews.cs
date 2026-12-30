@@ -14,7 +14,7 @@ public sealed partial class MarketStore
     private const string RefundRequests = """
         WITH requests AS (
           SELECT a.reference,coalesce(p.order_id,o.id) AS order_id,a.created_at,
-            coalesce(p.guaranteed_refund,false) AS guaranteed
+            coalesce(p.guaranteed_refund,false) AS guaranteed,coalesce(p.pending OR p.refund_uncertain,false) AS pending
           FROM market_audit a
           LEFT JOIN market_payments p ON p.charge=a.reference
           LEFT JOIN market_orders o ON p.charge IS NULL AND o.id::text=a.reference
@@ -37,7 +37,7 @@ public sealed partial class MarketStore
                         OR EXISTS (SELECT FROM market_inbox WHERE order_id=o.id AND processed_at IS NULL)
                         OR EXISTS (SELECT FROM market_payments p WHERE p.order_id=o.id AND (
                             p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())
-                            OR p.review OR p.pending OR p.payable<>p.transferred+p.written_off
+                            OR p.review OR p.pending OR p.refund_uncertain OR p.payable<>p.transferred+p.written_off
                             OR EXISTS (SELECT FROM market_moves m WHERE m.charge=p.charge AND
                                 (m.review OR m.provider_id IS NULL)))))
                 ) OR ({0} AND EXISTS (SELECT FROM market_inbox WHERE processed_at IS NULL)) AS "Value"
@@ -48,21 +48,27 @@ public sealed partial class MarketStore
         await Query($"""
             {RefundRequests}, reviewed AS (
               UPDATE market_payments p SET refund_requested_at=NULL,revision=revision+1
-              FROM requests r WHERE p.charge=r.reference AND r.reference=$2 AND NOT r.guaranteed
+              FROM requests r WHERE p.charge=r.reference AND r.reference=$2 AND NOT r.guaranteed AND NOT r.pending
+                AND NOT p.pending AND NOT p.refund_uncertain
                 AND p.refund_requested_at IS NOT NULL AND NOT p.guaranteed_refund
             )
             INSERT INTO market_audit(actor,action,reference,note)
-            SELECT $1,'resolve-refund',reference,$3 FROM requests WHERE reference=$2 AND NOT guaranteed
+            SELECT $1,'resolve-refund',reference,$3 FROM requests WHERE reference=$2 AND NOT guaranteed AND NOT pending
             ON CONFLICT DO NOTHING RETURNING seq
             """,ct,actor,reference,reason) is long;
 
     /// <summary>Everything the worker can't settle by itself, oldest first.</summary>
-    public async Task<JsonElement> Queue(CancellationToken ct, bool readiness = false)
+    public async Task<JsonElement> Queue(CancellationToken ct, bool readiness = false,
+        string[]? charges = null, string? target = null, string? reference = null)
     {
-        var pending = await Query($"""
-            {RefundRequests}
+        // A title page supplies charge IDs. Rechecks have only the console's opaque
+        // ID, the digest of the compact kind/reference JSON in MarketplaceResource.Id.
+        // Apply both selectors before the ordinary queue's oldest-first bound.
+        var pending = await Query($$"""
+            {{RefundRequests}}
             SELECT coalesce(jsonb_agg(CASE WHEN $1 THEN to_jsonb(q)
                 ELSE to_jsonb(q)-'ready'-'retry_after' END),'[]'::jsonb)::text FROM (
+              SELECT * FROM (
               SELECT 'event' AS kind,event_id AS reference,order_id,attempts,received_at AS since,NULL::jsonb AS payment,
                   retry_at <= now() AS ready, retry_at AS retry_after
                 FROM market_inbox WHERE processed_at IS NULL AND attempts>=20
@@ -73,16 +79,16 @@ public sealed partial class MarketStore
               SELECT 'payment',p.charge,p.order_id,0,coalesce(p.review_since,p.checked_at),jsonb_build_object(
                   'label',o.terms->'offer'->>'label','refundRequested',p.refund_requested_at IS NOT NULL,
                   'guaranteedRefund',p.guaranteed_refund,'creatorDispute',(o.terms ? 'creator' AND p.disputed>0),'reason',CASE
-                    WHEN p.pending THEN 'pending' WHEN p.hold IS NOT NULL THEN p.hold
+                    WHEN p.pending OR p.refund_uncertain THEN 'pending' WHEN p.hold IS NOT NULL THEN p.hold
                     WHEN p.guaranteed_refund THEN 'full-refund-requested'
                     WHEN p.refund_requested_at IS NOT NULL THEN 'refund-exception'
                     WHEN p.refunded>0 AND p.disputed>0 THEN 'refund-and-dispute'
                     WHEN p.disputed>0 THEN 'partial-dispute' ELSE 'partial-refund' END,
                   'currency',p.currency,'gross',p.gross,'refunded',p.refunded,'disputed',p.disputed,
                   'confirmedRemedy',p.remedy_total,'creatorShare',p.payable,'transferred',p.transferred,'writtenOff',p.written_off,'revision',p.revision),
-                  p.review AND NOT p.pending AND NOT EXISTS
+                  p.review AND NOT p.pending AND NOT p.refund_uncertain AND NOT EXISTS
                     (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL), NULL
-                FROM market_payments p JOIN market_orders o ON o.id=p.order_id WHERE p.review OR p.pending
+                FROM market_payments p JOIN market_orders o ON o.id=p.order_id WHERE p.review OR p.pending OR p.refund_uncertain
               UNION ALL
               SELECT 'checkout',id::text,id,0,created_at,NULL,true,NULL FROM market_orders
                 WHERE NOT closed AND session_id IS NULL AND created_at<=now()-interval '20 hours'
@@ -90,10 +96,14 @@ public sealed partial class MarketStore
               SELECT 'seller',owner_id,NULL,0,created_at,NULL,false,NULL FROM market_sellers
                 WHERE stripe_id IS NULL AND created_at<=now()-interval '20 hours'
               UNION ALL
-              SELECT 'refund-request',reference,order_id,0,created_at,NULL,NOT guaranteed,NULL FROM requests
-              ORDER BY since LIMIT 200
+              SELECT 'refund-request',reference,order_id,0,created_at,NULL,NOT guaranteed AND NOT pending,NULL FROM requests
+              ) items
+              WHERE ($2::text[] IS NULL OR kind='payment' AND reference=ANY($2))
+                AND ($3::text IS NULL OR encode(sha256(convert_to(
+                  '{"kind":'||to_json(kind)::text||',"reference":'||to_json(reference)::text||'}','UTF8')),'hex')=$3)
+              ORDER BY (reference=$4 OR order_id::text=$4) DESC NULLS LAST,since LIMIT 200
             ) q
-            """,ct,readiness);
+            """,ct,readiness,charges,target,reference);
         return JsonSerializer.Deserialize<JsonElement>((string)pending!);
     }
 
@@ -104,7 +114,7 @@ public sealed partial class MarketStore
     {
         await using var db = await Open(ct);
         await using var cmd = Sql(db,"""
-            SELECT order_id,gross,refunded,revision,pending,
+            SELECT order_id,gross,refunded,revision,pending OR refund_uncertain,
               EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL),disputed
             FROM market_payments p WHERE charge=$1 AND review
             """,charge);
@@ -130,7 +140,7 @@ public sealed partial class MarketStore
         if (await Query("""
             WITH decided AS (
               UPDATE market_payments p SET review=false,hold=NULL,released=true,review_since=NULL,retry_at=now()
-              WHERE charge=$1 AND revision=$2 AND review AND NOT pending AND refund_requested_at IS NULL
+              WHERE charge=$1 AND revision=$2 AND review AND NOT pending AND NOT refund_uncertain AND refund_requested_at IS NULL
                 AND (refunded=0 OR disputed=0 OR greatest(refunded,disputed)=gross OR remedy_total IS NOT NULL
                   OR NOT EXISTS(SELECT FROM market_orders o WHERE o.id=p.order_id AND o.terms ? 'creator'))
                 AND NOT EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL)
@@ -163,11 +173,24 @@ public sealed partial class MarketStore
         {
             throw DomainException.Conflict("refund-refused",$"Stripe refused the refund{(ex.Code is { } code ? $" ({code})" : "")}. Check the payment in Stripe.");
         }
-        // The amounts decide from here.
+        catch (Exception ex) when (ex is BillingProviderException or InvalidDataException)
+        {
+            // A lost answer can still mean money moved. Keep the hold and the original
+            // revision (Stripe idempotency key) until a fresh provider read settles it.
+            await Query("""
+                UPDATE market_payments SET refund_uncertain=true,observed_at=now()
+                WHERE charge=$1 AND revision=$2
+                """,ct,charge,revision);
+            throw;
+        }
+        // Submission alone is not settlement. Block another payment decision if the
+        // immediate refresh fails, without overwriting a webhook that got here first.
         await Query("""
-            WITH decided AS (UPDATE market_payments SET hold=NULL WHERE charge=$1 RETURNING charge)
-            INSERT INTO market_audit(actor,action,reference,note) SELECT $2,'refund-payment',charge,$3 FROM decided RETURNING seq
-            """,ct,charge,actor,reason);
+            WITH decided AS (
+              UPDATE market_payments SET hold=NULL,pending=true,observed_at=now()
+              WHERE charge=$1 AND revision=$4)
+            INSERT INTO market_audit(actor,action,reference,note) VALUES($2,'refund-payment',$1,$3) RETURNING seq
+            """,ct,charge,actor,reason,revision);
         try { await Refresh(stripe,order,charge,ct); }
         catch (Exception ex) when (ex is BillingProviderException or InvalidDataException)
         {

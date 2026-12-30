@@ -27,8 +27,13 @@ public sealed class RecordingEmailSender : IEmailSender
     public Task SendAccountNotificationAsync(AccountNotificationEmail email, CancellationToken cancellationToken) =>
         Record(Notifications, email, email.To);
 
-    public Task SendAppEmailAsync(AppEmail email, CancellationToken cancellationToken) =>
-        Record(AppEmails, email, email.To);
+    public Func<Task>? BeforeAppSend { get; set; }
+
+    public async Task SendAppEmailAsync(AppEmail email, CancellationToken cancellationToken)
+    {
+        if (BeforeAppSend != null) await BeforeAppSend();
+        await Record(AppEmails, email, email.To);
+    }
 
     public Task SendBugReportAsync(BugReportEmail email, CancellationToken cancellationToken) =>
         Record(BugReports, email, email.To);

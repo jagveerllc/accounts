@@ -868,7 +868,9 @@ Every app's service client may read it ([Service clients](#service-clients-v1)).
 ```
 
 One event per deleted account, with the Keycloak subject from its tokens (`sub`, up to 255 characters). IDs grow in commit
-order. `nextCursor` is the last ID returned, or `after` when there are none. Events are kept for replay.
+order. Events are kept for replay. `nextCursor` is the last ID returned, or `after` at the current head (zero if empty).
+If `after` exceeds the last committed ID, Accounts returns `409 deletion-cursor-ahead` without subjects or a new cursor.
+Keep the saved cursor, report the failure and retry. See [recovery after a restore](self-hosting.md#after-a-restore).
 
 A consumer (every product follows these rules):
 
@@ -963,6 +965,7 @@ Every code the API answers (`scripts/error-codes.test.mjs` compares this table w
 | `request-not-found` | 404 | A connection request expired or was already decided; start again from the assistant. |
 | `confirmation-mismatch` | 400 | Enter the `confirmation` from `GET /api/account/deletion`. This is the account's email, or `delete my account` if it has none. Matching ignores case and surrounding spaces. |
 | `account-deletion-blocked` | 409 | The account is the only Owner of a Team with other people, a subscription is running on a workspace it would delete, or an open creator membership order involves the account. |
+| `deletion-cursor-ahead` | 409 | The reader's cursor is ahead of the retained account-deletion feed. |
 | `invalid-role`, `product-required` | 400 | Workspace service API (`invalid-role` also for agent changes in the account center); `product-required` also the entitlement API and grant introspection. |
 | `invalid-grant` | 400 | Connection consent: the workspace or permissions chosen aren't available (docs/connectors.md). |
 | `already-decided` | 409 | The item is already hidden, or already shown. |

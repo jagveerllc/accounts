@@ -23,7 +23,8 @@ export function configureMarketplace(files, policy) {
   const input = files['installation.json'];
   const creatorFields = Object.hasOwn(policy, 'CreatorMarketplace')
     ? ' CreatorMarketplace CreatorTerms CreatorTermsUrl CreatorProducts' : '';
-  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers ReserveShares InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers' + creatorFields);
+  const pinned = creatorFields && Object.hasOwn(policy, 'ExpectedCreatorPolicy');
+  fields(policy, 'Enabled Live AcceptOrders ReleaseTransfers ReserveShares InstallationId OperatorCountry PlatformAccount PublishableKey RefundDays Routes SaleFees TipFees MinimumPurchase Offers' + creatorFields + (pinned ? ' ExpectedCreatorPolicy' : ''));
   requireField(input.billing === 'stripe' && input.installationId === policy.InstallationId, 'installation');
   requireField([policy.Enabled,policy.Live,policy.AcceptOrders,policy.ReleaseTransfers,policy.ReserveShares].every(flag) &&
     (policy.Enabled || !(policy.AcceptOrders || policy.ReleaseTransfers)), 'switches');
@@ -51,6 +52,15 @@ export function configureMarketplace(files, policy) {
       !url.username && !url.password && !url.hash && !url.search, 'creator agreement');
     requireField(Array.isArray(products) && new Set(products).size === products.length &&
       products.every(p => id(p) && Object.hasOwn(input.instances, p)), 'creator products');
+    if (pinned) {
+      const pin = policy.ExpectedCreatorPolicy;
+      fields(pin, 'Terms BasisPoints MinimumCents MaximumCents PayoutCents HoldDays RefundDays');
+      requireField(pin.Terms === policy.CreatorTerms && number(pin.BasisPoints) && pin.BasisPoints <= 5000 &&
+        number(pin.MinimumCents) && pin.MinimumCents >= 50 && number(pin.MaximumCents) &&
+        pin.MaximumCents >= pin.MinimumCents && pin.MaximumCents <= 999999 && number(pin.PayoutCents) &&
+        pin.PayoutCents <= 1000000 && number(pin.RefundDays) && number(pin.HoldDays) &&
+        pin.RefundDays <= pin.HoldDays && pin.HoldDays <= 90, 'creator policy');
+    }
     if (enabled) {
       requireField(policy.Enabled && products.length && policy.OperatorCountry === 'US' &&
         policy.Routes.some(r => r.Approved && r.CreatorCountry === 'US' && r.Currency === 'usd' &&

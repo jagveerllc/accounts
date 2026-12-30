@@ -97,4 +97,10 @@ test('creator applications require a selected installation, an approved route an
   }
   configureMarketplace(files, { ...policy, Live: true, PublishableKey: 'pk_live_demo' });
   assert.equal(files['accounts.values.json'].config.extraAppSettings.Marketplace.Live, true);
+  const pin = { Terms: policy.CreatorTerms, BasisPoints: 1000, MinimumCents: 99, MaximumCents: 19999,
+    PayoutCents: 2500, HoldDays: 14, RefundDays: 14 };
+  configureMarketplace(files, { ...policy, ExpectedCreatorPolicy: pin });
+  assert.deepEqual(files['accounts.values.json'].config.extraAppSettings.Marketplace.ExpectedCreatorPolicy, pin);
+  for (const patch of [{ Terms: 'wrong' }, { HoldDays: 5 }, { MinimumCents: 50.5 }, { BasisPoints: 6000 }])
+    assert.throws(() => configureMarketplace(files, { ...policy, ExpectedCreatorPolicy: { ...pin, ...patch } }), /creator policy/);
 });

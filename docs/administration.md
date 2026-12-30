@@ -472,6 +472,31 @@ marketplace operator routes and controls. Buyer and creator features keep their 
 The bootstrap settings `marketplaceDelegated` and `accessDelegated` suppress legacy controls even
 when a cached response still claims operator access.
 
+### Permanent loss of a paid title
+
+In **Payments and refunds → To decide**, paste the product ID, a space and the permanent title resource,
+for example `ayrport title-0123456789abcdef0123456789abcdef`. Use the 32 lower-case UUID digits without
+hyphens. Check the private Ayrport retirement list once for historical retirements and include separately
+confirmed permanent legal removals by ID. Check every page across releases. Repeat the lookup after pending
+captures settle and at the next payout review. Keep statements, evidence and buyer correspondence private.
+
+Confirm the loss across releases, stop sales and rule out temporary restrictions, renamed titles and playable
+replacements. A paused listing alone proves nothing. Check the amount still exposed, earlier decisions and
+the support status. A refund and dispute can overlap. Use the existing reconciliation process before counting
+any additional credit. Use the order ID in **Buyers who need help** to review correspondence under its separate
+permissions. A buyer can send new facts to Support from the order even after their one appeal.
+
+Grant `marketplace.loss` explicitly to finance in both services and include `loss` in the live approval where
+applicable. Re-pin the reviewed manifest. **Review permanent loss** requires a private reason and a fresh,
+opaque evidence reference such as `retired-case42` or `legal-case43`. The action checks the charge with Stripe,
+holds the payment for a new decision and reopens an existing closed case without resetting an appeal.
+After a partial refund, only the verified remainder can be returned. If a payment is already held,
+the title search opens its existing payment review. Recheck any changed or pending balances before acting.
+The lookup itself has no side effects. No new case or refund is created. Check the payment again and make
+the separate refund or release decision in the payment queue. For a two-person review, clear the search
+in **Waiting for a second person** to see pending proposals. Resolve delivery holds before rolling back
+the delivery review migration.
+
 ### Creator applications, listings and policy
 
 For the [creator extension](creator-marketplace.md), enable both `Administration:Enabled` and `Administration:ManageMarketplace`. Include `creators` alongside `marketplace` and the other modules that the installation exposes. For example, run `scripts/catalog-review manifest accounts access,catalog,marketplace,creators`. Review and pin the exact resulting manifest in Administration. Configure the same least-privilege grants in Accounts and Administration.

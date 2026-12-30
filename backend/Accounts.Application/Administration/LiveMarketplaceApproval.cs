@@ -20,7 +20,7 @@ public sealed class LiveMarketplaceApproval
         Regex.IsMatch(PlatformAccount, @"\Aacct_[a-zA-Z0-9]{1,64}\z") &&
         Regex.IsMatch(ApprovalId, @"\A[a-zA-Z0-9][a-zA-Z0-9_-]{2,47}\z") &&
         Actions.Length > 0 && Actions.Distinct().Count() == Actions.Length &&
-        Actions.All(a => a is "refund" or "release" or "reconcile" or "resolve" or "recover" or "check" or "confirm" or "retry");
+        Actions.All(a => a is "refund" or "release" or "reconcile" or "resolve" or "loss" or "recover" or "check" or "confirm" or "retry");
 
     public bool Matches(MarketplaceOptions market) =>
         Valid() && market is { Enabled: true, Live: true } && market.InstallationId == InstallationId &&

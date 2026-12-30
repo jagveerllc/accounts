@@ -78,6 +78,8 @@ export interface MarketplaceOrder {
   refund_status?:
     | 'available'
     | 'requested'
+    | 'pending'
+    | 'disputed'
     | 'reopened'
     | 'resolved'
     | 'refunded'

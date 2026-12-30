@@ -91,7 +91,9 @@ Keep the case on hold if evidence is incomplete. Never assume that two credits c
 For other eligible held payments compare the totals with Stripe and use the appropriate action.
 
 - **Release** settles the payment at its current amounts. The next round sends the creator what is still due once the refund window has passed, or takes back what was sent too much. A remainder too small for Stripe is written off to the operator. If the amounts change later, the payment can be held again.
-- **Refund buyer** refunds everything that is left and ends the access. The next round takes back what the creator received. Asking again after a lost answer doesn't refund twice. A refund doesn't cancel a membership: cancel its subscription in Stripe too, or it renews.
+- **Refund buyer** asks Stripe to return the remaining amount. If the answer is lost, check the charge in Stripe and retain the same payment revision for any retry. Once a refund clears, the buyer loses access and the next settlement reclaims the creator’s share. Cancel a membership separately in Stripe to stop renewals.
+
+The receipt shows a pending refund while confirmation is outstanding. Accounts emails the buyer once when Stripe verifies the full cash refund, including tax. Partial refunds, open disputes and combined credits do not qualify. If Stripe later reverses the refund, Accounts reopens review and queues a correction. Check the original filing date and the latest Stripe evidence before deciding again. Mail delivery retries independently. Never submit another refund to fix an email failure.
 
 Both need a reason, which goes into the audit log with your account. A decision applies to the amounts you saw. If the payment changed in the meantime, Accounts refuses it and you load the queue again.
 

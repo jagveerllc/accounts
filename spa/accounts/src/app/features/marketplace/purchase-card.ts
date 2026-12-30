@@ -152,7 +152,7 @@ export class PurchaseCard {
   protected readonly refundable = computed(() => {
     const { refund_status, refund_requested_at, gross, refunded } = this.order();
     return (
-      (refund_status == null || refund_status === 'available') &&
+      (refund_status == null || refund_status === 'available' || refund_status === 'disputed') &&
       !refund_requested_at &&
       gross != null &&
       refunded < gross
@@ -182,6 +182,10 @@ export class PurchaseCard {
       ? `You asked for a refund on ${formatDate(order.refund_requested_at)}. `
       : '';
     switch (order.refund_status) {
+      case 'pending':
+        return asked + 'Your refund is pending. We’ll let you know when it clears.';
+      case 'disputed':
+        return asked + 'There is a dispute on this payment. Check with your bank for updates.';
       case 'refunded':
         return 'You got the full amount back. Your bank can take 5 to 10 days to show it.';
       case 'chargeback':

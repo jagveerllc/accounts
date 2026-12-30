@@ -313,6 +313,35 @@ public sealed class AccountDeletionTests
     }
 
     [Fact]
+    public async Task Deletion_feed_refuses_a_reader_ahead_of_the_last_committed_id_even_when_empty()
+    {
+        await using var factory = new AccountsApiFactory();
+        var service = factory.ClientFor(TestTokens.Service("arxtic-service"));
+        var ada = new TestUser(factory, "Ada");
+
+        async Task CheckAsync(long head)
+        {
+            var idle = await service.GetJsonAsync($"/v1/account-deletions?after={head}");
+            idle.GetProperty("events").GetArrayLength().Should().Be(0);
+            idle.GetProperty("nextCursor").GetInt64().Should().Be(head);
+
+            var conflict = await service.GetJsonAsync("/v1/account-deletions?after=100", HttpStatusCode.Conflict);
+            conflict.Code().Should().Be("deletion-cursor-ahead");
+            conflict.TryGetProperty("events", out _).Should().BeFalse();
+            conflict.TryGetProperty("nextCursor", out _).Should().BeFalse();
+            conflict.GetRawText().Should().NotContain(ada.Sub);
+        }
+
+        await CheckAsync(0);
+        await ada.MeAsync();
+        await DeleteAsync(ada.Client, ada.Email, HttpStatusCode.NoContent);
+        // Simulate a restored source whose last retained deletion has ID 90.
+        await factory.WithScopeAsync(sp => sp.GetRequiredService<AccountsDbContext>().AccountDeletions
+            .ExecuteUpdateAsync(update => update.SetProperty(d => d.Id, 90L)));
+        await CheckAsync(90);
+    }
+
+    [Fact]
     public async Task A_live_subscription_blocks_until_it_is_cancelled_and_the_deletion_ends_serving()
     {
         await using var setup = BillingSetup.Create();
@@ -493,10 +522,13 @@ public sealed class AccountDeletionTests
 
         await Task.WhenAll(people.Select(p => DeleteAsync(p.Client, p.Email, HttpStatusCode.NoContent)));
 
-        var page = await factory.ClientFor(TestTokens.Service("chaox-service"))
-            .GetJsonAsync("/v1/account-deletions?after=0");
+        var service = factory.ClientFor(TestTokens.Service("chaox-service"));
+        var page = await service.GetJsonAsync("/v1/account-deletions?after=0");
         page.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("id").GetInt64())
             .Should().Equal(1, 2, 3, 4, 5, 6);
         page.GetProperty("events").EnumerateArray().Select(e => e.Str("sub")).Should().BeEquivalentTo(people.Select(p => p.Sub));
+        (await service.GetJsonAsync("/v1/account-deletions?after=6")).GetProperty("nextCursor").GetInt64().Should().Be(6);
+        (await service.GetJsonAsync("/v1/account-deletions?after=7", HttpStatusCode.Conflict)).Code()
+            .Should().Be("deletion-cursor-ahead");
     }
 }

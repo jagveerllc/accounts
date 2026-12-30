@@ -82,6 +82,10 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     private string Label(string action) => Description.Actions.FirstOrDefault(a => a.Id == action)?.Label ?? action;
 
     protected abstract Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct);
+    // A precise lookup may span far more records than the ordinary work queue. Page it
+    // at the source while retaining the same authorization, conflict and replay checks.
+    protected virtual Task<List<AdminItem>?> RecordPageAsync(string query, int offset, int take, CancellationToken ct) =>
+        Task.FromResult<List<AdminItem>?>(null);
     protected abstract Task<AdminItem> VerifyAsync(string target, string action, string? value,
         string[] staffIds, CancellationToken ct);
     protected abstract Task ApplyAsync(StaffDecision request, string approver, CancellationToken ct);
@@ -116,8 +120,11 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         var offset = 0;
         if (cursor != null && (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out offset) ||
             offset > 1_000_000)) throw Invalid();
-        var targets = await TargetsAsync(query, ct);
         const int size = 20;
+        var records = view is null or "records" ? await RecordPageAsync(query, offset, size + 1, ct) : null;
+        var targets = records ?? await TargetsAsync(query, ct);
+        if (records != null) view = "records";
+        var skip = records == null ? offset : 0;
         var rows = new List<Func<Task<AdminItem>>>();
         var ids = targets.Select(t => t.Id).ToArray();
         if (view is null or Requests && !SoleOperator)
@@ -145,7 +152,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 with { ScopeId = d.ScopeId }))));
         }
         var page = new List<AdminItem>();
-        foreach (var read in rows.Skip(offset).Take(size))
+        foreach (var read in rows.Skip(skip).Take(size))
         {
             var row = await read();
             if ((RequiresIndependentReader || row.Actions.Length > 0) && !await MayReviewAsync(row.ScopeId, actor, ct))
@@ -156,7 +163,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             else page.Add(row);
         }
         await AddAsync(page, ct);
-        return new(page.Select(Complete).ToArray(), offset + size < rows.Count
+        return new(page.Select(Complete).ToArray(), skip + size < rows.Count
             ? (offset + size).ToString(CultureInfo.InvariantCulture) : null);
     }
 

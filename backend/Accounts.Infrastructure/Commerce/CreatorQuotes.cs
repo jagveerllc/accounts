@@ -86,6 +86,9 @@ public sealed partial class MarketStore
     private async Task<List<CreatorQuote>> ReadOffers(NpgsqlConnection db, CreatorPolicy policy, string? subject,
         QuoteRequest? request, CancellationToken ct, Guid? listing = null)
     {
+        if (!_policy.MatchesAgreement(policy)) return [];
+        // Check the actual values on the locked row too. A repair outside Administration
+        // could have changed them without incrementing the revision.
         await using var cmd = Sql(db, """
             SELECT l.id,l.product,l.resource,l.kind,l.version,l.artifact_type,l.workspace_id,l.revision,r.amount,r.label,
               u."Sub",s.stripe_id
@@ -97,9 +100,11 @@ public sealed partial class MarketStore
             JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
             JOIN "WorkspaceMembers" m ON m."WorkspaceId"=w."Id" AND m."AccountId"=u."Id" AND m."Role"='Owner'
             JOIN market_creator_policy p ON p.singleton AND p.revision=$1
+              AND (p.basis_points,p.minimum_cents,p.maximum_cents,p.payout_cents,p.hold_days,p.refund_days)
+                  = ($9,$10,$11,$12,$13,$14)
             WHERE l.state='active' AND a.terms=$2 AND a.terms_url=$3
               AND EXISTS (SELECT FROM market_seller_consents c WHERE c.account_id=a.account_id
-                AND c.terms=a.terms AND c.terms_url=a.terms_url AND c.policy->>'revision'=p.revision::text)
+                AND c.terms=a.terms AND c.terms_url=a.terms_url AND c.policy=to_jsonb(p)-'singleton')
               AND u."Sub" IS DISTINCT FROM $4::text
               AND ($8::uuid IS NULL OR l.id=$8)
               AND (($5::text IS NOT NULL AND l.product=$5 AND l.resource=$6::text AND l.version=$7::text)
@@ -113,7 +118,8 @@ public sealed partial class MarketStore
                   AND (pay.valid_until IS NULL OR pay.valid_until>now())))
             ORDER BY l.id FOR SHARE OF l,a,s,u,w,m,p
             """, policy.Revision, _policy.CreatorTerms, _policy.CreatorTermsUrl, subject,
-            request?.Product, request?.Resource, request?.Version, listing);
+            request?.Product, request?.Resource, request?.Version, listing, policy.BasisPoints, policy.MinimumCents,
+            policy.MaximumCents, policy.PayoutCents, policy.HoldDays, policy.RefundDays);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         var offers = new List<CreatorQuote>();
         while (await row.ReadAsync(ct))
@@ -210,7 +216,10 @@ public sealed partial class MarketStore
     private async Task<bool> ListingOpenAsync(Order order, CancellationToken ct)
     {
         var creator = order.Terms.Creator!;
-        if (!CreatorProduct(order.Terms.Offer.Product) || !CanSell(order.Terms.Offer)) return false;
+        var policy = creator.Policy;
+        if (!CreatorProduct(order.Terms.Offer.Product) || !CanSell(order.Terms.Offer) ||
+            !_policy.MatchesAgreement(policy) ||
+            creator.TermsVersion != $"hosted-v1-{_policy.CreatorTerms}-{policy.Revision}") return false;
         await using var db = await Open(ct);
         await using var check = Sql(db, """
             SELECT b."Sub" FROM market_listings l
@@ -221,10 +230,16 @@ public sealed partial class MarketStore
               JOIN "Workspaces" w ON w."Id"=l.workspace_id AND w."DeletedAt" IS NULL
               JOIN "WorkspaceMembers" m ON m."WorkspaceId"=w."Id" AND m."AccountId"=u."Id" AND m."Role"='Owner'
               JOIN market_creator_policy p ON p.singleton AND p.revision=$9
+              AND (p.basis_points,p.minimum_cents,p.maximum_cents,p.payout_cents,p.hold_days,p.refund_days)
+                  = ($10,$11,$12,$13,$14,$15)
               WHERE l.id=$1 AND l.revision=$2 AND l.state='active' AND s.stripe_id=$3 AND a.terms=$4 AND a.terms_url=$5
+                AND EXISTS (SELECT FROM market_seller_consents c WHERE c.account_id=a.account_id
+                  AND c.terms=a.terms AND c.terms_url=a.terms_url AND c.policy=to_jsonb(p)-'singleton')
                 AND l.owner_id=$7 AND u."Sub"=$8
             """, creator.Listing, order.Terms.Offer.Revision, order.Terms.CreatorAccount,
-            _policy.CreatorTerms, _policy.CreatorTermsUrl, order.Buyer, order.Seller, order.Terms.Offer.CreatorSub, creator.Policy.Revision);
+            _policy.CreatorTerms, _policy.CreatorTermsUrl, order.Buyer, order.Seller, order.Terms.Offer.CreatorSub,
+            policy.Revision, policy.BasisPoints, policy.MinimumCents, policy.MaximumCents, policy.PayoutCents,
+            policy.HoldDays, policy.RefundDays);
         if (await check.ExecuteScalarAsync(ct) is not string buyer) return false;
         var offer = order.Terms.Offer;
         var admissions = await CurrentAdmissions(db, [buyer, offer.CreatorSub], [offer.Product], ct);

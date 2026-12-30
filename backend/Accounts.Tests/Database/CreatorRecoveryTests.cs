@@ -52,7 +52,7 @@ public partial class PostgresMarketplaceTests
         // A changed provider outcome must not authorize an outbound transfer after closure.
         stub.Refunded = 0;
         await Changed(setup);
-        await SettleNow(setup,db);
+        await SettleNow(setup,db,expected:false);
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE review AND hold='recovery'"));
         Assert.Single(stub.Calls,c=>c.Path=="/v1/transfers");
     }

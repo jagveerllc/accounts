@@ -13,7 +13,7 @@ namespace Accounts.Infrastructure.Commerce;
 
 // A database connection is scoped to one query or short transaction, never the provider request.
 public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOptions<MarketplaceOptions> options,
-    ProductCatalog? catalog = null, IOptions<AdministrationOptions>? administration = null,
+    MarketplaceNotices notices, ProductCatalog? catalog = null, IOptions<AdministrationOptions>? administration = null,
     CreatorPayoutChecks? payoutChecks = null)
 {
     private readonly MarketplaceOptions _policy = options.Value;
@@ -280,7 +280,7 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         // A row is a payment. An order without one is somebody who left Stripe's page: only that buyer and an operator see it.
         var (rows, key) = list switch
         {
-            OrderList.Everyone => ("true ORDER BY o.created_at DESC,p.paid_at DESC LIMIT 100", (object?[])[]),
+            OrderList.Everyone => ("($3::uuid IS NULL OR o.id=$3) ORDER BY o.created_at DESC,p.paid_at DESC LIMIT 100", (object?[])[order]),
             OrderList.Sales => ("o.seller=$1 AND p.charge IS NOT NULL ORDER BY p.paid_at DESC,p.charge DESC LIMIT 100", []),
             OrderList.Purchases => ("""
                 o.buyer=$1 AND p.charge IS NOT NULL AND ($3::text IS NULL OR (p.paid_at,p.charge)<(
@@ -321,9 +321,13 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 CASE WHEN o.buyer=$1 OR $2 THEN coalesce(p.refund_requested_at,request.created_at) END AS refund_requested_at,
                 CASE WHEN o.buyer=$1 OR $2 THEN p.guaranteed_refund END AS refund_guaranteed,
                 CASE WHEN (o.buyer=$1 OR $2) AND p.charge IS NOT NULL THEN CASE
-                  WHEN p.refunded>=p.gross THEN 'refunded'
-                  WHEN NOT p.pending AND p.disputed>=p.gross THEN 'chargeback'
+                  WHEN p.pending AND p.disputed>0 THEN 'disputed'
+                  WHEN p.pending OR p.refund_uncertain THEN 'pending'
+                  WHEN p.disputed>=p.gross THEN 'chargeback'
                   WHEN p.remedy_total>=p.gross THEN 'reconciled'
+                  WHEN p.disputed>0 THEN 'disputed'
+                  WHEN p.refunded=p.gross THEN 'refunded'
+                  WHEN p.refund_notice='corrected' AND p.review THEN 'reopened'
                   WHEN p.refund_requested_at IS NOT NULL AND EXISTS (
                     SELECT FROM market_audit a WHERE a.reference=p.charge AND a.action='refund-reopened'
                       AND a.created_at>=p.refund_requested_at) THEN 'reopened'

@@ -119,6 +119,7 @@ public static class DependencyInjection
         // Each installation has a stateless gateway and shares only in-flight payout reads.
         services.AddSingleton<MarketplaceStripe>();
         services.AddSingleton<CreatorPayoutChecks>();
+        services.AddScoped<MarketplaceNotices>();
         services.AddScoped<MarketStore>();
         services.AddScoped<IMarketEventRouter>(sp => sp.GetRequiredService<MarketStore>());
         var worker = configuration.GetSection(WorkerOptions.SectionName).Get<WorkerOptions>() ?? new WorkerOptions();

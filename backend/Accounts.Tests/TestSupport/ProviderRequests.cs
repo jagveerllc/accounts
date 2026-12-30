@@ -49,20 +49,21 @@ internal sealed class ProviderRequests(AccountsApiFactory factory)
         return await response.Content.ReadAsStringAsync();
     }
 
-    public async Task<AdminPage> ListAsync(string actor, string resource, string? query = null, string? view = null)
+    public async Task<AdminPage> ListAsync(string actor, string resource, string? query = null, string? view = null, string? cursor = null)
     {
-        var response = await SendAsync(actor, resource + ".read", query: query, view: view);
+        var response = await SendAsync(actor, resource + ".read", query: query, view: view, cursor: cursor);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<AdminPage>())!;
     }
 
     public Task<HttpResponseMessage> SendAsync(string actor, string permission, AdminChange? command = null,
-        string? query = null, string? signedCapability = null, bool alterBody = false, string? view = null)
+        string? query = null, string? signedCapability = null, bool alterBody = false, string? view = null, string? cursor = null)
     {
         var parts = permission.Split('.');
         var path = permission == "manifest" ? "/manifest" : "/resources/" + parts[0] +
             (command == null ? "" : "/actions/" + parts[1]);
         path += $"?q={Uri.EscapeDataString(query ?? "")}" + (view == null ? "" : "&view=" + view);
+        if (cursor != null) path += "&cursor=" + Uri.EscapeDataString(cursor);
         var request = new HttpRequestMessage(command == null ? HttpMethod.Get : HttpMethod.Post, Root + path);
         var claims = new Dictionary<string, object>
         {

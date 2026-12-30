@@ -78,7 +78,10 @@ const tabs = (el: HTMLElement) =>
     (a) => a.textContent!.trim() + (a.hasAttribute('aria-current') ? ' *' : '')
   );
 
-function setup(params: Params = {}, { enabled = true, selling = false } = {}) {
+function setup(
+  params: Params = {},
+  { enabled = true, selling = false, marketplaceDelegated = false, supportOrigin = '' } = {}
+) {
   const query = new BehaviorSubject(convertToParamMap(params));
   const redirect = vi.fn();
   const show = vi.fn();
@@ -93,6 +96,8 @@ function setup(params: Params = {}, { enabled = true, selling = false } = {}) {
       provideTestAppConfig({
         marketplace: enabled,
         billing: true,
+        marketplaceDelegated,
+        supportOrigin,
         products: [testProduct('ayrport', 'Ayrport', { appUrl: 'https://read.example.org/' })],
       }),
       {
@@ -1025,7 +1030,10 @@ describe('buyer order support', () => {
   });
 
   it('offers help only with a paid order of a creator, and no second appeal', async () => {
-    const { el, ready } = setup();
+    const { el, ready } = setup(
+      {},
+      { marketplaceDelegated: true, supportOrigin: 'https://support.example' }
+    );
     await ready({
       purchases: [
         { ...paid, id: 'legacy', artifact_type: null },
@@ -1042,6 +1050,10 @@ describe('buyer order support', () => {
     expect(el.querySelectorAll('app-order-support')).toHaveLength(2);
     expect(el.textContent).toContain('We are looking into it further.');
     expect(el.textContent).toContain('This answer is final.');
+    const contact = el.querySelectorAll('app-order-support a')[1];
+    expect(contact.getAttribute('href')).toBe('https://support.example');
+    expect(contact.parentElement?.textContent).toContain('lost access');
+    expect(contact.parentElement?.querySelector('code')?.textContent).toBe('final');
     expect(el.querySelector('app-order-support button')).toBeNull();
   });
 });
@@ -1066,6 +1078,29 @@ it('hides the refund action and deadline after a final chargeback or combined re
   expect(el.textContent).toContain('The refund and your bank’s dispute together');
   expect(buttons()).not.toContain('Request a refund');
   expect(el.textContent).not.toContain('full refund until');
+});
+
+it('lets a buyer file once during a dispute while an amount is outstanding', async () => {
+  const { el, ready, buttons, click } = setup();
+  await ready({
+    purchases: [
+      { ...purchase, receipt: 'one', refund_status: 'pending' },
+      { ...purchase, receipt: 'two', refund_status: 'disputed', refunded: 200 },
+      {
+        ...purchase,
+        receipt: 'three',
+        refund_status: 'disputed',
+        refund_requested_at: '2026-12-19T13:22:14Z',
+      },
+      { ...purchase, receipt: 'four', refund_status: 'disputed', refunded: purchase.gross },
+    ],
+  });
+  expect(el.textContent).toContain('Your refund is pending.');
+  expect(el.textContent).toContain('There is a dispute on this payment.');
+  expect(el.textContent).not.toContain('You got the full amount back.');
+  expect(buttons().filter((text) => text === 'Request a refund')).toHaveLength(1);
+  await click('Request a refund');
+  expect(el.textContent).toContain('Ask for your $8.00 back?');
 });
 
 it('shows a reopened refund with its original guarantee and no duplicate request', async () => {

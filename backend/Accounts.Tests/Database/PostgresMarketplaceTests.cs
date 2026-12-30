@@ -348,7 +348,7 @@ public partial class PostgresMarketplaceTests
             })
             {
                 var mismatched = new MarketStore(database, Options.Create(new MarketplaceOptions
-                    { InstallationId = name, PlatformAccount = platform, Live = live }));
+                    { InstallationId = name, PlatformAccount = platform, Live = live }), services.GetRequiredService<MarketplaceNotices>());
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     mismatched.AccessAsync("ayrport", "story_one", "sub-buyer", CancellationToken.None));
             }

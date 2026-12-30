@@ -199,6 +199,18 @@ passwords is locked out by Keycloak already, and Accounts limits the requests to
   ([instances.md](instances.md#prices-and-paid-access)).
 - To go back, deploy the previous directory. If the new version changed a database, restore the backup too.
 
+## After a restore
+
+Keep traffic, writes and outbound work paused. If an app has read past the last committed
+[account deletion](api.md#account-deletion-feed-v1account-deletions) in Accounts, its next read gets
+`409 deletion-cursor-ahead`. The app keeps its cursor and retries. Look for `read deleted accounts` in the worker log.
+Never lower a cursor or let new writes catch up to it. Equal positions cannot detect IDs reused for different people.
+
+In isolation, compare the retained deletion IDs and subjects with a trusted pre-restore copy and each app's
+deletion records. Keep subjects out of logs. Reconcile any differences under an authorized recovery procedure,
+let the worker retry, and check that every expected deletion has finished (`ErasedAt`) before reopening.
+This check depends on retaining all deletions. Filtered or compacted feeds can have legitimate gaps.
+
 ## See also
 
 [configuration.md](configuration.md) has every setting of Accounts, [instances.md](instances.md) who gets into which app,

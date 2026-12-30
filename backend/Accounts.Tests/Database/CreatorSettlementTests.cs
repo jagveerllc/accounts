@@ -59,14 +59,29 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(0,await db.ScalarAsync("SELECT sum(operator_fee+processor_recovery)::bigint FROM market_journal"));
         Assert.False((await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
 
+        Assert.Equal(1, await RefundNotices(db));
+        Assert.EndsWith("is refunded", (await Notices(setup)).Last().Content.Subject);
         // The provider initially confirmed the refund, then reported failure after the window.
         await db.ScalarAsync("""
             UPDATE market_payments SET paid_at=paid_at-interval '20 days';
             UPDATE market_audit SET created_at=created_at-interval '20 days' WHERE action='refund-request'
             """);
-        stub.Refunded=0;
+        stub.RefundStatus = "failed";
         await Changed(setup);
         await Changed(setup);
+        Assert.Equal(2, await RefundNotices(db));
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM "NotificationEmails" WHERE "IdempotencyKey" LIKE 'marketplace:refund:%:confirmed'
+              AND "DroppedAt" IS NOT NULL AND "Content" IS NULL
+            """));
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM "NotificationEmails" WHERE "IdempotencyKey" LIKE 'marketplace:refund:%:corrected'
+              AND "DroppedAt" IS NULL AND "Content" LIKE '%reversed%'
+            """));
+        Assert.Equal(1, await db.ScalarAsync("""
+            SELECT count(*) FROM market_payments p JOIN market_audit a ON p.charge=a.reference
+            WHERE a.action='refund-request' AND p.refund_requested_at=a.created_at AND refund_notice='corrected'
+            """));
         Assert.Equal(1,await db.ScalarAsync("""
             SELECT count(*) FROM market_payments WHERE guaranteed_refund AND review AND payable=1712
               AND paid_at<now()-interval '19 days' AND refund_requested_at IS NOT NULL

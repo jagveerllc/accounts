@@ -219,7 +219,8 @@ that's wrong. In the chart the section goes into `config.extraAppSettings.Market
 | `Marketplace:OperatorCountry` | (required) | The operator's country (`US`). |
 | `Marketplace:PlatformAccount` | (required) | The operator's Stripe account (`acct_...`). |
 | `Marketplace:PublishableKey` | (required) | `pk_test_...` or `pk_live_...`, for Stripe's embedded account pages. |
-| `Marketplace:RefundDays` | `14` | How long a creator's share is held before its transfer (0 to 365). |
+| `Marketplace:RefundDays` | `14` | Refund window for configured offers (0 to 365). Creator listings use the policy captured with the order. |
+| `Marketplace:ExpectedCreatorPolicy` | absent | Optional pin for the published agreement. Provide `Terms`, `BasisPoints`, `MinimumCents`, `MaximumCents`, `PayoutCents`, `HoldDays` and `RefundDays`. When set, the policy is read-only in Administration. A mismatch with the agreement version or stored policy pauses quotes and checkout for creator listings. Existing paid orders, refunds and transfers retain their terms. |
 | `Marketplace:Routes` | `[]` | The payout routes: operator, creator and bank country, currencies, `Approved`, `FullAgreement`, `MaxDelayDays` and the `Evidence` of the approval. |
 | `Marketplace:Offers:{id}` | | What is for sale: `Product`, `Resource`, `Label`, `Kind` (`sale`, `tip`, `monthly`, `yearly`), `CreatorSub`, `Currency`, `Amount` in minor units, `Revision`, `Enabled`. |
 | `Marketplace:SaleFees:{currency}`, `Marketplace:TipFees:{currency}` | | The operator's fee: `BasisPoints` and a `Minimum` in minor units. Every currency offered needs one. |

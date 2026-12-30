@@ -26,7 +26,7 @@ public sealed partial class MarketStore
                     AND a.terms_url=$3 AND u."EmailVerified" AND u."DeletedAt" IS NULL
                     AND EXISTS (SELECT FROM market_seller_consents c JOIN market_creator_policy p ON p.singleton
                         WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
-                          AND c.policy->>'revision'=p.revision::text)
+                          AND c.policy=to_jsonb(p)-'singleton')
                     AND NOT coalesce(s.suspended,false) AND coalesce(s.country,'US')='US')
             """,ct,accountId,_policy.CreatorTerms,_policy.CreatorTermsUrl) is true;
 
@@ -34,6 +34,7 @@ public sealed partial class MarketStore
     {
         if (!_policy.CreatorMarketplace) return null;
         var policy = await CreatorPolicyAsync(ct);
+        if (!_policy.MatchesAgreement(policy)) return null;
         await using var db = await Open(ct);
         await using var cmd = Sql(db, """
             SELECT status, revision, terms, reason, submitted_at, terms_url,
@@ -63,7 +64,8 @@ public sealed partial class MarketStore
 
     public async Task ApplyToSellAsync(string accountId, SellerApplication input, CancellationToken ct)
     {
-        if (!_policy.CreatorMarketplace)
+        var pin = _policy.ExpectedCreatorPolicy;
+        if (!_policy.CreatorMarketplace || pin != null && pin.Terms != _policy.CreatorTerms)
             throw DomainException.Forbidden("seller-unavailable","Seller applications are unavailable.");
         if (input.Terms != _policy.CreatorTerms || input.TermsUrl != _policy.CreatorTermsUrl ||
             input.Country != "US" || !input.Adult || !input.OwnsRights ||
@@ -84,7 +86,9 @@ public sealed partial class MarketStore
         // A declined application can be revised. A suspended seller cannot self-reinstate by accepting new terms.
         await using var apply = Sql(db, """
             WITH accepted AS (
-                SELECT to_jsonb(p)-'singleton' AS policy FROM market_creator_policy p WHERE revision=$6 FOR SHARE
+                SELECT to_jsonb(p)-'singleton' AS policy FROM market_creator_policy p WHERE revision=$6
+                  AND ($7::integer IS NULL OR (basis_points,minimum_cents,maximum_cents,payout_cents,hold_days,refund_days)
+                       = ($7,$8,$9,$10,$11,$12)) FOR SHARE
             ), submitted AS (
                 INSERT INTO market_seller_applications AS a(account_id,status,terms,terms_url,country,description,revision)
                 SELECT $1,'pending',$2,$3,'US',$4,1 FROM accepted
@@ -99,7 +103,8 @@ public sealed partial class MarketStore
             )
             INSERT INTO market_seller_consents(account_id,revision,terms,terms_url,country,adult,owns_rights,accepts_terms,policy)
               SELECT account_id,revision,terms,terms_url,country,true,true,true,policy FROM submitted CROSS JOIN accepted
-            """,accountId,input.Terms,_policy.CreatorTermsUrl,description,input.Revision,input.PolicyRevision);
+            """,accountId,input.Terms,_policy.CreatorTermsUrl,description,input.Revision,input.PolicyRevision,
+            pin?.BasisPoints,pin?.MinimumCents,pin?.MaximumCents,pin?.PayoutCents,pin?.HoldDays,pin?.RefundDays);
         if (await apply.ExecuteNonQueryAsync(ct) != 1)
             throw DomainException.Conflict("seller-application-changed","Refresh your application to see its current status.");
         await tx.CommitAsync(ct);

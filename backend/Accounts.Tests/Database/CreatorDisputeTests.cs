@@ -65,6 +65,7 @@ public partial class PostgresMarketplaceTests
                 AND NOT review AND NOT entitled AND NOT guaranteed_refund AND payable=0
             """));
         Assert.Equal(0, await db.ScalarAsync("SELECT sum(cash)::bigint FROM market_journal"));
+        Assert.Equal(0, await RefundNotices(db));
         Assert.Equal(2, await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='reconcile-dispute'"));
         Assert.DoesNotContain((await service.ListAsync("sub-operator", "marketplace")).Items,
             i => i.Values["kind"] == "refund-request");

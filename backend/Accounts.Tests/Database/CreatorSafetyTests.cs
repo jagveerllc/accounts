@@ -22,7 +22,7 @@ public partial class PostgresMarketplaceTests
         settings[approval + "InstallationId"] = "studio";
         settings[approval + "PlatformAccount"] = "acct_platform";
         settings[approval + "ApprovalId"] = "CHG-90";
-        foreach (var (action, i) in new[] { "refund", "release", "resolve", "reconcile" }.Select((a, i) => (a, i)))
+        foreach (var (action, i) in new[] { "refund", "release", "resolve", "reconcile", "loss" }.Select((a, i) => (a, i)))
             settings[approval + "Actions:" + i] = action;
         return settings;
     }
@@ -254,6 +254,8 @@ public partial class PostgresMarketplaceTests
         stub.BeforeResponse = null;
         Assert.DoesNotContain("refund", (await Rows()).SelectMany(i => i.Actions));
         setup.Factory.Time.Advance(TimeSpan.FromMinutes(16));
+        Assert.DoesNotContain("refund", (await Rows()).SelectMany(i => i.Actions));
+        await Changed(setup); // Only a fresh, unchanged charge permits the original keyed retry.
         (await Refund()).EnsureSuccessStatusCode();
         var sent = stub.Calls.Where(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).ToArray();
         Assert.Equal(sent[^2].Key, sent[^1].Key);

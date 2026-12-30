@@ -138,6 +138,13 @@ public sealed class SendNotificationEmailsCommandHandler : IRequestHandler<SendN
             return;
         }
 
+        // A reversal can cancel a confirmation while an earlier email in this batch
+        // is being delivered. Check the committed row immediately before sending.
+        if (email.IdempotencyKey?.StartsWith("marketplace:refund:", StringComparison.Ordinal) == true &&
+            !await _db.NotificationEmails.AsNoTracking().AnyAsync(e =>
+                e.Id == email.Id && e.SentAt == null && e.DroppedAt == null, cancellationToken))
+            return;
+
         try
         {
             if (message.App is { } app)

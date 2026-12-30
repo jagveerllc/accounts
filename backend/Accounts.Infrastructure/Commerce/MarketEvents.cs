@@ -271,6 +271,17 @@ public sealed partial class MarketStore : IMarketEventRouter
         // Creation can precede capture by days. Start both creator windows on first verified
         // success and never reset them on a webhook replay or a later balance adjustment.
         var paidAt = terms.Creator == null ? c.PaidAt : DateTimeOffset.UtcNow;
+        var fullRefund = !c.Pending && c.Disputed == 0 && c.Refund == c.Amount;
+        if (fullRefund)
+        {
+            // The original refund dispatch could have lost its response before clearing
+            // a duplicate-sale or delivery hold. Leave independent recovery and payout holds alone.
+            await using var resolved = Sql(db, """
+                UPDATE market_payments SET hold=NULL
+                WHERE charge=$1 AND refund_uncertain AND hold IN ('overlap','delivery')
+                """, c.Id);
+            await resolved.ExecuteNonQueryAsync(ct);
+        }
         await using var cmd = Sql(db,"""
             INSERT INTO market_payments AS p
             (charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,valid_until,release_at,review,entitled,
@@ -291,24 +302,30 @@ public sealed partial class MarketStore : IMarketEventRouter
                   (greatest(excluded.refunded,excluded.disputed,$23::bigint)<excluded.gross OR excluded.pending)) OR (excluded.review AND NOT
                 (p.released AND p.refunded=excluded.refunded AND p.disputed=excluded.disputed AND p.remedy_total IS NOT DISTINCT FROM $23::bigint AND p.remedy_evidence IS NOT DISTINCT FROM excluded.remedy_evidence))
                 THEN coalesce(p.review_since,now()) END,
-              entitled=excluded.entitled,revision=p.revision+1,
-              pending=excluded.pending,checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice),
+              -- If a lost reply is followed by an unchanged charge, the operator can
+              -- retry only after this read, using the original Stripe idempotency key.
+              revision=CASE WHEN p.refund_uncertain AND NOT excluded.pending AND p.refunded=excluded.refunded
+                AND p.disputed=excluded.disputed AND p.payable=excluded.payable THEN p.revision ELSE p.revision+1 END,
+              entitled=excluded.entitled,pending=excluded.pending,refund_uncertain=p.refund_uncertain AND excluded.pending,
+              checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice),
               tax_region=coalesce(p.tax_region,excluded.tax_region)
             WHERE p.order_id=excluded.order_id AND p.observed_at<=excluded.observed_at
               AND p.balance_id=excluded.balance_id AND p.balance_amount=excluded.balance_amount
               AND p.balance_currency=excluded.balance_currency AND p.gross=excluded.gross
               AND ($22=false OR p.processing_fee=excluded.processing_fee)
-            RETURNING revision,review
+            RETURNING revision,review,refund_notice
             """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,paidAt,c.End,
             paidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
             c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null,remedy,terms.Creator == null ? null : c.RemedyEvidence,
             c.TaxRegion);
         int rev;
+        string? notice;
         await using (var saved = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await saved.ReadAsync(ct)) throw new InvalidDataException("Inconsistent charge snapshot.");
             rev = saved.GetInt32(0);
             review = saved.GetBoolean(1);
+            notice = saved.IsDBNull(2) ? null : saved.GetString(2);
         }
         if (terms.Creator != null && (c.Pending || a.BuyerNet > 0))
         {
@@ -329,6 +346,25 @@ public sealed partial class MarketStore : IMarketEventRouter
                   SELECT 'system','refund-reopened',charge,'Recheck provider outcome' FROM restored
                 """,c.Id,terms.RefundDays);
             if (await reopen.ExecuteNonQueryAsync(ct) != 0) review = true;
+        }
+        // The upsert holds the charge lock. A combined remedy, a chargeback or a
+        // pending adjustment is never proof that Stripe refunded the full amount.
+        var confirmed = notice == null && fullRefund;
+        var reversed = notice == "confirmed" && !c.Pending && c.Refund < c.Amount;
+        if (confirmed || reversed)
+        {
+            var transition = reversed ? "corrected" : "confirmed";
+            // Refunds issued without a buyer filing need a durable review hold too.
+            await using var mark = Sql(db, """
+                UPDATE market_payments SET refund_notice=$2,
+                  hold=CASE WHEN $3 AND refund_requested_at IS NULL THEN coalesce(hold,'recovery') ELSE hold END,
+                  review=review OR $3,released=released AND NOT $3,
+                  review_since=CASE WHEN $3 THEN coalesce(review_since,now()) ELSE review_since END
+                WHERE charge=$1
+                """, c.Id, transition, reversed);
+            await mark.ExecuteNonQueryAsync(ct);
+            review |= reversed;
+            await notices.QueueRefundAsync(db, order, c.Id, transition, ct);
         }
         await using var post = Sql(db,"""
             INSERT INTO market_journal(reference,charge,currency,cash,seller,operator_fee,taxes,processor_recovery)

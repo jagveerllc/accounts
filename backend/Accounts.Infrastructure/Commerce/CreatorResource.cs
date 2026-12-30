@@ -81,10 +81,11 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         if (query is "" or "policy")
         {
             var policy = await Policy(ct);
-            rows.Add(Row("policy",CatalogProposal.Digest(policy),"Terms","Fees and limits of future orders",$"Revision {policy.Revision}",
+            var state = options.MatchesAgreement(policy) ? $"Revision {policy.Revision}" : "Checkout paused. Check the seller agreement.";
+            rows.Add(Row("policy",CatalogProposal.Digest(policy),"Terms","Fees and limits of future orders",state,
                 $"Commission {(policy.BasisPoints / 100m).ToString(CultureInfo.InvariantCulture)}% · Prices from {Usd(policy.MinimumCents)} to {Usd(policy.MaximumCents)} · " +
                 $"Payout from {Usd(policy.PayoutCents)} after {policy.HoldDays} days · Refund window {policy.RefundDays} days",
-                ["commission","minimum","maximum","threshold","hold","window"]) with { ScopeId = "policy" });
+                options.ExpectedCreatorPolicy == null ? ["commission","minimum","maximum","threshold","hold","window"] : []) with { ScopeId = "policy" });
         }
         var applications = await db.Database.SqlQuery<Applicant>($"""
             SELECT a.account_id AS "Account",(SELECT w."Slug" FROM "WorkspaceMembers" m JOIN "Workspaces" w ON w."Id"=m."WorkspaceId"
@@ -208,6 +209,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
 
     private CreatorPolicy Edit(CreatorPolicy policy, string action, string? value)
     {
+        if (Settings.ExpectedCreatorPolicy != null) throw Denied();
         if (!int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n)) throw Invalid();
         var next = action switch
         {

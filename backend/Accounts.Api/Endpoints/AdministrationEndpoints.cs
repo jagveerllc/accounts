@@ -54,7 +54,6 @@ internal static class AdministrationEndpoints
         if (settings is { Enabled: true, ManageMarketplace: true })
         {
             services.AddHostedService<MarketplaceBinding>();
-            services.AddScoped<MarketplaceNotices>();
             services.AddScoped<IAdministrationResource, MarketplaceResource>();
         }
         if (settings is { Enabled: true, ReviewCatalog: true })

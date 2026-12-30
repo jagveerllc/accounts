@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Accounts.Application.Commerce;
 using Accounts.Application.Catalog;
+using Accounts.Application.Email;
 using Accounts.Infrastructure.Stripe;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,6 +61,8 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public long DisputeAmount { get; init; } = 2000;
     public string? DisputeStatus { get; set; }
     public long Refunded { get; set; }
+    public string RefundStatus { get; set; } = "succeeded";
+    public bool DropRefundResponse { get; set; }
     public string RefundId { get; set; } = "re_story";
     public Func<Uri, object>? AdjustmentPage { get; init; }
     /// <summary>Changes the operator's settings, whose only offer is <c>story</c>.</summary>
@@ -69,12 +72,14 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     private long PaidAt { get; } = DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeSeconds();
 
     public Dictionary<string, string?>? ProviderSettings { get; init; }
+    public RecordingEmailSender? Mail { get; init; }
 
     public BillingSetup Start(TemporaryDatabase? db = null, Action<CatalogOptions>? catalog = null) => BillingSetup.Create(
         extension: catalog,
         settings: new(ProviderSettings ?? []) { ["Marketplace:Enabled"] = "true", ["Operator:Subjects:0"] = "sub-operator" },
         services: services =>
         {
+            if (Mail != null) services.AddSingleton<IEmailSender>(Mail);
             services.PostConfigure<MarketplaceOptions>(o =>
             {
                 o.AcceptOrders = o.ReleaseTransfers = true;
@@ -131,7 +136,15 @@ internal sealed class MarketplaceStub : HttpMessageHandler
         if (write && call.Path is "/v1/transfers" or "/v1/refunds" or "/v1/transfers/tr_story/reversals" && RefuseMoney is { } refusal)
             return new HttpResponseMessage(HttpStatusCode.BadRequest)
                 { Content = JsonContent.Create(new { error = new { type = "invalid_request_error", code = refusal } }) };
-        if (write && call.Path == "/v1/refunds") Refunded += long.Parse(call.Field("amount"), CultureInfo.InvariantCulture);
+        if (write && call.Path == "/v1/refunds")
+        {
+            Refunded += long.Parse(call.Field("amount"), CultureInfo.InvariantCulture);
+            if (DropRefundResponse)
+            {
+                DropRefundResponse = false;
+                throw new HttpRequestException("Simulated lost refund response");
+            }
+        }
         if (write && call.Path == "/v1/transfers")
         {
             if (LoseTransfer)
@@ -214,7 +227,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             "/v1/payment_intents/pi_story" => new { id = "pi_story", latest_charge = "ch_story" },
             "/v1/charges/ch_story" => new
             {
-                id = "ch_story", amount_captured = 2000 + Tax, currency = "usd", amount_refunded = Refunded,
+                id = "ch_story", amount_captured = 2000 + Tax, currency = "usd", amount_refunded = RefundStatus == "succeeded" ? Refunded : 0,
                 paid = true, captured = true, status = "succeeded", created = PaidAt, livemode = Live,
                 receipt_url = "https://pay.stripe.com/receipts/payment/story",
                 balance_transaction = new { id = "txn_story", currency = SettlementCurrency, amount = Settled + Tax,
@@ -227,7 +240,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                 {
                     new
                     {
-                        id = RefundId, charge = "ch_story", currency = "usd", status = "succeeded", amount = Refunded,
+                        id = RefundId, charge = "ch_story", currency = "usd", status = RefundStatus, amount = Refunded,
                         balance_transaction = new { id = "txn_refund", currency = "usd", amount = -Refunded, fee = 0 }
                     }
                 },

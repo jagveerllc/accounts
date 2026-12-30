@@ -7,6 +7,15 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Application.Commerce;
 
+/// <summary>Optional checkout guard for installations which publish fixed seller terms.</summary>
+public sealed record CreatorPolicyPin(string Terms, int BasisPoints, long MinimumCents, long MaximumCents,
+    long PayoutCents, int HoldDays, int RefundDays)
+{
+    public bool Matches(string agreement, CreatorPolicy policy) =>
+        agreement == Terms && policy == new CreatorPolicy(BasisPoints, MinimumCents, MaximumCents,
+            PayoutCents, HoldDays, RefundDays, policy.Revision);
+}
+
 public sealed class DeliveryCheckOptions
 {
     public string Url { get; init; } = "";
@@ -58,6 +67,9 @@ public sealed class MarketplaceOptions
     public bool CreatorMarketplace { get; set; }
     public string CreatorTerms { get; set; } = "";
     public string CreatorTermsUrl { get; set; } = "";
+    public CreatorPolicyPin? ExpectedCreatorPolicy { get; set; }
+    public bool MatchesAgreement(CreatorPolicy policy) =>
+        ExpectedCreatorPolicy == null || ExpectedCreatorPolicy.Matches(CreatorTerms, policy);
     public Dictionary<string, DeliveryCheckOptions> DeliveryChecks { get; set; } = new(StringComparer.Ordinal);
     public string[] CreatorProducts { get; set; } = [];
     public bool AcceptOrders { get; set; }

@@ -47,13 +47,7 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
               We are taking a second look.
             }
             @case ('final') {
-              This answer is final. If something new comes up, write to
-              @if (support) {
-                <a class="link" [href]="support" rel="noreferrer">Support</a>
-              } @else {
-                the people who run this service
-              }
-              with the order number.
+              This answer is final.
             }
           }
           @if (issue.due_at) {
@@ -62,6 +56,20 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
         </p>
         @if (issue.response) {
           <blockquote class="border-l-2 border-line pl-3">{{ issue.response }}</blockquote>
+        }
+        @if (!action) {
+          <p>
+            @if (item.kind === 'sale') {
+              If you lost access after this request, tell us when it stopped working.
+            }
+            Send new information to
+            @if (support) {
+              <a class="link" [href]="support" rel="noreferrer">Support</a>
+            } @else {
+              the people who run this service
+            }
+            with order number <code class="break-all">{{ item.id }}</code>.
+          </p>
         }
       </div>
     }

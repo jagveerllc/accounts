@@ -25,7 +25,7 @@ internal static class CreatorTest
                 "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
                 .. Support(actor).Permissions,
                 "balances.read","balances.withhold","balances.payout","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
-                "taxes.read","taxes.done","taxes.approve"]
+                "marketplace.loss","taxes.read","taxes.done","taxes.approve"]
         };
         var settings = alone ? ProviderRequests.Settings(Grant("operator")) :
             ProviderRequests.Settings(Grant("operator"), Grant("finance"), Grant("applicant"),

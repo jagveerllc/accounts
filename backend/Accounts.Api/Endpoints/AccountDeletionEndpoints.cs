@@ -20,7 +20,9 @@ public static class AccountDeletionEndpoints
                 if (after is < 0 || limit is < 1 or > AccountDeletionFeed.MaxPageSize)
                     throw DomainException.Invalid("validation",
                         $"after must be 0 or more and limit 1 to {AccountDeletionFeed.MaxPageSize}.");
-                return await feed.ReadAsync(after ?? 0, limit ?? AccountDeletionFeed.MaxPageSize, ct);
+                return await feed.ReadAsync(after ?? 0, limit ?? AccountDeletionFeed.MaxPageSize, ct)
+                    ?? throw DomainException.Conflict("deletion-cursor-ahead",
+                        "The reader's cursor is ahead of the last account deletion in Accounts.");
             })
             .RequireAuthorization(AuthenticationSetup.AppServicePolicy)
             .WithTags("Account deletion feed");
