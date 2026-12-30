@@ -50,6 +50,17 @@ public sealed partial class MarketStore
         return new(_policy.CreatorTerms,_policy.CreatorTermsUrl,policy,application);
     }
 
+    /// <summary>What this person still has to do before their titles can be sold.</summary>
+    public async Task<string> SellerStepAsync(string accountId, string subject, CancellationToken ct)
+    {
+        if (!await SellerApprovedAsync(accountId,ct))
+            return (await CreatorProgramAsync(accountId,ct))?.Application?.Status switch
+            {
+                null => SellerStep.Apply, "pending" => SellerStep.Review, _ => SellerStep.Attention
+            };
+        return await CreatorPayoutStatusAsync(await SellerAsync(subject,ct),true,ct) == "ready" ? SellerStep.Ready : SellerStep.Payouts;
+    }
+
     public async Task ApplyToSellAsync(string accountId, SellerApplication input, CancellationToken ct)
     {
         if (!_policy.CreatorMarketplace)

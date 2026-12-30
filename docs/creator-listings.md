@@ -24,32 +24,31 @@ Send this JSON to `POST /v1/commerce/listings`. A successful request returns HTT
   "artifactType": "story",
   "version": "cd9a4969-4aa1-4c9a-a0f5-9fab36b883d9",
   "label": "A winter tale",
-  "action": "submit",
+  "rating": "general",
+  "action": "offer",
   "amount": 499,
   "policyRevision": 1,
   "revision": 0
 }
 ```
 
-Send the displayed `policy.revision` as `policyRevision` on submit, price, publish and resume. Refresh and show the new proceeds after a conflict. Pause remains available if the policy has changed. Check `publishIssue` before converting a free title or enabling sales. A message means the seller needs to update approval or payout readiness.
+Send the displayed `policy.revision` as `policyRevision` on offer and price. Refresh and show the new proceeds after a conflict. Pause remains available if the policy has changed. Check `seller` in the status before a free title gets a price. It says what the seller still has to do in the account center: `apply`, wait for the `review`, give their settings `attention`, set up `payouts`, or nothing (`ready`). Only `payouts` can wait until after the title is offered: nobody can buy it before.
 
-The artifact types are `game`, `image`, `track`, `story` and `poem`. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Submit the product's title, trimmed to 1–120 characters. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
+The artifact types are `game`, `image`, `track`, `story` and `poem`. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Send the product's title as `label`, trimmed to 1–120 characters, and its content `rating` if it has one, which the reviewer sees. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
 
-Use `POST /v1/commerce/listings/status` with `product`, `resource`, `kind`, `accountSub`, `workspaceId` and `version` to inspect an offer. Both routes return `id`, `product`, `resource`, `kind`, `state`, `label`, `amount`, `currency`, `revision`, `version`, `reason`, `fee`, `policy` and `shared`. A new listing has state `new`, an empty ID and revision 0. For existing listings compare the returned label and version to the current product record. A fresh title or release needs another review.
+Use `POST /v1/commerce/listings/status` with `product`, `resource`, `kind`, `accountSub`, `workspaceId` and `version` to inspect an offer. Both routes return `id`, `product`, `resource`, `kind`, `state`, `label`, `amount`, `currency`, `revision`, `version`, `reason`, `fee`, `policy`, `shared`, `seller` and `approved`. A new listing has state `new`, an empty ID and revision 0. `approved` is the release that a review last approved, which people may have bought. For existing listings compare the returned label and version to the current product record. A fresh title, rating or release needs another review.
 
 | Action | Precondition | Outcome |
 | --- | --- | --- |
-| `submit` | New work, returned application or changed title or release | Creates a pending revision. Administration must review it before it can go on sale. |
-| `publish` | Approved revision, matching title and release, enrolled seller | Activates the approved amount. |
-| `price` | Approved, active or paused, matching title and release | Changes the amount and keeps the prior state. |
-| `pause` | Active | Stops new purchases. |
-| `resume` | Paused, matching title and release | Reopens sales at the saved price. |
+| `offer` | Any state but suspended | Puts the work on sale at this amount. If a review has approved exactly this title, rating and release, the listing is `active` at once. If not, it is `pending`, and becomes `active` by itself when Administration approves it. |
+| `price` | Pending, active, paused or returned, matching title and release | Changes the amount and keeps the state. |
+| `pause` | Active | Stops new purchases. `offer` starts them again. |
 
-The first submission also decides who is paid. If the workspace has another owner, `shared` is true in their answers. They can pause the offer and submit an update at the same price. Only the seller sets the price and publishes: `403 invalid-seller` for anybody else.
+The first offer also decides who is paid. If the workspace has another owner, `shared` is true in their answers. They can pause the sale and offer the work at the same price. Only the seller changes the price: `403 invalid-seller` for anybody else.
 
-Only submit and price accept a new amount. Other actions use the stored amount. Each successful creator change advances the revision and records the exact price and evidence. Administration may approve, reject or suspend independently. The creator cannot self-reinstate a suspended offer. On a 409 response or an uncertain write, fetch status before retrying. A 403 response indicates an authorization or eligibility problem. A 400 response indicates invalid input.
+Pause keeps the stored amount. Each successful creator change advances the revision and records the exact price and evidence. Administration may approve, reject or suspend independently. The creator cannot self-reinstate a suspended offer. On a 409 response or an uncertain write, fetch status before retrying. A 403 response indicates an authorization or eligibility problem. A 400 response indicates invalid input.
 
-When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource`, old `version` and a unique `receipt` UUID. Reuse the same receipt on retries. This operation pauses active listings for that exact release and advances approved and paused revisions to invalidate concurrent publish or resume attempts. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
+When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource`, old `version` and a unique `receipt` UUID. Reuse the same receipt on retries. This operation pauses listings for that exact release, also one that waits for its review, and advances paused revisions to invalidate a concurrent offer. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
 
 ## Purchase and delivery
 

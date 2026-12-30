@@ -479,7 +479,7 @@ For the [creator extension](creator-marketplace.md), enable both `Administration
 | Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
 | Confirm or reject a proposal | `creators.approve`, `creators.reject` |
 
-Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. The defaults are under **Policy**. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
+Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. The defaults are under **Policy**. A listing goes on sale as soon as it is approved or restored, without another step of the seller. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
 The same module exposes **Creator balances** as a separate resource, with `balances.read` and, for the independent reviewer, `balances.approve` or `balances.reject`.
 

@@ -72,15 +72,8 @@ public static class CreatorListingEndpoints
         var product = clients.Product(http.User, request.Product);
         var owner = await ListingRules.RequireOwnerAsync(db, catalog, product, request.AccountSub, request.WorkspaceId, ct);
         var view = await store.ListingAsync(owner, request with { Product = product }, write, ct);
-        if (write || view.Shared) return Results.Ok(view);
-        // Studio checks status before converting a previously public title to paid access.
-        // Keep the pause action available even when this owner needs to update their consent.
-        string? issue = null;
-        if (!await store.SellerApprovedAsync(owner,ct))
-            issue = "Open seller settings to check approval and accept the current agreement and fees.";
-        else if (view.State is "approved" or "paused" or "active" &&
-                 await store.CreatorPayoutStatusAsync(await store.SellerAsync(request.AccountSub, ct),true,ct) != "ready")
-            issue = "Check payout verification in seller settings before publishing.";
-        return Results.Ok(view with { PublishIssue = issue });
+        // Another owner's steps are theirs to see. This one can still pause the sale.
+        return Results.Ok(write || view.Shared ? view
+            : view with { Seller = await store.SellerStepAsync(owner, request.AccountSub, ct) });
     }
 }

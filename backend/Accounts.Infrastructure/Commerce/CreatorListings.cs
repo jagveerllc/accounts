@@ -31,19 +31,23 @@ public sealed partial class MarketStore
     }
 
     private sealed record Listing(Guid Id, string Owner, string Workspace, string Artifact, string Version, int Revision,
-        string State, string? Reason, string Label, long Amount);
+        string State, string? Reason, string Label, long Amount, string? Rating, string? Approved, bool SameAsApproved);
 
     private static async Task<Listing?> ReadListing(NpgsqlConnection db, ListingRequest request, CancellationToken ct)
     {
         await using var cmd = Sql(db, """
-            SELECT l.id,l.owner_id,l.workspace_id,l.artifact_type,l.version,l.revision,l.state,l.reason,r.label,r.amount
+            SELECT l.id,l.owner_id,l.workspace_id,l.artifact_type,l.version,l.revision,l.state,l.reason,r.label,r.amount,
+              r.evidence->>'rating',a.evidence->>'version',coalesce(a.evidence->>'version'=$4 AND a.label=$5 AND
+                a.evidence->>'rating' IS NOT DISTINCT FROM $6,false)
             FROM market_listings l JOIN market_revisions r ON r.listing=l.id AND r.revision=l.revision
+              LEFT JOIN market_revisions a ON a.listing=l.id AND a.revision=l.approved_revision
             WHERE l.product=$1 AND l.resource=$2 AND l.kind=$3 FOR UPDATE OF l
-            """, request.Product, request.Resource, request.Kind);
+            """, request.Product, request.Resource, request.Kind, request.Version, request.Label?.Trim(), request.Rating);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) return null;
         return new(row.GetGuid(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4),
-            row.GetInt32(5), row.GetString(6), row.IsDBNull(7) ? null : row.GetString(7), row.GetString(8), row.GetInt64(9));
+            row.GetInt32(5), row.GetString(6), row.IsDBNull(7) ? null : row.GetString(7), row.GetString(8), row.GetInt64(9),
+            row.IsDBNull(10) ? null : row.GetString(10), row.IsDBNull(11) ? null : row.GetString(11), row.GetBoolean(12));
     }
 
     public async Task<ListingView> ListingAsync(string owner, ListingRequest request, bool write, CancellationToken ct)
@@ -66,14 +70,15 @@ public sealed partial class MarketStore
         await using var tx = await db.BeginTransactionAsync(ct);
         var prior = await ReadListing(db, request, ct);
         if (prior != null && (prior.Owner != seller || prior.Workspace != request.WorkspaceId ||
-            seller != owner && write && request.Action != "pause" && !(request.Action == "submit" && request.Amount == prior.Amount)))
+            seller != owner && write && request.Action != "pause" && !(request.Action == "offer" && request.Amount == prior.Amount)))
             throw DomainException.Forbidden("invalid-seller",
-                "Another owner of this workspace sells this title. You can pause it, or submit an update at the same price.");
+                "Another owner of this workspace sells this title. Only they can change its price. You can pause it, or offer it at the same price.");
         var state = prior?.State ?? "new";
         var revision = prior?.Revision ?? 0;
         var label = prior?.Label ?? "";
         var amount = prior?.Amount ?? 0;
         var version = prior?.Version ?? request.Version;
+        var rating = prior?.Rating;
         var id = prior?.Id ?? Guid.Empty;
         if (write)
         {
@@ -82,15 +87,17 @@ public sealed partial class MarketStore
             if (request.ArtifactType is not ("game" or "image" or "track" or "story" or "poem") ||
                 prior != null && prior.Artifact != request.ArtifactType)
                 throw DomainException.Invalid("validation", "Provide the original type of work.");
-            state = ListingRules.NextState(state, request, request.Version == version && request.Label?.Trim() == label);
-            if (request.Action == "submit")
+            state = ListingRules.NextState(state, request.Action, prior?.SameAsApproved == true);
+            if (request.Action == "offer")
             {
                 label = request.Label?.Trim() ?? "";
                 if (label.Length is < 1 or > 120 || label.Any(char.IsControl))
                     throw DomainException.Invalid("validation", "Use a title of 1 to 120 characters.");
-                version = request.Version;
+                if (request.Rating is not (null or "general" or "mature"))
+                    throw DomainException.Invalid("validation", "Give the content rating as general or mature.");
+                (version, rating) = (request.Version, request.Rating);
             }
-            if (request.Action is "submit" or "price") amount = request.Amount ?? 0;
+            if (request.Action != "pause") amount = request.Amount ?? 0;
             if (request.Action != "pause" && !policy.Allows(amount))
                 throw DomainException.Invalid("validation",
                     $"Choose a price from {policy.MinimumCents} to {policy.MaximumCents} USD cents with positive proceeds.");
@@ -111,16 +118,6 @@ public sealed partial class MarketStore
                 _policy.CreatorTerms, _policy.CreatorTermsUrl, seller);
             if (await authorized.ExecuteScalarAsync(ct) == null)
                 throw DomainException.Forbidden("creator-approval-required", "Confirm your seller approval and current terms.");
-            if (state == "active")
-            {
-                await using var enrolled = Sql(db, """
-                    SELECT owner_id FROM market_sellers WHERE owner_id=$1 AND country='US'
-                      AND stripe_id IS NOT NULL AND NOT suspended FOR SHARE
-                    """, owner);
-                if (await enrolled.ExecuteScalarAsync(ct) == null ||
-                    !_policy.Permits("US", "usd", Math.Max(policy.HoldDays, policy.RefundDays)))
-                    throw DomainException.Conflict("creator-unavailable", "Finish US payout enrollment before publishing.");
-            }
             if (prior == null)
             {
                 id = Guid.NewGuid();
@@ -148,7 +145,7 @@ public sealed partial class MarketStore
 
             var evidence = JsonSerializer.Serialize(new
             {
-                request.Action, request.ArtifactType, version, request.WorkspaceId, policy, state, terms = _policy.CreatorTerms
+                request.Action, request.ArtifactType, version, rating, request.WorkspaceId, policy, state, terms = _policy.CreatorTerms
             }, Json);
             await using var snapshot = Sql(db, """
                 WITH recorded AS (
@@ -161,7 +158,8 @@ public sealed partial class MarketStore
         }
         await tx.CommitAsync(ct);
         return new(id == Guid.Empty ? "" : OfferId(id), product, resource, request.Kind, state, label, amount, "usd",
-            revision, version, write ? null : prior?.Reason, policy.Commission(amount), policy, Shared: seller != owner);
+            revision, version, write ? null : prior?.Reason, policy.Commission(amount), policy, Shared: seller != owner,
+            Approved: prior?.Approved);
     }
 
     /// <summary>Whether this person is the one whom a creator's title or its tips pay.</summary>
@@ -180,7 +178,7 @@ public sealed partial class MarketStore
             throw DomainException.Conflict("sales-closed", "This product is unavailable for creator listings.");
         await using var db = await Open(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        // A price or publish operation may be committing its revision while we wait.
+        // A new price or offer may be committing its revision while we wait.
         // Read that revision in the next statement's fresh READ COMMITTED snapshot.
         await using var fence = Sql(db, """
             SELECT id FROM market_listings WHERE product=$1 AND resource=$2 AND version=$3
@@ -188,16 +186,15 @@ public sealed partial class MarketStore
             """, product, resource, version);
         await fence.ExecuteNonQueryAsync(ct);
         await using var withdraw = Sql(db, """
-            -- Serialize retries of the same notice. Fence any publish or resume
-            -- already in flight, including one whose response was lost.
+            -- Serialize retries of the same notice. Fence any offer already in flight, including one whose
+            -- response was lost. What waited for a review no longer does.
             WITH notice AS (
               INSERT INTO market_audit(actor,action,reference,note)
               VALUES($1,'creator-withdrawal',$1||':'||$2||':'||$3||':'||$4,$2)
               ON CONFLICT DO NOTHING RETURNING seq
             ), paused AS (
-              UPDATE market_listings SET state=CASE WHEN state='approved' THEN 'approved' ELSE 'paused' END,
-                updated_at=now(),revision=revision+1
-              WHERE product=$1 AND resource=$2 AND version=$3 AND state IN ('approved','active','paused')
+              UPDATE market_listings SET state='paused',updated_at=now(),revision=revision+1
+              WHERE product=$1 AND resource=$2 AND version=$3 AND state IN ('pending','active','paused')
                 AND EXISTS (SELECT FROM notice)
               RETURNING id,revision,state),
             recorded AS (

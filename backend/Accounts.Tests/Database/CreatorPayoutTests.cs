@@ -84,7 +84,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(pending.Id,resumed.Id);
         Assert.Contains("accept",resumed.Actions);
         await CreatorTest.Review(setup,"accept",work.Resource);
-        Assert.Equal("approved",(await client.PostJsonAsync(Listings+"/status",work,HttpStatusCode.OK)).Str("state"));
+        Assert.Equal("active",(await client.PostJsonAsync(Listings+"/status",work,HttpStatusCode.OK)).Str("state"));
     }
 
     [PostgresFact]
