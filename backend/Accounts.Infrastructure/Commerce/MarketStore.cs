@@ -133,6 +133,16 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5));
     }
 
+    public async Task RequireOperatorPermitAsync(string buyer, SaleOffer offer, CancellationToken ct)
+    {
+        // A deep link is never an authorization. Start from a currently eligible product action.
+        if (await Query("""
+            SELECT EXISTS(SELECT 1 FROM market_permits p JOIN "Accounts" a ON a."Sub"=p.subject
+              WHERE a."Id"=$1 AND a."DeletedAt" IS NULL AND p.product=$2 AND p.resource=$3 AND p.expires_at>now())
+            """,ct,buyer,offer.Product,offer.Resource) is not true)
+            throw DomainException.Forbidden("product-check-required","Open the offer in the product and try again.");
+    }
+
     public async Task<string> StartAsync(Guid id, string buyer, Enrolled seller, string offerId,
         OrderTerms terms, MarketplaceStripe provider, CancellationToken ct)
     {
@@ -141,12 +151,8 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
         var offer = terms.Offer;
         if (!CanSell(offer))
             throw DomainException.Conflict("sales-closed", "This instance is closed to new orders.");
-        // A deep link is never an authorization. Start from a currently eligible product action.
-        if (terms.Creator == null && offer.Kind != "tip" && await Query("""
-            SELECT EXISTS(SELECT 1 FROM market_permits p JOIN "Accounts" a ON a."Sub"=p.subject
-              WHERE a."Id"=$1 AND a."DeletedAt" IS NULL AND p.product=$2 AND p.resource=$3 AND p.expires_at>now())
-            """,ct,buyer,offer.Product,offer.Resource) is not true)
-            throw DomainException.Forbidden("product-check-required","Open the offer in the product and try again.");
+        if (terms.Creator == null && offer.Kind != "tip")
+            await RequireOperatorPermitAsync(buyer, offer, ct);
         var current = await ReserveOrder(id, buyer, seller, offerId, terms, ct);
         if (current is null)
         {

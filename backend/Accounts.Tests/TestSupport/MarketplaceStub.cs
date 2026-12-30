@@ -37,6 +37,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     /// <summary>The country of the billing address the buyer gave to Stripe.</summary>
     public string BuyerCountry { get; init; } = "US";
     public bool CanDeliver { get; set; } = true;
+    public List<(string Kind, string Resource, string Version, string Subject)> DeliveryRequests { get; } = [];
     public bool EnabledForPayouts { get; set; } = true;
     public bool FullAgreement { get; set; } = true;
     /// <summary>The next transfer happens, but its answer is lost.</summary>
@@ -101,6 +102,10 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                     Product = "ayrport", Resource = "story_one", Label = "Story", Currency = "usd", Amount = 2000,
                     CreatorSub = "sub-creator", Kind = Tip ? "tip" : Recurring ? "monthly" : "sale", Revision = 2, Enabled = true
                 };
+                o.DeliveryChecks.TryAdd("ayrport", new()
+                {
+                    Url = "https://delivery.example.test/check", Secret = new string('k', 32)
+                });
                 Policy?.Invoke(o);
                 _key = o.Live ? "rk_live_accounts" : "rk_test_accounts";
             });
@@ -119,6 +124,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             if (body.Str("product") is not ("ayrport" or "chaox") || string.IsNullOrEmpty(body.Str("subject")) ||
                 string.IsNullOrEmpty(body.Str("resource")) || string.IsNullOrEmpty(body.Str("version")))
                 throw new InvalidOperationException("Missing delivery context.");
+            DeliveryRequests.Add((body.Str("kind"), body.Str("resource"), body.Str("version"), body.Str("subject")));
             var answer = new HttpResponseMessage(CanDeliver ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
             answer.Headers.Add("X-Delivery-Check",body.Str("id"));
             return answer;

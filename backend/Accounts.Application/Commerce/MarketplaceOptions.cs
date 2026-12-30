@@ -40,6 +40,9 @@ public sealed record SaleOffer
     public int Revision { get; init; }
     public bool Enabled { get; init; }
     public bool Recurring => Kind is "monthly" or "yearly";
+
+    public bool RequiresOperatorDeliveryCheck(ProductCatalog catalog) =>
+        Kind != "tip" && catalog.Products.GetValueOrDefault(Product)?.Marketplace != null;
 }
 
 public sealed record PayoutRoute
@@ -197,6 +200,12 @@ public sealed class MarketplaceOptionsValidator(IOptions<BillingOptions> billing
             failures.Add("Marketplace:InstallationId must be the catalog's InstallationId.");
         failures.AddRange(options.Offers.Where(o => !catalog.Products.ContainsKey(o.Value.Product))
             .Select(o => $"Marketplace:Offers:{o.Key}:Product isn't in the catalog."));
+        if (options.AcceptOrders)
+            failures.AddRange(options.Offers.Values
+                .Where(o => o.Enabled && o.RequiresOperatorDeliveryCheck(catalog))
+                .Select(o => o.Product).Distinct()
+                .Where(p => options.DeliveryChecks.GetValueOrDefault(p) is not { Valid: true })
+                .Select(p => $"Marketplace:DeliveryChecks:{p} requires a valid URL and secret before accepting operator orders."));
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }

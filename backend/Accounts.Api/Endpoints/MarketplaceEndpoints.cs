@@ -309,10 +309,14 @@ public static class MarketplaceEndpoints
             throw CreatorUnavailable();
         if (seller.OwnerId == http.AccountId())
             throw DomainException.Forbidden("invalid-seller", "Choose an available offer from a different creator.");
+        var checkOperator = quote == null && offer.RequiresOperatorDeliveryCheck(catalog);
+        if (checkOperator)
+            await store.RequireOperatorPermitAsync(http.AccountId(), offer, ct);
         await provider.VerifyPlatform(ct);
         var state = await provider.SellerState(seller.StripeId,ct);
         if (!state.Eligible(policy,seller.Country,offer.Currency,days)) throw CreatorUnavailable();
-        if (quote != null) await delivery.RequireAsync(quote, http.User.Sub() ?? throw ListingRules.Changed(), ct);
+        if (quote != null || checkOperator)
+            await delivery.RequireAsync(offer, quote, http.User.Sub() ?? throw ListingRules.Changed(), ct);
         var fee = creator == null ? policy.Fee(offer) : new Accounts.Domain.Commerce.FeeSchedule(creator.Policy.BasisPoints, 0);
         var terms = new OrderTerms(offer,new FeeSnapshot(fee.BasisPoints,fee.Minimum),creator?.Policy.RefundDays ?? policy.RefundDays,
             seller.StripeId,seller.Country,policy.InstallationId,policy.Live,app.Value.BuildUrl("marketplace"),

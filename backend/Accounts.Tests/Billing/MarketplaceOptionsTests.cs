@@ -1,3 +1,6 @@
+using Accounts.Api.Startup;
+using Accounts.Application.Billing;
+using Accounts.Application.Catalog;
 using Accounts.Application.Commerce;
 using Accounts.Infrastructure.Stripe;
 using Accounts.Tests.TestSupport;
@@ -33,6 +36,32 @@ public sealed class MarketplaceOptionsTests
 
     [Fact]
     public void A_complete_configuration_has_no_problems() => Configured().Problems().Should().BeEmpty();
+
+    [Theory]
+    [InlineData("ayrport", "sale", true)]
+    [InlineData("ayrport", "monthly", true)]
+    [InlineData("ayrport", "yearly", true)]
+    [InlineData("ayrport", "tip", false)]
+    [InlineData("chaox", "sale", false)]
+    public void Operator_purchases_require_delivery_for_products_with_marketplace_items(
+        string product, string kind, bool required)
+    {
+        var catalog = new CatalogOptions();
+        CatalogFile.LoadInto(catalog, AccountsApiFactory.CatalogPath);
+        var validator = new MarketplaceOptionsValidator(
+            Options.Create(new BillingOptions { Provider = BillingProvider.Stripe }), new ProductCatalog(catalog));
+        var options = Configured();
+        options.Offers["story"] = options.Offers["story"] with { Product = product, Kind = kind };
+        options.TipFees["usd"] = new(0, 0);
+
+        validator.Validate(null, options).Succeeded.Should().BeTrue(); // Orders paused.
+        options.AcceptOrders = true;
+        validator.Validate(null, options).Failed.Should().Be(required);
+        options.DeliveryChecks[product] = new() { Url = "https://delivery.example.test/check" };
+        validator.Validate(null, options).Failed.Should().Be(required);
+        options.DeliveryChecks[product] = new() { Url = "https://delivery.example.test/check", Secret = new string('k', 32) };
+        validator.Validate(null, options).Succeeded.Should().BeTrue();
+    }
 
     public static TheoryData<string, Action<MarketplaceOptions>> Mistakes => new()
     {

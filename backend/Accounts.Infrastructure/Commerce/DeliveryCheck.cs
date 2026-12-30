@@ -13,16 +13,19 @@ public sealed class DeliveryCheck(IHttpClientFactory clients, IOptions<Marketpla
 {
     public const string Client = "marketplace-delivery";
 
-    public async Task RequireAsync(MarketStore.CreatorQuote quote, string buyer, CancellationToken ct)
+    /// <summary>Operator sales address a stable resource or pass. Only the product can resolve
+    /// its current contents. A direct purchase by offer ID gets the same check as a storefront link.</summary>
+    public async Task RequireAsync(SaleOffer offer, MarketStore.CreatorQuote? quote, string buyer, CancellationToken ct)
     {
-        var offer = quote.Offer;
-        if (options.Value.DeliveryChecks.TryGetValue(offer.Product, out var check) && check.Valid)
+        var check = options.Value.DeliveryChecks.GetValueOrDefault(offer.Product);
+        if (check is { Valid: true })
         {
             // Use only an operator-pinned TLS endpoint. No redirects, cookies or user access tokens.
             var id = Guid.NewGuid().ToString("N");
             using var request = new HttpRequestMessage(HttpMethod.Post, check.Url)
             {
-                Content = JsonContent.Create(new DeliveryCheckRequest(id, offer.Product, offer.Resource, offer.Kind, quote.Terms.Version, buyer))
+                Content = JsonContent.Create(new DeliveryCheckRequest(id, offer.Product, offer.Resource,
+                    quote is null ? "sale" : offer.Kind, quote is null ? "operator-v1" : quote.Terms.Version, buyer))
             };
             request.Headers.Add(DeliveryCheckRequest.KeyHeader, check.Secret);
             try

@@ -39,6 +39,16 @@ Workspace capabilities, product roles, plan usage and reservations still apply. 
 
 Select `sale`, `monthly`, `yearly` or `tip`. Tips need no prior product check and never unlock anything. Use Stripe integer minor units, set a positive purchase minimum, and increment the offer revision for a new quote. Retire offers by disabling new purchases. Existing orders snapshot the price, fee, tax setting, recipient, currency, bank currency, refund window and installation. The same customer may have a workspace subscription and a separate creator membership.
 
+## Check product delivery
+
+Before enabling `AcceptOrders`, configure a delivery check for each product instance whose catalog descriptor declares `marketplace.items` and has an enabled operator offer of kind `sale`, `monthly` or `yearly`. This includes Ayrport titles and passes even when creator listings are off. If you supply custom product descriptors, retain the product’s `marketplace.items` declaration so Accounts can enforce delivery checks. Accounts rejects missing or invalid settings at startup. Keep the key outside the marketplace JSON and rendered files.
+
+For example, set `Marketplace__DeliveryChecks__ayrport__Url` to the protected Ayrport endpoint such as `https://ayrport.internal/api/commerce/delivery-check`. Supply the same random secret through `Marketplace__DeliveryChecks__ayrport__Secret` in Accounts and `Commerce__DeliveryCheckKey` in Ayrport. Replace `ayrport` with your instance key. Follow the [private endpoint and secret setup](creator-marketplace.md#recheck-delivery-before-a-checkout) and verify connectivity before accepting orders.
+
+Accounts requires a recent product permit for that buyer and resource before contacting the product. It rechecks delivery before opening or resuming checkout, including direct requests using an offer ID. Operator checks carry the buyer's subject, the exact configured resource key, kind `sale` and version `operator-v1`. The product checks the current contents of that resource. A rejection, an eight-second timeout or a mismatched receipt stops checkout. The offer's billing interval remains unchanged. Creator listings use their reviewed version. Operator tips, automatic renewals and workspace subscriptions are unaffected.
+
+A check cannot cancel an already open Stripe session. If the product becomes unavailable afterward, pause the offer, reconcile in-flight orders and restore access or refund the buyer.
+
 ## Money and geography
 
 The sale and tip schedules have separate percentage rates in basis points and optional minimum fees per currency. Round half units away from zero. For a USD 20 pre-tax sale with 1,000 basis points and a USD 0.50 fee floor, the creator receives USD 18 and the operator retains USD 2 before expenses. A zero-fee USD 5 tip gives the creator USD 5. The operator absorbs Stripe costs even if that makes its net negative. Check small transactions against the actual provider fee schedule.

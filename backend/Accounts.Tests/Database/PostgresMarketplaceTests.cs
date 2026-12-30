@@ -38,6 +38,30 @@ public partial class PostgresMarketplaceTests
         return buyer;
     }
 
+    [PostgresFact]
+    public async Task A_direct_operator_sale_rechecks_delivery_even_when_resuming_an_existing_checkout()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { CanDeliver = false, Open = true };
+        await using var setup = stub.Start(db);
+        var seller = new TestUser(setup.Factory, "Creator");
+        await seller.Client.PostJsonAsync(Market + "/enroll", new { country = "US" }, HttpStatusCode.OK);
+        var buyer = new TestUser(setup.Factory, "Buyer");
+        await buyer.MeAsync();
+        (await Granted(setup, buyer.Sub)).Should().BeFalse(); // Cached quote from before withdrawal.
+        var body = new { offer = "story", revision = 2, attempt = stub.Order };
+        await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.Conflict);
+        stub.Calls.Should().NotContain(c => c.Path == "/v1/checkout/sessions");
+        stub.DeliveryRequests.Single().Should().Be(("sale", "story_one", "operator-v1", buyer.Sub));
+
+        stub.CanDeliver = true;
+        await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.OK);
+        stub.CanDeliver = false;
+        await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.Conflict);
+        stub.DeliveryRequests.Should().HaveCount(3);
+        stub.Calls.Count(c => c.Path == "/v1/checkout/sessions").Should().Be(1);
+    }
+
     private static Task<bool> Process(BillingSetup setup) =>
         setup.Factory.WithScopeAsync<bool>(sp => sp.GetRequiredService<MarketStore>()
             .ProcessAsync(sp.GetRequiredService<MarketplaceStripe>(), CancellationToken.None));
@@ -136,6 +160,7 @@ public partial class PostgresMarketplaceTests
         (await Granted(setup)).Should().BeFalse();
         await db.ScalarAsync("UPDATE market_permits SET expires_at=now()-interval '1 minute'");
         await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.Forbidden);
+        stub.DeliveryRequests.Should().BeEmpty();
         stub.Calls.Should().NotContain(c => c.Path == "/v1/checkout/sessions");
         (await db.ScalarAsync("SELECT count(*) FROM market_orders")).Should().Be(0);
         (await Granted(setup)).Should().BeFalse();
@@ -701,6 +726,7 @@ public partial class PostgresMarketplaceTests
         using var stub = new MarketplaceStub { Recurring = true };
         await using var setup = stub.Start(db);
         var buyer = await Purchase(setup, stub);
+        stub.DeliveryRequests.Single().Should().Be(("sale", "story_one", "operator-v1", buyer.Sub));
         var invoice = new
         {
             id = "in_story", @object = "invoice",
@@ -868,6 +894,7 @@ public partial class PostgresMarketplaceTests
         using var stub = new MarketplaceStub { Tip = true, SellerCountry = "CA", BankCurrency = "cad" };
         await using var setup = stub.Start(db);
         await Purchase(setup,stub);
+        stub.DeliveryRequests.Should().BeEmpty();
         await Pay(setup,stub);
         (await Granted(setup)).Should().BeFalse();
         (await db.ScalarAsync("SELECT count(*) FROM market_permits")).Should().Be(0);
