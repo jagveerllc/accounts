@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using Accounts.Application.ClaimSync;
 using Accounts.Application.Joining;
+using Accounts.Infrastructure.Persistence;
 using Accounts.Tests.TestSupport;
 using FluentAssertions;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Accounts.Tests.Database;
@@ -12,6 +16,52 @@ namespace Accounts.Tests.Database;
 /// <summary>Joining a Team by email domain and invite link on PostgreSQL. Needs <c>ACCOUNTS_TEST_POSTGRES</c>.</summary>
 public class PostgresJoiningTests
 {
+    [PostgresFact]
+    public async Task A_join_in_progress_respects_a_link_renewal_or_revocation()
+    {
+        await using var database = TemporaryDatabase.Create();
+        var reads = new AfterLinkRead();
+        await using var factory = new AccountsApiFactory(postgresConnectionString: database.ConnectionString,
+            configureServices: services => services.ConfigureDbContext<AccountsDbContext>(options => options.AddInterceptors(reads)));
+        var owner = new TestUser(factory, "Owner");
+        var joiner = new TestUser(factory, "Bob");
+        var team = (await owner.CreateTeamAsync("Acme", "acme")).Str("id");
+        var links = $"/api/workspaces/{team}/invite-links";
+        foreach (var renew in new[] { true, false })
+        {
+            var created = await owner.Client.PostJsonAsync(links, new { maxUses = 1 }, HttpStatusCode.Created);
+            var link = $"{links}/{created.GetProperty("link").Str("id")}";
+            var token = new Uri(created.Str("url")).AbsolutePath["/join/".Length..];
+            reads.Once = async () =>
+            {
+                if (renew)
+                    await owner.Client.PostJsonAsync(link + "/renew", new { maxUses = 1 }, HttpStatusCode.OK);
+                else
+                    await owner.Client.DeleteAsync(link, HttpStatusCode.NoContent);
+            };
+            var response = await joiner.Client.PostJsonAsync("/api/invite-links/join", new { token },
+                renew ? HttpStatusCode.NotFound : HttpStatusCode.Conflict);
+            response.Code().Should().Be(renew ? "invite-link-not-found" : "invite-link-revoked");
+        }
+        (await owner.Client.GetJsonAsync($"/api/workspaces/{team}/members")).GetArrayLength().Should().Be(1);
+    }
+
+    private sealed class AfterLinkRead : DbCommandInterceptor
+    {
+        public Func<Task>? Once { get; set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Once is { } action && eventData.CommandSource == CommandSource.LinqQuery && command.CommandText.Contains("InviteLinks"))
+            {
+                Once = null;
+                await action();
+            }
+            return result;
+        }
+    }
+
     [PostgresFact]
     public async Task DomainsLinksAndPruning_OnPostgres()
     {
