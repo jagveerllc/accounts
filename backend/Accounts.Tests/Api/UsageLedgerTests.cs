@@ -145,7 +145,7 @@ public class UsageLedgerTests
         problem.Str("title").Should().Be("Usage limit reached");
         problem.Str("type").Should().Be("usage-limit");
         problem.GetProperty("links").Str("usage").Should().Be($"http://localhost:8300/w/{s.WorkspaceId}/usage?product=chaox");
-        problem.GetProperty("links").Str("upgrade").Should().Be($"http://localhost:8300/w/{s.WorkspaceId}/billing?product=chaox");
+        problem.GetProperty("links").Str("upgrade").Should().Be($"http://localhost:8300/w/{s.WorkspaceId}/plans?product=chaox");
         problem.Str("availableUsd").Should().Be("0.250000");
         problem.Str("requestedUsd").Should().Be("0.500000");
     }

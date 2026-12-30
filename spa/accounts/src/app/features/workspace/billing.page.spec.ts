@@ -1,273 +1,125 @@
-import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { provideTestAppConfig } from '@/core/config/app-config.testing';
 import { formatDate } from '@jagveerllc/platform/i18n';
-import { AccountsApi } from '@/core/services/accounts-api';
-import {
-  Billing,
-  Plan,
-  PlanChangePreview,
-  Subscription,
-  Workspace,
-  WorkspaceRole,
-} from '@/core/services/api.types';
-import { testPrice, testPricing } from '@/core/services/pricing.testing';
+import { Billing, Subscription, WorkspaceRole } from '@/core/services/api.types';
 import { BillingPage } from './billing.page';
-import { OfferPicker } from '../billing/offer-picker';
-import { CurrentWorkspace } from './current-workspace';
-
-const PERIOD_END = '2026-12-01T00:00:00Z';
-
-const workspace = (role: WorkspaceRole): Workspace => ({
-  id: 'ws_1',
-  slug: 'acme',
-  name: 'Acme',
-  kind: 'team',
-  role,
-  memberCount: 2,
-  agentCount: 0,
-  createdAt: '2026-11-01T00:00:00Z',
-  permissions: {
-    canRename: role === 'owner',
-    canManageMembers: role === 'owner',
-    canDelete: role === 'owner',
-    canTransferOwnership: role === 'owner',
-    canLeave: true,
-  },
-});
-
-const plan: Plan = {
-  label: 'Team · Chaox · Monthly',
-  tier: 'team',
-  allApps: false,
-  products: ['chaox'],
-  interval: 'monthly',
-  seats: 2,
-  items: [],
-  includedUsageUsd: '20.000000',
-};
-
-/** A Team subscription set to cancel at its period end: running until then. */
-const cancelling: Subscription = {
-  status: 'active',
-  entitled: true,
+import {
+  PERIOD_END,
+  active,
+  billing,
+  cancelling,
+  deleted,
+  lapsed,
   plan,
-  currentPeriodStart: '2026-11-01T00:00:00Z',
-  currentPeriodEnd: PERIOD_END,
-  cancelAtPeriodEnd: true,
-  pastDue: false,
-  graceEndsAt: null,
-  pending: null,
-  pendingEffectiveAt: null,
-  retained: null,
-  retainedUntil: null,
-  ended: false,
-  endedAt: null,
-};
+  refusal,
+  renderPage,
+} from './billing.testing';
 
-/** Past the period end, before Stripe's deletion event: Stripe's status still says active. */
-const lapsed: Subscription = { ...cancelling, entitled: false, ended: true, endedAt: PERIOD_END };
+const render = (state: Billing, role?: WorkspaceRole, query?: Record<string, string>) =>
+  renderPage(BillingPage, state, role, query);
 
-/** After Stripe's deletion event. */
-const deleted: Subscription = { ...lapsed, status: 'canceled' };
-
-const billing = (subscription: Subscription | null, role: WorkspaceRole = 'owner'): Billing => {
-  const running = !!subscription?.entitled;
-  const owner = role === 'owner';
-  return {
-    workspaceId: 'ws_1',
-    kind: 'team',
-    enabled: true,
-    tier: 'team',
-    permissions: {
-      canManage: owner,
-      canAddSeats: owner || role === 'admin',
-      canViewInvoices: owner || role === 'admin',
-      canBuyCredit: running && (owner || role === 'admin'),
-      canSetSpendLimit: running && (owner || role === 'admin'),
-    },
-    subscription,
-    onDemand: {
-      available: running,
-      enabled: false,
-      spendLimitUsd: '0.000000',
-      billedUsd: '0.000000',
-    },
-    creditUsd: '0.000000',
-    includedUsageUsd: running ? '20.000000' : '0.000000',
-    billableMembers: 2,
-    hasCustomer: true,
-    contactUrl: null,
-    duplicateSubscription: null,
-  };
-};
-
-const pricing = testPricing({
-  products: [
-    { key: 'chaox', name: 'Chaox' },
-    { key: 'arxtic', name: 'Arxtic' },
-  ],
-  plans: ['chaox', 'arxtic'].map((product) =>
-    testPrice({ product, tier: 'team', unitAmount: '30.00' })
-  ),
-});
-
-const invoices = [
-  {
-    id: 'in_2',
-    number: 'INV-0002',
-    status: 'open',
-    total: '30.00',
-    amountDue: '30.00',
-    amountPaid: '0.00',
-    currency: 'usd',
-    created: '2026-11-01T00:00:00Z',
-    hostedUrl: 'https://invoice.stripe.com/i/2',
-    pdfUrl: null,
-  },
-  {
-    id: 'in_1',
-    number: 'INV-0001',
-    status: 'paid',
-    total: '60.00',
+describe('BillingPage, the next payment', () => {
+  const invoice = {
+    exists: true,
     amountDue: '60.00',
-    amountPaid: '60.00',
     currency: 'usd',
-    created: '2026-10-01T00:00:00Z',
-    hostedUrl: 'https://invoice.stripe.com/i/1',
-    pdfUrl: 'https://pay.stripe.com/1.pdf',
-  },
-];
-
-/** The test page itself: jsdom follows only a changed fragment. */
-const STRIPE = `${location.origin}${location.pathname}#stripe`;
-
-function fakeApi(state: Billing) {
-  return {
-    invoices: vi.fn(() =>
-      of({ invoices, customer: { name: 'Acme Labs', email: 'billing@acme.test' } })
-    ),
-    billing: vi.fn(() => of(state)),
-    pricing: vi.fn(() => of(pricing)),
-    upcomingInvoice: vi.fn(() =>
-      of({ exists: false, amountDue: null, currency: 'usd', nextPaymentAt: null, lines: [] })
-    ),
-    resumeSubscription: vi.fn(() => of(state)),
-    cancelSubscription: vi.fn(() => of(state)),
-    setOnDemand: vi.fn(() => of(state)),
-    portal: vi.fn(() => of({ url: STRIPE })),
-    changePlan: vi.fn(() => of(state)),
-    previewPlanChange: vi.fn(() =>
-      of<PlanChangePreview>({
-        when: 'none',
-        target: null,
-        amountDueNow: null,
-        nextInvoice: null,
-        currency: 'usd',
-        effectiveAt: null,
-        proration: null,
-        previewRevision: 'quote',
-      })
-    ),
+    nextPaymentAt: '2026-12-02T00:00:00Z',
+    lines: [],
   };
-}
 
-async function render(
-  state: Billing,
-  role: WorkspaceRole = 'owner',
-  query: Record<string, string> = {}
-) {
-  const api = fakeApi(state);
-  TestBed.configureTestingModule({
-    imports: [BillingPage],
-    providers: [
-      provideRouter([]),
-      provideTestAppConfig({ billing: true }),
-      CurrentWorkspace,
-      { provide: AccountsApi, useValue: api },
-      {
-        provide: ActivatedRoute,
-        useValue: { snapshot: { queryParamMap: convertToParamMap(query) } },
-      },
-    ],
-  });
-  TestBed.inject(CurrentWorkspace).set(workspace(role));
-  const fixture = TestBed.createComponent(BillingPage);
-  fixture.detectChanges();
-  await fixture.whenStable();
-  fixture.detectChanges();
-  const el = fixture.nativeElement as HTMLElement;
-  const testId = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
-  const text = (id: string) => testId(id)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
-  const settle = async () => {
-    fixture.detectChanges();
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
-  };
-  /** Presses the button with these words. */
-  const press = async (words: string) => {
-    const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === words);
-    expect(button, words).toBeDefined();
-    button!.click();
+  it('says how much is charged when and for what, and leads to the plans', async () => {
+    const { api, fixture, settle, text } = await render(active);
+    expect(text('next-payment')).toBe(
+      `Team · Chaox · Monthly renews on ${formatDate(PERIOD_END)}.`
+    );
+    expect(text('see-plans')).toBe('Change the plan');
+    api.upcomingInvoice.mockReturnValue(of(invoice) as never);
+    fixture.componentInstance.upcoming.reload();
     await settle();
-  };
-  return { fixture, el, api, testId, text, settle, press };
-}
+    expect(text('next-invoice')).toBe('$60.00');
+    expect(text('next-payment')).toBe(
+      `On ${formatDate(invoice.nextPaymentAt)}, for Team · Chaox · Monthly.`
+    );
+  });
+
+  it('names the plan that the workspace changes to at the renewal', async () => {
+    const pending = { ...plan, label: 'Team · All Apps · Monthly' };
+    const { text } = await render(
+      billing({ ...active.subscription!, pending, pendingEffectiveAt: PERIOD_END })
+    );
+    expect(text('next-payment')).toContain('Team · All Apps · Monthly renews on');
+  });
+
+  it('shows no amount beside an unpaid invoice, whose amount is another one', async () => {
+    const unpaid = { ...active.subscription!, status: 'past_due' as const, pastDue: true };
+    const { api, fixture, settle, testId, text } = await render(billing(unpaid));
+    api.upcomingInvoice.mockReturnValue(of(invoice) as never);
+    fixture.componentInstance.upcoming.reload();
+    await settle();
+    expect(testId('next-invoice')).toBeNull();
+    expect(text('next-payment')).toBe('Team · Chaox · Monthly: an invoice is unpaid.');
+  });
+
+  it('has nothing of the plans on it, on Free either', async () => {
+    for (const [state, link] of [
+      [active, 'Change the plan'],
+      [billing(null), 'Compare plans'],
+      [billing(null, 'member'), 'See the plan'],
+      [billing(cancelling), 'See the plan'],
+    ] as const) {
+      TestBed.resetTestingModule();
+      const { testId, text } = await render(state);
+      expect(text('see-plans')).toBe(link);
+      expect(testId('pricing-table')).toBeNull();
+      expect(testId('plan-label')).toBeNull();
+    }
+  });
+});
 
 describe('BillingPage, a cancelled plan', () => {
-  it('before the period end: the plan runs, ends on that date, and Owners can resume it', async () => {
-    const { el, api, testId, text } = await render(billing(cancelling));
-
-    expect(text('plan-label')).toBe('Team · Chaox · Monthly');
-    expect(text('status')).toBe('Active');
-    expect(el.textContent).toContain('Ends on');
-    expect(text('cancelling')).toContain(
-      `The subscription ends on ${formatDate(PERIOD_END)}; then this workspace is on Free.`
+  it('before the period end says when it ends, and Owners can resume it', async () => {
+    const { api, testId, text } = await render(billing(cancelling));
+    expect(text('next-payment')).toBe(
+      `Team · Chaox · Monthly ends on ${formatDate(PERIOD_END)}. Nothing is charged for it after that.`
     );
-    expect(testId('ended')).toBeNull();
-    expect(testId('pricing-table')).toBeNull();
-    expect(el.querySelector('#change-title')).not.toBeNull();
-
+    expect(text('cancelling')).toContain(`It ends on ${formatDate(PERIOD_END)};`);
+    expect(testId('cancel-subscription')).toBeNull();
     testId('resume')!.click();
     expect(api.resumeSubscription).toHaveBeenCalledWith('ws_1');
   });
 
-  for (const [name, subscription] of [
-    ['after the period end, before Stripe deletes it', lapsed],
-    ['once Stripe has deleted it', deleted],
-  ] as const) {
-    it(`${name}: says it ended and the workspace is on Free, with no Resume, and offers the plans`, async () => {
-      const { el, testId, text } = await render(billing(subscription));
-
-      expect(text('plan-label')).toBe('Free');
-      expect(text('status')).toBe('Ended');
-      expect(text('ended')).toBe(
-        `The subscription to Team · Chaox · Monthly ended on ${formatDate(PERIOD_END)}; this workspace is on Free.`
-      );
-      expect(el.textContent).toContain('No included usage. Choose a plan below.');
+  it('can’t be resumed once it has ended, nor by a Member', async () => {
+    for (const state of [
+      billing(lapsed),
+      billing(deleted),
+      billing(lapsed, 'member'),
+      billing(cancelling, 'member'),
+    ]) {
+      TestBed.resetTestingModule();
+      const { testId } = await render(state);
       expect(testId('resume')).toBeNull();
-      expect(testId('cancelling')).toBeNull();
-      expect(el.textContent).not.toContain('Active');
-      expect(el.textContent).not.toContain('Ends on');
-      expect(el.textContent).not.toContain('then this workspace is on Free');
-      // Subscribing again is a new checkout; nothing changes or cancels the old subscription.
-      expect(testId('pricing-table')).not.toBeNull();
-      expect(el.querySelector('#choose-title')).not.toBeNull();
-      expect(el.querySelector('#change-title')).toBeNull();
       expect(testId('cancel-subscription')).toBeNull();
-    });
-  }
+    }
+  });
 
-  it('after the period end, tells Members to ask an Owner, with neither Resume nor the plans', async () => {
-    const { el, testId, text } = await render(billing(lapsed, 'member'), 'member');
+  it('identifies the team by slug before cancellation, and says why it was refused', async () => {
+    const { el, api, press, settle } = await render(active);
+    api.cancelSubscription.mockReturnValueOnce(refusal('billing-busy'));
+    await press('Cancel at the period end');
+    const dialog = () => el.querySelector('[role=alertdialog]');
+    expect(dialog()?.textContent).toContain('Acme (acme)');
 
-    expect(text('plan-label')).toBe('Free');
-    expect(text('ended')).toContain('ended on');
-    expect(el.textContent).toContain('No included usage. Ask an Owner to choose a plan.');
-    expect(testId('resume')).toBeNull();
-    expect(testId('pricing-table')).toBeNull();
+    const confirm = () =>
+      [...dialog()!.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Cancel at the period end')
+      )!;
+    confirm().click();
+    await settle();
+    expect(dialog()?.textContent).toContain('Refused: billing-busy.');
+    await press('Keep the plan');
+    expect(api.cancelSubscription).toHaveBeenCalledWith('ws_1');
+    expect(dialog()).toBeNull();
   });
 
   it('before the period end shows on-demand usage; after it, says nothing of it, even if it was on', async () => {
@@ -295,179 +147,11 @@ describe('BillingPage, a cancelled plan', () => {
     );
 
     expect(testId('past-due')).toBeNull();
-    expect(text('plan-label')).toBe('Free');
-  });
-
-  it('after the period end, opens no plan change for ?add= (a new checkout is the way back)', async () => {
-    const { api, testId } = await render(billing(lapsed), 'owner', { add: 'arxtic' });
-
-    expect(api.previewPlanChange).not.toHaveBeenCalled();
-    expect(testId('proposal')).toBeNull();
-  });
-});
-
-describe('BillingPage plan changes', () => {
-  const quote: PlanChangePreview = {
-    when: 'now',
-    target: null,
-    amountDueNow: '285.00',
-    proration: '-15.00',
-    nextInvoice: null,
-    currency: 'usd',
-    effectiveAt: null,
-    previewRevision: 'invoice-quote',
-  };
-
-  const active = billing({ ...cancelling, cancelAtPeriodEnd: false });
-  const refusal = (code: string, status = 409) =>
-    throwError(
-      () => new HttpErrorResponse({ status, error: { code, detail: `Refused: ${code}.` } })
-    );
-
-  it('identifies the team by slug before cancellation, and says why it was refused', async () => {
-    const { el, api, press, settle } = await render(active);
-    api.cancelSubscription.mockReturnValueOnce(refusal('billing-busy'));
-    await press('Cancel at the period end');
-    const dialog = () => el.querySelector('[role=alertdialog]');
-    expect(dialog()?.textContent).toContain('Acme (acme)');
-
-    const confirm = () =>
-      [...dialog()!.querySelectorAll('button')].find((b) =>
-        b.textContent?.includes('Cancel at the period end')
-      )!;
-    confirm().click();
-    await settle();
-    expect(dialog()?.textContent).toContain('Refused: billing-busy.');
-    await press('Keep the plan');
-    expect(api.cancelSubscription).toHaveBeenCalledWith('ws_1');
-    expect(dialog()).toBeNull();
-  });
-
-  it('distinguishes the invoice total from the proration and applies exactly that quote', async () => {
-    const { api, testId, text, press } = await render(active);
-    api.previewPlanChange.mockReturnValue(of(quote));
-    api.changePlan.mockReturnValue(of({ ...active, billableMembers: 3 }));
-    await press('Add Arxtic');
-    expect(text('due-now')).toBe('$285.00');
-    expect(text('prorated')).toContain('15.00');
-    expect(text('proposal')).toContain('Acme (acme)');
-
-    await press('Confirm');
-    const request = { products: ['arxtic', 'chaox'], interval: 'monthly', seats: 2 };
-    expect(api.changePlan).toHaveBeenCalledExactlyOnceWith('ws_1', request, 'invoice-quote');
-    expect(testId('proposal')).toBeNull();
-    // The answer is the billing the page shows: only what follows from it is read again.
-    expect(text('seats')).toBe('3 of 2 used');
-    expect(api.billing).toHaveBeenCalledTimes(1);
-    expect(api.invoices).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(['stale-preview', 'stale-catalog', 'payment-failed'])(
-    'quotes a change again after %s, and accepts only the new quote',
-    async (code) => {
-      const { api, text, press } = await render(active);
-      api.previewPlanChange.mockReturnValueOnce(of(quote));
-      api.previewPlanChange.mockReturnValue(
-        of({ ...quote, amountDueNow: '290.00', previewRevision: 'new-quote' })
-      );
-      api.changePlan.mockReturnValueOnce(refusal(code));
-      await press('Add Arxtic');
-      await press('Confirm');
-      expect(text('proposal')).toContain(`Refused: ${code}.`);
-      expect(text('due-now')).toBe('$290.00');
-      expect(api.pricing).toHaveBeenCalledTimes(2);
-      expect(api.billing).toHaveBeenCalledTimes(2);
-
-      await press('Confirm');
-      expect(api.changePlan).toHaveBeenCalledTimes(2);
-      expect(api.changePlan).toHaveBeenLastCalledWith('ws_1', expect.anything(), 'new-quote');
-    }
-  );
-
-  it('says why a change has no price, and asks again on request', async () => {
-    const { api, testId, text, press } = await render(active);
-    api.previewPlanChange.mockReturnValueOnce(refusal('stale-catalog'));
-    api.previewPlanChange.mockReturnValue(of(quote));
-    await press('Add Arxtic');
-    expect(text('proposal')).toContain('Refused: stale-catalog.');
-    expect(testId('confirm-change')).toBeNull();
-    await press('Try again');
-    expect(text('due-now')).toBe('$285.00');
-  });
-
-  it('blocks an immediate purchase without a total', async () => {
-    const { api, testId, text, press } = await render(active);
-    api.previewPlanChange.mockReturnValue(of({ ...quote, amountDueNow: null }));
-    await press('Add Arxtic');
-    expect(text('proposal')).toContain('The price could not be confirmed.');
-    expect(testId('confirm-change')).toBeNull();
-  });
-
-  it("opens the review an app's link asks for, once", async () => {
-    const { api, testId, press } = await render(active, 'owner', { add: 'arxtic' });
-    expect(testId('proposal')?.textContent).toContain('Add Arxtic');
-    await press('Cancel');
-    expect(testId('proposal')).toBeNull();
-    expect(api.previewPlanChange).toHaveBeenCalledTimes(1);
-  });
-
-  it('takes only seats this person can ask for', async () => {
-    const { el, settle } = await render(
-      {
-        ...active,
-        permissions: { ...active.permissions, canManage: false },
-      },
-      'admin'
-    );
-    const input = el.querySelector<HTMLInputElement>('#seats-input')!;
-    const button = input.closest('form')!.querySelector('button')!;
-    for (const [seats, allowed] of [
-      ['2', false],
-      ['1', false],
-      ['2.5', false],
-      ['', false],
-      ['3', true],
-    ] as const) {
-      input.value = seats;
-      input.dispatchEvent(new Event('input'));
-      await settle();
-      expect(button.disabled, seats).toBe(!allowed);
-    }
-  });
-
-  it('keeps retired prices visible until the owner chooses an explicit replacement', async () => {
-    const old = { ...pricing.plans[0], lookupKey: 'old', retired: true, available: false };
-    const { fixture, el, api, settle } = await render({
-      ...active,
-      subscription: {
-        ...active.subscription!,
-        plan: { ...plan, items: [{ ...old, quantity: 2 }] },
-      },
-    });
-    const page = fixture.componentInstance;
-    page.pricing.set({ ...pricing, plans: [old, ...pricing.plans], catalogRevision: 'r3' });
-    await settle();
-    expect(el.textContent).toContain('no longer sold');
-    el.querySelector<HTMLInputElement>('[data-offer="chaox_team_monthly"]')!.click();
-    await settle();
-    const review = el.querySelector<HTMLButtonElement>('[data-testid="review-offers"]')!;
-    expect(review.disabled).toBe(true);
-    el.querySelector<HTMLButtonElement>('app-offer-picker .notice button')!.click();
-    await settle();
-    review.click();
-    await settle();
-    expect(api.previewPlanChange).toHaveBeenCalledWith('ws_1', {
-      lookupKeys: ['chaox_team_monthly'],
-      catalogRevision: 'r3',
-      interval: 'monthly',
-      seats: 2,
-    });
+    expect(text('next-payment')).toBe('Nothing to pay. This workspace is on Free.');
   });
 });
 
 describe('BillingPage on-demand usage', () => {
-  const active = billing({ ...cancelling, cancelAtPeriodEnd: false });
-
   async function edit(el: HTMLElement, settle: () => Promise<void>, limit: string) {
     const toggle = el.querySelector<HTMLInputElement>('#on-demand')!;
     if (!toggle.checked) toggle.click();
@@ -564,46 +248,22 @@ describe('BillingPage invoices', () => {
 });
 
 describe('BillingPage after a payment', () => {
-  const active = billing({ ...cancelling, cancelAtPeriodEnd: false });
-
   beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
   afterEach(() => void vi.useRealTimers());
 
-  it('waits for the credit without losing form edits', async () => {
+  it('waits for the credit, then reads the invoices again, without losing form edits', async () => {
     const { fixture, el, api, text } = await render(active, 'owner', { credit: 'success' });
-    const seats = el.querySelector<HTMLInputElement>('#seats-input')!;
-    seats.value = '9';
-    seats.dispatchEvent(new Event('input'));
+    const limit = el.querySelector<HTMLInputElement>('#spend-limit')!;
+    limit.value = '9';
+    limit.dispatchEvent(new Event('input'));
     api.billing.mockReturnValue(of({ ...active, creditUsd: '15.00' }));
     await vi.advanceTimersByTimeAsync(2000);
     fixture.detectChanges();
     expect(text('credit')).toBe('$15.00');
-    expect(seats.value).toBe('9');
+    expect(limit.value).toBe('9');
+    expect(api.invoices).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(api.billing).toHaveBeenCalledTimes(2);
-  });
-
-  it('says when the plan is active, with its first invoice, and stops asking after five minutes', async () => {
-    const { fixture, api, text } = await render(billing(null), 'owner', { checkout: 'success' });
-    expect(text('billing-notice')).toContain('as soon as Stripe confirms it');
-    api.billing.mockReturnValue(of(active));
-    await vi.advanceTimersByTimeAsync(2000);
-    fixture.detectChanges();
-    expect(text('billing-notice')).toBe('Payment received. The plan is active.');
-    expect(api.invoices).toHaveBeenCalledTimes(2);
-
-    TestBed.resetTestingModule();
-    const late = await render(billing(null), 'owner', { checkout: 'success' });
-    const pass = async (seconds: number) => {
-      for (let i = 0; i < seconds; i++) {
-        await vi.advanceTimersByTimeAsync(1000);
-        late.fixture.detectChanges();
-      }
-    };
-    await pass(12);
-    expect(late.api.billing).toHaveBeenCalledTimes(6);
-    await pass(600);
-    expect(late.api.billing).toHaveBeenCalledTimes(16);
   });
 });
 
@@ -627,7 +287,7 @@ it('goes to Stripe for payment methods, and says so when Stripe can’t be reach
   await settle();
   expect(testId('portal')).toHaveProperty('disabled', false);
   history.replaceState(null, '', location.pathname);
-  expect(el.querySelector('app-payments-section [role=alert]')).toBeNull();
+  expect(el.querySelector('app-next-payment-section [role=alert]')).toBeNull();
 });
 
 it('shows what could not be loaded, and loads it again', async () => {
@@ -637,70 +297,12 @@ it('shows what could not be loaded, and loads it again', async () => {
   fixture.componentInstance.invoices.reload();
   await settle();
   expect(el.textContent).toContain('We couldn’t load the invoices.');
-  expect(el.querySelector('[data-testid=plan-label]')).not.toBeNull();
+  expect(el.querySelector('[data-testid=next-payment]')).not.toBeNull();
 
   api.billing.mockReturnValueOnce(broken as never);
   fixture.componentInstance.billing.reload();
   await settle();
   expect(el.textContent).toContain('We couldn’t load this workspace’s billing.');
   await press('Try again');
-  expect(el.querySelector('[data-testid=plan-label]')).not.toBeNull();
-});
-
-it('says what Free includes in a Personal workspace', async () => {
-  const { text } = await render({
-    ...billing(null),
-    kind: 'personal',
-    tier: 'pro',
-    includedUsageUsd: '5.000000',
-  });
-  expect(text('included')).toBe(
-    '$5.00 of usage is included each period. Choose a plan below for more.'
-  );
-});
-
-it('reviews the exact replacement price set and its revision before applying an add-on', () => {
-  TestBed.configureTestingModule({ imports: [OfferPicker] });
-  const fixture = TestBed.createComponent(OfferPicker);
-  const base = {
-    ...pricing.plans[0],
-    lookupKey: 'duo',
-    name: 'Studio',
-    workspaceKind: 'team',
-    custom: true,
-    profiles: { chaox: 'lab', arxtic: 'editor' },
-  };
-  fixture.componentRef.setInput('pricing', {
-    ...pricing,
-    catalogRevision: 'r6',
-    plans: [
-      base,
-      {
-        ...base,
-        lookupKey: 'capacity',
-        name: 'More capacity',
-        profiles: {},
-        addOn: true,
-        compatibleWith: ['duo'],
-      },
-    ],
-  });
-  fixture.componentRef.setInput('billing', billing({ ...cancelling, cancelAtPeriodEnd: false }));
-  fixture.componentRef.setInput('renewal', { ...plan, items: [{ ...base, quantity: 2 }] });
-  fixture.detectChanges();
-  const proposed = vi.fn();
-  const page = fixture.componentInstance;
-  page.proposal.subscribe(proposed);
-  page.toggle('capacity');
-  page.toggle('duo');
-  page.review();
-  expect(proposed).not.toHaveBeenCalled();
-  page.toggle('duo');
-  page.review();
-  expect(proposed).toHaveBeenCalledWith({
-    lookupKeys: ['capacity', 'duo'],
-    interval: 'monthly',
-    seats: 2,
-    catalogRevision: 'r6',
-  });
+  expect(el.querySelector('[data-testid=next-payment]')).not.toBeNull();
 });

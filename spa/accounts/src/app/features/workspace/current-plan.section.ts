@@ -1,18 +1,12 @@
 import { Component, computed, inject, input, output } from '@angular/core';
 import { ToastService } from '@jagveerllc/platform/ui';
 import { Observable, firstValueFrom } from 'rxjs';
-import { countsSeats, formatPrice, runningSubscription } from '@/core/billing/plans';
+import { countsSeats, runningSubscription } from '@/core/billing/plans';
 import { formatDate } from '@jagveerllc/platform/i18n';
 import { formatUsd } from '@/core/format';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
-import {
-  Billing,
-  Plan,
-  Pricing,
-  SubscriptionStatus,
-  UpcomingInvoice,
-} from '@/core/services/api.types';
+import { Billing, Plan, Pricing, SubscriptionStatus } from '@/core/services/api.types';
 import { CurrentWorkspace } from './current-workspace';
 
 const STATUSES: Partial<Record<SubscriptionStatus, { label: string; badge: string }>> = {
@@ -30,11 +24,11 @@ const STATUSES: Partial<Record<SubscriptionStatus, { label: string; badge: strin
  * when: Stripe can't resume it.
  */
 @Component({
-  selector: 'app-plan-section',
+  selector: 'app-current-plan-section',
   template: `
     <section class="card" aria-labelledby="plan-title">
       <div class="flex items-center justify-between gap-3">
-        <h2 id="plan-title" class="section-title">Plan</h2>
+        <h2 id="plan-title" class="section-title">Your plan</h2>
         @if (plan() && status(); as s) {
           <span class="badge" [class]="s.badge" data-testid="status">{{ s.label }}</span>
         } @else if (ended()) {
@@ -58,14 +52,6 @@ const STATUSES: Partial<Record<SubscriptionStatus, { label: string; badge: strin
           </dd>
           <dt class="text-fg-3">{{ ending() ? 'Ends on' : 'Renews on' }}</dt>
           <dd class="text-fg">{{ periodEnd() }}</dd>
-          @if (upcoming(); as invoice) {
-            @if (invoice.exists) {
-              <dt class="text-fg-3">Next invoice</dt>
-              <dd class="text-fg tabular-nums" data-testid="next-invoice">
-                {{ money(invoice.amountDue, invoice.currency) }}
-              </dd>
-            }
-          }
         </dl>
         @if (running()?.pending; as pending) {
           <div
@@ -97,25 +83,6 @@ const STATUSES: Partial<Record<SubscriptionStatus, { label: string; badge: strin
             until {{ date(running()?.retainedUntil) }}.
           </p>
         }
-        @if (ending()) {
-          <div
-            class="notice notice-warning mt-5 flex-wrap items-center justify-between"
-            data-testid="cancelling"
-          >
-            <p>The subscription ends on {{ periodEnd() }}; then this workspace is on Free.</p>
-            @if (billing().permissions.canManage) {
-              <button
-                type="button"
-                class="btn btn-sm btn-secondary"
-                [disabled]="requests.busy()"
-                (click)="resume()"
-                data-testid="resume"
-              >
-                Resume
-              </button>
-            }
-          </div>
-        }
         @if (requests.message(); as message) {
           <p class="field-error" role="alert">{{ message }}</p>
         }
@@ -145,14 +112,13 @@ const STATUSES: Partial<Record<SubscriptionStatus, { label: string; badge: strin
     </section>
   `,
 })
-export class PlanSection {
+export class CurrentPlanSection {
   private readonly api = inject(AccountsApi);
   private readonly toast = inject(ToastService);
   private readonly current = inject(CurrentWorkspace);
 
   readonly billing = input.required<Billing>();
   readonly pricing = input<Pricing | null>(null);
-  readonly upcoming = input<UpcomingInvoice | null>(null);
   readonly changed = output<Billing>();
 
   readonly running = computed(() => runningSubscription(this.billing().subscription));
@@ -168,7 +134,6 @@ export class PlanSection {
   readonly requests = new OneAtATime();
   readonly date = formatDate;
   readonly usd = formatUsd;
-  readonly money = formatPrice;
 
   hasSeats(plan: Plan): boolean {
     return this.billing().kind === 'team' && countsSeats(this.pricing(), plan);
@@ -179,13 +144,6 @@ export class PlanSection {
     return this.change(
       this.api.discardPendingChange(this.current.id()!),
       'The plan stays as it is.'
-    );
-  }
-
-  resume(): Promise<void> {
-    return this.change(
-      this.api.resumeSubscription(this.current.id()!),
-      'The subscription continues.'
     );
   }
 

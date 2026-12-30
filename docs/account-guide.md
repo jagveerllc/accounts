@@ -3,6 +3,8 @@
 For the people who sign in: joining a team, plans and payments, email, and your data. Everything here is in the account
 center. An app's menu links to it.
 
+- [Find your way](#find-your-way)
+
 - [Join a team](#join-a-team)
 - [Get into an app](#get-into-an-app)
 - [Connect or disconnect an assistant](#connect-or-disconnect-an-assistant)
@@ -13,6 +15,18 @@ center. An app's menu links to it.
 - [Choose your email](#choose-your-email)
 - [Report a bug](#report-a-bug)
 - [Download your data or delete your account](#download-your-data-or-delete-your-account)
+
+## Find your way
+
+The menu on the left has everything. On a phone, **All pages** above the page opens it.
+
+| Part | You find |
+|---|---|
+| The workspace | **Overview**, **Members** of a Team, **Plans**, **Billing**, **Usage** and **Settings**. The name at the top changes the workspace. |
+| **You** | **Profile**, what everyone sees of you. **General**, such as the theme and the language. **Account**, with sign-in and your data. **Email** and **Connected apps**. |
+| **Marketplace** | **Purchases** from creators, with their receipts, and **Selling** |
+
+**Plans** compares the plans and changes yours. **Billing** is what you pay, how you pay and your invoices.
 
 Your **Personal workspace** is yours alone. A **Team** has members with roles, and its own plan and usage. Check which
 workspace is open before you change a plan or invite someone.
@@ -34,7 +48,7 @@ the last 15 minutes. Sign in again if prompted.
 
 ## Get into an app
 
-Where the operator decides who gets into each app, the account menu has **App access**. Choose a workspace and look for the app.
+Where the operator decides who gets into each app, the menu has **App access**. Choose a workspace and look for the app.
 
 - **Request access** asks the operator, for this workspace and this app.
 - For an unlisted app, open **Have a private app ID?**, enter the ID from your operator and choose **Request private access**.
@@ -51,7 +65,7 @@ If your installation allows connections, start one in your assistant. Sign in, c
 the requested permissions and how long access will last. Choose **Connect** only for a request you started on
 this device. The assistant uses your membership in that workspace.
 
-Open **Your account → Connected apps** to review access. A paused permission becomes available again if your
+Open **Connected apps** to review access. A paused permission becomes available again if your
 role or plan allows it. To stop access, choose **Disconnect** for the right app and workspace and confirm.
 The assistant may keep data you already shared.
 
@@ -60,10 +74,10 @@ The assistant may keep data you already shared.
 If your installation offers paid plans, one subscription covers the workspace's apps and seats.
 It renews each month or each year until an Owner cancels it.
 
-1. Open the workspace's **Billing** page. It shows the plan and when it renews.
-2. To drop one app or some seats, change the plan. What you add starts at once and is charged for the rest of the period. What
+1. Open the workspace's **Plans** page. It shows your plan beside the others.
+2. Add or drop an app there, or change the seats. You see the price before anything changes. What you add starts at once and is charged for the rest of the period. What
    you remove goes when the period ends.
-3. To stop paying, choose **Cancel at the period end**. The page then says when the subscription ends. Until that day an Owner can
+3. To stop paying, open **Billing** and choose **Cancel at the period end**. The page then says when the subscription ends. Until that day an Owner can
    choose **Resume**. Afterwards the workspace is on Free, and a new subscription starts with a new checkout.
 
 What Ayrport publishes with a paid plan goes offline when that plan ends. It doesn't come back by itself when you pay again:
@@ -97,20 +111,20 @@ If your installation offers **Marketplace**, purchases there are separate from t
 title's price here, and **Continue to checkout** leads to Stripe, which adds the tax and shows the total. A price is good for 15
 minutes. After that, go back to the title and choose **Buy** again.
 
-**Purchases** lists everything you paid for. There you open a title again, and choose **Request a refund** or **Get help**.
+**Purchases** lists everything you bought from creators. There you open a title again, and choose **Request a refund** or **Get help**.
 **Receipt** opens Stripe's receipt in a new tab, with the tax, how you paid and any refund. You can print it or save it as a PDF from
 your browser. The invoices of a plan are on the workspace's **Billing** page. The order number and the terms of a purchase are under
 **Order number and terms**. If you pay for something every month or year, it is on top under
 **Memberships**. Choose **Cancel membership** to end it. You keep it for the time you have paid for.
 
-Where creators can sell their own work, apply under **Apply to sell**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
+Where creators can sell their own work, apply under **Selling**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
 details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there.
 **Sales** shows what you earn from each sale and when it is ready to be paid, and your sales by month. Your details at Stripe are
 under **Account details** and your 1099 forms under **Tax forms**.
 
 ## Choose your email
 
-**Email** in the account menu holds the settings for every app: messages about you, summaries, and usage alerts. Emails about your
+**Email** holds the settings for every app: messages about you, summaries, and usage alerts. Emails about your
 account, your teams and decisions about what you published are always sent. The link at the end of an email turns off its kind
 without signing in.
 
@@ -123,7 +137,7 @@ If the menu doesn't have it, the people who run the app take reports in another 
 
 ## Download your data or delete your account
 
-**Your account** has both. If you only want to stop paying, [cancel the plan](#change-or-cancel-a-plan) instead.
+**Account** has both. If you only want to stop paying, [cancel the plan](#change-or-cancel-a-plan) instead.
 
 1. **Download your data** makes a file of what the account keeps about you: your profile, workspaces and roles, invitations and
    your own usage. It has no invoices, which Owners and Admins find on each Billing page, and nothing that you made in the apps.

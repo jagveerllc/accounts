@@ -1,6 +1,7 @@
 import { region } from '@jagveerllc/platform/i18n';
 import { formatUsd } from '@/core/format';
 import {
+  Billing,
   BillingInterval,
   PaidTier,
   Plan,
@@ -141,6 +142,20 @@ export function runningSubscription(
   return subscription && !subscription.ended && LIVE.includes(subscription.status)
     ? subscription
     : null;
+}
+
+/** Whether a plan can't be changed for now: it is cancelled, or an invoice is unpaid. */
+export function planBlocked(running: Subscription | null): boolean {
+  return (
+    !!running && (running.cancelAtPeriodEnd || !['active', 'trialing'].includes(running.status))
+  );
+}
+
+/** The words on a link to the Plans page. */
+export function plansLink({ permissions, subscription }: Billing): string {
+  const running = runningSubscription(subscription);
+  if (!permissions.canManage || planBlocked(running)) return 'See the plan';
+  return running?.plan ? 'Change the plan' : 'Compare plans';
 }
 
 /** The plan a subscription renews into: the pending change, else the current plan. */

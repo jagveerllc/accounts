@@ -166,9 +166,7 @@ it('asks for a new sign-in in place of the question when the last one is too lon
 
 it('renames the workspace, and leaves its handle to the profile', async () => {
   const { fixture, el, api } = await render(vi.fn());
-  expect(el.querySelector('[data-testid=profile-link]')!.getAttribute('href')).toBe(
-    '/profiles/ws_1'
-  );
+  expect(el.querySelector('[data-testid=profile-link]')!.getAttribute('href')).toBe('/profile');
   const updated = { ...team, name: 'New name' };
   api.renameWorkspace.mockReturnValue(of(updated));
   const page = fixture.componentInstance;

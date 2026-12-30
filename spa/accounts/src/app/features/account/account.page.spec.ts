@@ -34,11 +34,9 @@ const problem = (status: number, code: string, detail = 'Refused.') =>
 
 async function render(
   options: {
-    consent?: 'blocked' | 'requested';
     preview?: AccountDeletionPreview;
     deleteAccount?: ReturnType<typeof vi.fn>;
     query?: Record<string, string>;
-    connectorsEnabled?: boolean;
     linkedAccountsEnabled?: boolean;
     supportOrigin?: string;
   } = {}
@@ -47,9 +45,6 @@ async function render(
     accountDeletion: vi.fn(() => of(options.preview ?? preview())),
     deleteAccount: options.deleteAccount ?? vi.fn(() => of(undefined)),
     exportAccountData: vi.fn(),
-    invitationConsent: vi.fn((request: boolean) =>
-      of({ state: request ? 'requested' : 'blocked' })
-    ),
   };
   const auth = {
     login: vi.fn().mockResolvedValue(undefined),
@@ -62,7 +57,6 @@ async function render(
       provideTestAppConfig({
         marketplace: true,
         supportOrigin: options.supportOrigin,
-        connectors: options.connectorsEnabled ?? false,
         linkedAccounts: options.linkedAccountsEnabled ?? false,
       }),
       { provide: AccountsApi, useValue: api },
@@ -70,7 +64,7 @@ async function render(
       {
         provide: WorkspaceStore,
         useValue: {
-          me: () => ({ name: 'Ada', email: 'ada@example.com', invitationConsent: options.consent }),
+          me: () => ({ name: 'Ada', email: 'ada@example.com' }),
           refresh: vi.fn(),
         },
       },
@@ -111,28 +105,12 @@ describe('AccountPage', () => {
     expect(el.querySelector('a[href="/decisions"]')).toBeNull();
   });
 
-  it.each(['blocked', 'requested'] as const)(
-    'only updates invitation preference %s when clicked',
-    async (consent) => {
-      const { api, button, settle } = await render({ consent });
-      expect(api.invitationConsent).not.toHaveBeenCalled();
-      button('invite-consent').click();
-      await settle();
-      expect(api.invitationConsent).toHaveBeenCalledWith(consent === 'blocked');
-    }
-  );
-
-  it('keeps the route to revoke existing connections while new connections are paused', async () => {
-    const { el } = await render({ connectorsEnabled: false });
-    expect(el.querySelector('a[href^="/account/connections"]')?.textContent).toContain('paused');
-  });
-
-  it('links to Connected apps from Sign-in and security when enabled', async () => {
-    const { el } = await render({ connectorsEnabled: true });
-    const link = el.querySelector<HTMLAnchorElement>(
-      '[data-testid=security-section] a[href^="/account/connections"]'
-    )!;
-    expect(link.textContent).toContain('Connected apps');
+  it('leads to the sign-in service for the name, and to the profile for what others see', async () => {
+    const { el } = await render();
+    expect(el.querySelector<HTMLAnchorElement>('[data-testid=change-name]')!.href).toBe(
+      'https://login.example.com/realms/example/account/?referrer=account-center'
+    );
+    expect(el.querySelector('a[href="/profile"]')).not.toBeNull();
   });
 
   it('lists what goes with the account, the Teams it leaves and lost credit', async () => {
@@ -262,11 +240,8 @@ describe('AccountPage', () => {
     expect(sections).toEqual(['security-section', 'data-export-section', 'delete-account-section']);
   });
 
-  it('labels the security console and hides account linking unless explicitly enabled', async () => {
+  it('hides account linking unless explicitly enabled', async () => {
     const { el } = await render();
-    expect(el.querySelector('[data-testid=security-section]')?.textContent).toContain(
-      'Sign-in settings'
-    );
     expect(el.querySelectorAll('[data-security]')).toHaveLength(2);
     expect(el.textContent).not.toContain('Linked accounts');
   });

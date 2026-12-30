@@ -49,6 +49,7 @@ export function keyLabel(key: string): string {
 const LIMIT_NAMES: Record<string, string> = {
   concurrent_cloud_runs: 'Runs at once',
   max_run_minutes: 'Longest run',
+  monthly_delivery: 'Downloads per month',
   retained_bytes_mb: 'Storage',
   source_interval_hours: 'Sources checked every',
   upload_bytes_mb: 'Largest upload',

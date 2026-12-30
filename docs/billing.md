@@ -38,7 +38,8 @@ Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plan
   Pending refunds or inconsistent records keep the obligation open. If a newer invoice appears while the
   refund is outstanding, reconcile the entire subscription history with Finance before closing the case.
   A subscription ID belongs to one workspace (unique index).
-- **Changes** happen on the account center's Billing page through the Subscriptions API:
+- **Changes** go through the Subscriptions API. The plan and its seats change on the account center's Plans page, and Billing
+  cancels and resumes the subscription:
   - increases (add a product, switch to All Apps, Monthly to Yearly, more seats) are prorated and invoiced at once
     (`proration_behavior=always_invoice`, `payment_behavior=error_if_incomplete`, so a declined card changes nothing);
     their extra included usage is granted prorated in the same way (see "Usage pool");
@@ -56,7 +57,7 @@ Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plan
   - cancel at the period end, and resume. The plan ends at that period end: entitlements are Free from then on and
     the billing worker refreshes the claims at that moment, without waiting for `customer.subscription.deleted`
     (Stripe retries it for up to three days). A cancellation gets no past-due grace period beyond the period end.
-    From then on the Billing page says the plan has ended and the workspace is on Free (`ended` in the billing
+    From then on the Plans page says the plan has ended and the workspace is on Free (`ended` in the billing
     state), with no Resume: Stripe can't resume an ended subscription, so resume and plan changes are refused
     (`409 subscription-ended`) and the Owner subscribes again with a new checkout. That checkout first reads the old
     subscription from Stripe in case its deletion event is late (otherwise the new one would look like a duplicate);

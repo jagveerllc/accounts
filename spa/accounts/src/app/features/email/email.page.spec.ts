@@ -1,8 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
+import { AuthService } from '@/core/auth';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { NotificationPreferences } from '@/core/services/api.types';
+import { WorkspaceStore } from '@/core/services/workspace.store';
 import { ToastService, UnsavedChanges } from '@jagveerllc/platform/ui';
 import { EmailPage } from './email.page';
 
@@ -15,11 +17,22 @@ const failure = (status: number, detail: string) =>
   throwError(() => new HttpErrorResponse({ status, error: { detail } }));
 
 async function render(
-  options: { update?: ReturnType<typeof vi.fn>; load?: ReturnType<typeof vi.fn> } = {}
+  options: {
+    update?: ReturnType<typeof vi.fn>;
+    load?: ReturnType<typeof vi.fn>;
+    consent?: 'blocked' | 'requested';
+    ask?: ReturnType<typeof vi.fn>;
+  } = {}
 ) {
   const api = {
     notificationPreferences: options.load ?? vi.fn(() => of(saved)),
     updateNotificationPreferences: options.update ?? vi.fn((p: NotificationPreferences) => of(p)),
+    invitationConsent: options.ask ?? vi.fn(() => of({})),
+  };
+  const auth = { login: vi.fn().mockResolvedValue(undefined) };
+  const store = {
+    me: () => ({ email: 'ada@example.com', invitationConsent: options.consent }),
+    refresh: vi.fn(),
   };
   const toast = { success: vi.fn(), error: vi.fn() };
   TestBed.configureTestingModule({
@@ -27,6 +40,8 @@ async function render(
     providers: [
       { provide: AccountsApi, useValue: api },
       { provide: ToastService, useValue: toast },
+      { provide: AuthService, useValue: auth },
+      { provide: WorkspaceStore, useValue: store },
     ],
   });
   const fixture = TestBed.createComponent(EmailPage);
@@ -37,7 +52,7 @@ async function render(
   };
   await settle();
   const el = fixture.nativeElement as HTMLElement;
-  const box = (id: string) => el.querySelector<HTMLInputElement>(`#${id}`)!;
+  const box = (id: string) => el.querySelector<HTMLInputElement>(`#${id}, [data-testid=${id}]`)!;
   const click = async (id: string) => {
     box(id).click();
     await settle();
@@ -49,7 +64,7 @@ async function render(
     await settle();
   };
   const save = () => el.querySelector<HTMLButtonElement>('[data-testid=save-email]')!;
-  return { el, api, toast, box, click, choose, save, settle };
+  return { el, api, auth, store, toast, box, click, choose, save, settle };
 }
 
 describe('EmailPage', () => {
@@ -115,5 +130,28 @@ describe('EmailPage', () => {
     el.querySelector<HTMLButtonElement>('[role=alert] button')!.click();
     await settle();
     expect(el.querySelector('form')).not.toBeNull();
+  });
+
+  it.each(['blocked', 'requested'] as const)(
+    'changes only when asked whether invitations come again (%s)',
+    async (consent) => {
+      const { api, store, click } = await render({ consent });
+      expect(api.invitationConsent).not.toHaveBeenCalled();
+      await click('invite-consent');
+      expect(api.invitationConsent).toHaveBeenCalledExactlyOnceWith(consent === 'blocked');
+      expect(store.refresh).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('says nothing of invitations to somebody who gets them, and comes back here after a fresh sign-in', async () => {
+    expect((await render()).el.textContent).not.toContain('Invitation');
+    TestBed.resetTestingModule();
+    const stale = new HttpErrorResponse({ status: 403, error: { code: 'sign-in-needed' } });
+    const { auth, click } = await render({
+      consent: 'blocked',
+      ask: vi.fn(() => throwError(() => stale)),
+    });
+    await click('invite-consent');
+    expect(auth.login).toHaveBeenCalledWith('/email', { reauthenticate: true });
   });
 });

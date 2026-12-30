@@ -453,7 +453,7 @@ public sealed class PlanChangeCommandHandlers :
             return DecideOffers(request, keys, current, workspace, role, billing);
         if (billing is not null && (OfferSelection.ContainsCustom(billing.Items, _catalog) ||
             billing.Items.Any(i => _catalog.Billing.FindItem(i.Item) is { Retired: true })))
-            throw DomainException.Conflict("offer-keys-required", "Choose these offers from the current billing page.");
+            throw DomainException.Conflict("offer-keys-required", "Choose these offers from the current Plans page.");
         var products = (request.Products ?? []).Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
         var allApps = products.Contains(BillingCatalog.AllApps);
         if (allApps && products.Count > 1)

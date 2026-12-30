@@ -3,18 +3,13 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { errorMessage } from '@jagveerllc/platform/http';
 import { Dialog, LoadErrorComponent, ToastService } from '@jagveerllc/platform/ui';
 import { firstValueFrom } from 'rxjs';
+import { PlanChange } from '@/core/billing/plan-choices';
 import { formatPrice } from '@/core/billing/plans';
 import { formatDate } from '@jagveerllc/platform/i18n';
 import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
-import { Billing, OfferRequest, PlanRequest } from '@/core/services/api.types';
+import { Billing } from '@/core/services/api.types';
 import { CurrentWorkspace } from './current-workspace';
-
-/** A plan change to review, and what the dialog calls it. */
-export interface PlanChange {
-  title: string;
-  request: PlanRequest | OfferRequest;
-}
 
 /**
  * Reviews one plan change: the server's quote for it, and the button that accepts exactly that quote. A refused

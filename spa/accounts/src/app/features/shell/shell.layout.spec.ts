@@ -117,21 +117,77 @@ describe('ShellLayout', () => {
     sessionStorage.clear();
   });
 
-  it('has the pages of the person and of the workspace beside each of them', async () => {
-    const { open, pages, testId } = await setUp();
-    const workspace = ['General', 'Overview', 'Members', 'Billing', 'Usage'];
+  it('has the pages of the workspace, of the person and of the marketplace beside each of them', async () => {
+    const { open, pages, testId } = await setUp(undefined, { billing: true, marketplace: true });
+    const person = ['Profile', 'General', 'Account', 'Email', 'Connected apps'];
+    const marketplace = ['Purchases', 'Selling'];
     await open('/account/connections');
-    expect(pages()).toEqual([['General', 'Account', 'Email', 'Connected apps *'], workspace]);
+    expect(pages()).toEqual([
+      ['Overview', 'Plans', 'Billing', 'Usage', 'Settings'],
+      ['Profile', 'General', 'Account', 'Email', 'Connected apps *'],
+      marketplace,
+    ]);
 
     await open('/w/acme/members');
     expect(testId('page')).not.toBeNull();
     expect(testId('current-workspace')?.textContent).toContain('Acme');
-    expect(pages()[1]).toEqual(['General', 'Overview', 'Members *', 'Billing', 'Usage']);
+    expect(pages()).toEqual([
+      ['Overview', 'Members *', 'Plans', 'Billing', 'Usage', 'Settings'],
+      person,
+      marketplace,
+    ]);
 
-    await open('/w/acme/settings/activity');
-    expect(pages()[1][0]).toBe('General *');
+    for (const page of ['activity', 'profile']) {
+      await open(`/w/acme/settings/${page}`);
+      expect(pages()[0].at(-1)).toBe('Settings *');
+    }
+    await open('/marketplace/selling?view=payouts');
+    expect(pages()[2]).toEqual(['Purchases', 'Selling *']);
     await open('/decisions');
     expect(pages().flat().join()).not.toContain('*');
+  });
+
+  it('leaves out what this server doesn’t have, and shows access to an app only to those who have some', async () => {
+    const { open, pages } = await setUp(() =>
+      of({ ...testMe([personal]), appAccess: true } as unknown as Me)
+    );
+    await open('/account');
+    expect(pages()).toEqual([
+      ['Overview', 'Usage', 'Settings'],
+      ['Profile', 'General', 'Account *', 'Email', 'Connected apps', 'App access'],
+    ]);
+  });
+
+  it('opens what was bought, what was sold, or the one title that an app sent the person to buy', async () => {
+    const { el, open } = await setUp(undefined, { marketplace: true });
+    const framed = () => el().querySelector('[data-testid=settings-nav]') !== null;
+    for (const [link, address, inFrame] of [
+      ['/marketplace', '/marketplace', true],
+      ['/marketplace?product=ayrport&workspace=ada', null, true],
+      ['/marketplace?app=ayrport&workspace=ada', null, true],
+      ['/marketplace?order=0123', null, true],
+      ['/marketplace?view=sell', '/marketplace/selling', true],
+      ['/marketplace?view=payouts', '/marketplace/selling?view=payouts', true],
+      ['/marketplace?product=ayrport&resource=title-1', null, false],
+      ['/marketplace?offer=read', null, false],
+    ] as const) {
+      await open(link);
+      expect(TestBed.inject(Router).url).toBe(address ?? link);
+      expect(framed(), link).toBe(inFrame);
+    }
+  });
+
+  it('has one address for the profile of a person and of a Team', async () => {
+    const { open } = await setUp();
+    for (const [link, address] of [
+      [`/profiles/${personal.id}?product=chaox`, '/profile?product=chaox'],
+      ['/profiles/ws_acme', '/w/acme/settings/profile'],
+      ['/w/ada/settings/profile', '/profile'],
+      ['/profiles/ws_agent', '/profiles/ws_agent'],
+    ]) {
+      await open(link);
+      expect(TestBed.inject(Router).url).toBe(address);
+    }
   });
 
   it('shows the handle in the address when a link has the ID', async () => {
@@ -158,13 +214,13 @@ describe('ShellLayout', () => {
   it("shows no workspace for one that isn't the person's", async () => {
     const { open, pages, testId } = await setUp();
     await open('/w/elsewhere/overview');
-    expect(pages()).toHaveLength(1);
+    expect(pages()).toEqual([['Profile', 'General', 'Account', 'Email', 'Connected apps']]);
     expect(testId('current-workspace')).toBeNull();
   });
 
   it('elsewhere keeps the last-used workspace, else the Personal one, in the bar', async () => {
     const { open, testId } = await setUp();
-    await open('/pricing');
+    await open('/teams/new');
     expect(testId('current-workspace')?.textContent).toContain('Ada Lovelace');
 
     rememberLastWorkspace(testMe().sub, acme.id);
@@ -219,54 +275,58 @@ describe('ShellLayout', () => {
     expect(testId('apps-menu')).toBeNull();
   });
 
-  it('closes retired pages and menu items even with a cached operator flag', async () => {
-    const { el, open, press } = await setUp(() => of({ ...testMe([personal]), operator: true }), {
-      supportOrigin: 'https://support.example',
-    });
-    await open('/moderation');
-    expect(TestBed.inject(Router).url).not.toBe('/moderation');
-    await open('/operator');
-    expect(TestBed.inject(Router).url).not.toBe('/operator');
-    await open('/decisions');
-    expect(TestBed.inject(Router).url).toBe('/account');
+  it('has only the person’s own pages in the menu of the account', async () => {
+    const { el, open, press } = await setUp();
+    await open('/w/acme/members');
     await press('user-menu');
-    expect(
-      el().querySelector('[role=menu] a[href="/operator"], [role=menu] a[href="/moderation"]')
-    ).toBeNull();
+    const menu = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')];
+    expect(menu.map((a) => a.getAttribute('href'))).toEqual(['/profile', '/account', '/settings']);
+    expect(menu.every((a) => a.querySelector('path')?.getAttribute('d'))).toBe(true);
   });
 
-  it('hides delegated access and keeps the independent moderation link', async () => {
-    const { el, open, press } = await setUp(() =>
-      of({ ...testMe([personal]), operator: true, accessDelegated: true })
+  const operator = () => of({ ...testMe([personal]), operator: true });
+  const operatorPages = ['/operator', '/moderation', '/moderation/case_1', '/marketplace/review'];
+
+  it('groups the pages of the operators, for them only', async () => {
+    const { open, pages } = await setUp(operator, { marketplace: true });
+    await open('/account');
+    expect(pages().at(-1)).toEqual(['Instance access', 'Reports', 'Payments and refunds']);
+    for (const page of operatorPages) {
+      await open(page);
+      expect(TestBed.inject(Router).url).toBe(page);
+    }
+    TestBed.resetTestingModule();
+    const other = await setUp(undefined, { marketplace: true });
+    await other.open('/account');
+    expect(other.pages().at(-1)).toEqual(['Purchases', 'Selling']);
+    for (const page of operatorPages) {
+      await other.open(page);
+      expect(TestBed.inject(Router).url).toBe('/');
+    }
+  });
+
+  it.each<[string, Parameters<typeof provideTestAppConfig>[0], Partial<Me>, string[]]>([
+    ['Support answers reports', { supportOrigin: 'https://support.example' }, {}, []],
+    [
+      'Administration gives access and moves the money',
+      { marketplaceDelegated: true },
+      { accessDelegated: true },
+      ['Reports'],
+    ],
+  ])('closes what is done elsewhere: %s', async (_, config, me, left) => {
+    const { open, pages } = await setUp(
+      () => of({ ...testMe([personal]), operator: true, ...me }),
+      { marketplace: true, ...config }
     );
     await open('/account');
-    await press('user-menu');
-    const paths = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')].map((a) =>
-      a.getAttribute('href')
-    );
-    expect(paths).not.toContain('/operator');
-    expect(paths).toContain('/moderation');
-  });
-
-  it.each([true, false])(
-    'links the operator and marketplace pages only for whom they are (%s)',
-    async (shown) => {
-      const { el, open, press } = await setUp(
-        () => of({ ...testMe([personal]), operator: shown }),
-        { marketplace: shown }
-      );
-      await open('/account');
-      await press('user-menu');
-      const menu = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')];
-      const paths = menu.map((a) => a.getAttribute('href'));
-      expect(paths).toContain(`/profiles/${personal.id}`);
-      expect(paths).toContain('/teams/new');
-      expect(paths).toContain('/settings');
-      for (const path of ['/operator', '/moderation', '/marketplace'])
-        expect(paths.includes(path)).toBe(shown);
-      expect(menu.every((a) => a.querySelector('path')?.getAttribute('d'))).toBe(true);
+    expect(pages().slice(3).flat()).toEqual(left);
+    for (const page of ['/operator', '/marketplace/review']) {
+      await open(page);
+      expect(TestBed.inject(Router).url).toBe('/');
     }
-  );
+    await open('/decisions');
+    expect(TestBed.inject(Router).url).toBe(left.length ? '/decisions' : '/account');
+  });
 
   it("says when the account can't be loaded, and loads it again on Try again", async () => {
     const failure = new HttpErrorResponse({

@@ -358,7 +358,7 @@ public class WorkspaceServiceTests
         notIncluded.Code().Should().Be("feature-not-included");
         notIncluded.Str("feature").Should().Be("agent_members");
         notIncluded.Str("product").Should().Be("caxadia");
-        notIncluded.GetProperty("links").Str("upgrade").Should().Be($"{AccountsApiFactory.PublicUrl}/w/{free}/billing?product=caxadia");
+        notIncluded.GetProperty("links").Str("upgrade").Should().Be($"{AccountsApiFactory.PublicUrl}/w/{free}/plans?product=caxadia");
 
         // The members limit (3 here) counts people and agents, Viewers included.
         await CreateAgentAsync(caxadia, team, owner.Sub, "v1", role: "viewer");

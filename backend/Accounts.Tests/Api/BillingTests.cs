@@ -60,8 +60,8 @@ public class BillingTests
         var request = s.Stripe.SubscriptionCheckouts.Values.Single();
         request.WorkspaceId.Should().Be(personal);
         request.Lines.Should().Equal(new CheckoutLine("price_chaox_pro_monthly", 1));
-        request.SuccessUrl.Should().Be($"{AccountsApiFactory.PublicUrl}/w/{personal}/billing?checkout=success");
-        request.CancelUrl.Should().EndWith("/billing?checkout=cancelled");
+        request.SuccessUrl.Should().Be($"{AccountsApiFactory.PublicUrl}/w/{personal}/plans?checkout=success");
+        request.CancelUrl.Should().EndWith("/plans?checkout=cancelled");
         s.Stripe.Customers.Should().ContainSingle().Which.Value.Should().Be(personal);
 
         // Nothing changes before Stripe confirms.

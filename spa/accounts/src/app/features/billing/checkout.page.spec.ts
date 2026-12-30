@@ -434,7 +434,7 @@ describe('CheckoutPage', () => {
     expect(testId('checkout-continue')).toBeNull();
   });
 
-  it('a workspace with a running plan is changed on its Billing page instead', async () => {
+  it('a workspace with a running plan is changed on its Plans page instead', async () => {
     const { el, api, testId } = await render({
       query: teamMonthly,
       billing: (ref) => of(billing(acme, { workspaceId: ref, subscription: running })),
@@ -446,7 +446,7 @@ describe('CheckoutPage', () => {
     expect(el.querySelector('#checkout-seats')).toBeNull();
     expect(testId('checkout-continue')).toBeNull();
     expect(testId('has-subscription')!.querySelector('a')?.getAttribute('href')).toBe(
-      '/w/ws_acme/billing?add=chaox'
+      '/w/ws_acme/plans?add=chaox'
     );
     expect(api.checkout).not.toHaveBeenCalled();
   });
@@ -509,7 +509,7 @@ describe('CheckoutPage', () => {
     [
       'subscription-exists',
       'A subscription exists.',
-      'This workspace already has a plan. Change it on its Billing page.',
+      'This workspace already has a plan. Change it on its Plans page.',
     ],
     ['busy', 'Try again in a moment.', 'Try again in a moment.'],
   ] as const) {

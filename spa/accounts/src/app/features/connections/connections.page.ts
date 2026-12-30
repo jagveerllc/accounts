@@ -1,7 +1,6 @@
 import { APP_CONFIG } from '@/core/config/app-config';
 import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '@/core/auth';
 import { Confirmation } from '@/core/confirmation';
@@ -16,7 +15,7 @@ import { connectionDetails, STAY_CONNECTED } from './permissions';
 
 @Component({
   selector: 'app-connections-page',
-  imports: [ConfirmDialogComponent, LoadErrorComponent, LoadingComponent, RouterLink],
+  imports: [ConfirmDialogComponent, LoadErrorComponent, LoadingComponent],
   template: `
     <div class="page">
       <div class="page-narrow">
@@ -25,7 +24,6 @@ import { connectionDetails, STAY_CONNECTED } from './permissions';
             <h1 class="page-title">Connected apps</h1>
             <p class="page-subtitle">Review the access you’ve granted across your workspaces.</p>
           </div>
-          <a routerLink="/account" class="btn btn-secondary">Your account</a>
         </div>
         @if (loaded.error()) {
           <app-load-error message="We couldn’t load your connections." (retry)="loaded.reload()" />

@@ -145,7 +145,7 @@ import { LoadingComponent } from '@/shared/loading';
 
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <section class="card" aria-labelledby="by-product">
-              <h2 id="by-product" class="section-title mb-2">By product</h2>
+              <h2 id="by-product" class="section-title mb-2">By app</h2>
               @if (b.byProduct.length === 0) {
                 <p class="text-sm text-fg-3">No usage in this period.</p>
               } @else {
@@ -198,7 +198,7 @@ import { LoadingComponent } from '@/shared/loading';
                   <thead>
                     <tr>
                       <th scope="col">Meter</th>
-                      <th scope="col">Product</th>
+                      <th scope="col">App</th>
                       <th scope="col" class="text-right">Quantity</th>
                       <th scope="col" class="text-right">Charges</th>
                       <th scope="col" class="text-right">Cost</th>
@@ -252,7 +252,7 @@ import { LoadingComponent } from '@/shared/loading';
             </div>
             <p class="empty-title">No usage yet this period</p>
             <p class="empty-text">
-              AI generations and other metered work in the products show up here as they happen.
+              AI generations and other metered work in the apps show up here as they happen.
             </p>
           </div>
         } @else {
@@ -263,7 +263,7 @@ import { LoadingComponent } from '@/shared/loading';
               <thead>
                 <tr>
                   <th scope="col">When</th>
-                  <th scope="col">Product</th>
+                  <th scope="col">App</th>
                   <th scope="col">Meter</th>
                   <th scope="col" class="text-right">Quantity</th>
                   <th scope="col">Member</th>

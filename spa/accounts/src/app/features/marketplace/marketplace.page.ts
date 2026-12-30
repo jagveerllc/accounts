@@ -5,6 +5,7 @@ import {
   ElementRef,
   inject,
   InjectionToken,
+  input,
   linkedSignal,
   OnDestroy,
   signal,
@@ -34,7 +35,7 @@ import { WorkspaceStore } from '@/core/services/workspace.store';
 import { LoadingComponent } from '@/shared/loading';
 import { BuyOffer } from './buy-offer';
 import { CreatorApplication, canApply } from './creator-application';
-import { MarketplaceOperator } from './marketplace-operator';
+import { namesTitle } from './marketplace.guards';
 import { MembershipCard } from './membership-card';
 import { PurchaseCard } from './purchase-card';
 import { SaleCard } from './sale-card';
@@ -43,7 +44,8 @@ import { SellerSteps } from './seller-steps';
 import { StripePartName, StripeView } from './stripe-view';
 import { isActive, orderId, titleLink } from './titles';
 
-type Tab = 'purchases' | 'sales' | 'payouts' | 'account' | 'tax' | 'application' | 'review';
+/** The parts of selling, one at a time. */
+type Tab = 'sales' | 'payouts' | 'account' | 'tax' | 'application';
 
 export const MARKETPLACE_REDIRECT = new InjectionToken<(url: string) => void>(
   'Marketplace redirect',
@@ -92,6 +94,10 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
   return url.href;
 }
 
+/**
+ * `/marketplace`: what the person bought from creators, one order of it (`?order=`), or one title to buy (`?product=&resource=`).
+ * `/marketplace/selling`: what they earn from their own work, with a tab for each part (`?view=`).
+ */
 @Component({
   selector: 'app-marketplace-page',
   imports: [
@@ -100,7 +106,6 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
     LoadingComponent,
     BuyOffer,
     CreatorApplication,
-    MarketplaceOperator,
     MembershipCard,
     PurchaseCard,
     SaleCard,
@@ -112,9 +117,14 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
     <div class="page page-narrow">
       <header class="page-header">
         <div>
-          <h1 class="page-title">Marketplace</h1>
-          @if (!buying()) {
-            <p class="page-subtitle">What you bought, and what you earn from your own work.</p>
+          @if (selling()) {
+            <h1 class="page-title">Selling</h1>
+            <p class="page-subtitle">What you earn from your own work in the Marketplace.</p>
+          } @else if (buying()) {
+            <h1 class="page-title">Marketplace</h1>
+          } @else {
+            <h1 class="page-title">Purchases</h1>
+            <p class="page-subtitle">What you bought from creators in the Marketplace.</p>
           }
         </div>
       </header>
@@ -143,15 +153,15 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
             Test mode: no real payments or payouts. Use test cards and test details only.
           </p>
         }
-        @if (!buying()) {
-          <nav class="tabs mt-4 mb-6" aria-label="Marketplace">
+        @if (tabs().length > 1) {
+          <nav class="tabs mt-4 mb-6" aria-label="Selling">
             @for (item of tabs(); track item.key) {
               <a
                 class="tab"
                 [class.tab-active]="tab() === item.key"
                 [attr.aria-current]="tab() === item.key ? 'page' : null"
-                routerLink="/marketplace"
-                [queryParams]="item.key === 'purchases' ? {} : { view: item.key }"
+                routerLink="/marketplace/selling"
+                [queryParams]="{ view: item.key }"
                 >{{ item.label }}</a
               >
             }
@@ -169,7 +179,7 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
             (apply)="apply($event)"
           />
         }
-        @if (tab() === 'purchases') {
+        @if (!selling()) {
           @if (buying()) {
             <section class="section" aria-labelledby="offers">
               <h2 id="offers" class="section-title mb-4">
@@ -263,9 +273,9 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
                 }
               </section>
             }
-            <section class="section" aria-labelledby="orders">
-              <h2 id="orders" class="section-title mb-4" [class.sr-only]="!memberships().length">
-                Purchases
+            <section class="section" aria-labelledby="titles">
+              <h2 id="titles" class="section-title mb-4" [class.sr-only]="!memberships().length">
+                Titles and tips
               </h2>
               @for (order of purchases(); track order.receipt) {
                 <app-purchase-card
@@ -295,6 +305,12 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
                 <p class="hint mt-4">
                   Is something missing?
                   <a class="link" [href]="support" rel="noreferrer">Contact Support</a>
+                </p>
+              }
+              @if (billing(); as address) {
+                <p class="hint mt-4">
+                  The invoices of your plan are under
+                  <a class="link" [routerLink]="address">Billing</a>.
                 </p>
               }
             </section>
@@ -428,9 +444,6 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
           <h2 class="section-title mb-2">Tax forms</h2>
           <p>If your earnings call for a 1099, it appears here in January.</p>
         }
-        @if (tab() === 'review') {
-          <app-marketplace-operator (reauthenticate)="signIn()" />
-        }
       } @else if (busy()) {
         <app-loading />
       } @else if (enabled) {
@@ -451,7 +464,8 @@ export class MarketplacePage implements OnDestroy {
   private readonly api = inject(MarketplaceApi);
   private readonly requests = new OneAtATime((error) => this.failure(error));
   private readonly auth = inject(AuthService);
-  private readonly me = inject(WorkspaceStore).me;
+  private readonly workspaces = inject(WorkspaceStore);
+  private readonly me = this.workspaces.me;
   private readonly redirect = inject(MARKETPLACE_REDIRECT);
   private readonly openTab = inject(RECEIPT_TAB);
   private readonly router = inject(Router);
@@ -461,10 +475,16 @@ export class MarketplacePage implements OnDestroy {
   });
   private readonly status = viewChild.required<ElementRef<HTMLElement>>('status');
   private destroyed = false;
+  /** From the route. */
+  readonly selling = input(false);
   private readonly config = inject(APP_CONFIG).settings;
-  readonly operatorDelegated = !!this.config.marketplaceDelegated || !!this.config.supportOrigin;
   readonly enabled = this.config.marketplace;
   readonly support = this.config.supportOrigin;
+  /** Where the invoices of the person's own plan are. */
+  readonly billing = computed(() => {
+    const personal = this.workspaces.personal();
+    return this.config.billing && personal ? `/w/${personal.slug}/billing` : null;
+  });
   readonly busy = this.requests.busy;
   readonly message = this.requests.message;
   readonly signInNeeded = signal(false);
@@ -479,18 +499,18 @@ export class MarketplacePage implements OnDestroy {
       program?.application?.status === 'approved' && program.application.terms === program.terms
     );
   });
-  /** One thing at a time. They stay while the page reads everything again. */
+  /** Of selling. They stay while the page reads everything again. */
   readonly tabs = linkedSignal<MarketplaceStore | null, readonly { key: Tab; label: string }[]>({
     source: this.store,
     computation: (data, previous) => (data ? this.tabsFor(data) : (previous?.value ?? [])),
   });
-  readonly tab = computed<Tab>(() => {
+  readonly tab = computed<Tab | null>(() => {
     const view = this.query().get('view');
     const has = (key: string | null) => this.tabs().some((tab) => tab.key === key);
+    if (!this.selling()) return null;
     if (has(view)) return view as Tab;
-    // "sell" is where the apps and our emails send a seller: to the first thing that is still missing.
-    if (view !== 'sell' || !has('application')) return 'purchases';
-    if (!this.approved()) return 'application';
+    // The first thing that is still missing, else what was sold.
+    if (has('application') && !this.approved()) return 'application';
     return has('sales') && this.store()?.payoutStatus === 'ready' ? 'sales' : 'payouts';
   });
 
@@ -530,12 +550,7 @@ export class MarketplacePage implements OnDestroy {
   readonly more = linkedSignal(() => this.store()?.purchases.length === PURCHASES_PAGE);
 
   /** Somebody comes from an app to buy one title. Nothing else is on the page then. */
-  readonly buying = computed(
-    () =>
-      this.tab() === 'purchases' &&
-      !this.returned() &&
-      ['product', 'resource', 'offer'].some((key) => this.query().has(key))
-  );
+  readonly buying = computed(() => !this.selling() && namesTitle(this.query()));
   readonly offers = computed(() => {
     const query = this.query();
     const matches = (key: string, value: string) =>
@@ -615,15 +630,14 @@ export class MarketplacePage implements OnDestroy {
   }
 
   private tabsFor(data: MarketplaceStore): { key: Tab; label: string }[] {
+    if (!this.selling()) return [];
     const program = data.creatorProgram;
     const tabs: [Tab, string, unknown][] = [
-      ['purchases', 'Purchases', true],
       ['sales', 'Sales', data.creator || data.sales.length],
       ['payouts', 'Payouts', !program || data.creator || program.application],
       ['account', 'Account details', data.creator && data.payoutStatus !== 'needs-attention'],
       ['tax', 'Tax forms', data.creator && program],
       ['application', program?.application ? 'Application' : 'Apply to sell', program],
-      ['review', 'Operator review', data.admin && !this.operatorDelegated],
     ];
     return tabs.filter(([, , shown]) => shown).map(([key, label]) => ({ key, label }));
   }

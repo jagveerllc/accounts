@@ -7,6 +7,7 @@ import { OneAtATime } from '@/core/one-at-a-time';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { DigestFrequency, NotificationPreferences } from '@/core/services/api.types';
 import { LoadingComponent } from '@/shared/loading';
+import { InvitationEmailsSection } from './invitation-emails.section';
 
 type AlertKind = 'includedUsage' | 'spendLimit';
 
@@ -16,7 +17,7 @@ type AlertKind = 'includedUsage' | 'spendLimit';
  */
 @Component({
   selector: 'app-email-page',
-  imports: [LoadErrorComponent, LoadingComponent],
+  imports: [InvitationEmailsSection, LoadErrorComponent, LoadingComponent],
   template: `
     <div class="page">
       <div class="page-narrow">
@@ -127,6 +128,7 @@ type AlertKind = 'includedUsage' | 'spendLimit';
               </button>
             </div>
           </form>
+          <app-invitation-emails />
         } @else {
           <app-loading />
         }

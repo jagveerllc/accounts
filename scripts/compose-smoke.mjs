@@ -20,7 +20,7 @@
 //    control plane, and times how long until their token has a workspaces
 //    claim (the control plane provisions them from Keycloak's events).
 // 6. Has other people add Alice to 50+ workspaces with invite links and checks the capped per-product claim.
-// 7. Billing against stripe-mock: the Billing page and pricing, /checkout, and
+// 7. Billing against stripe-mock: the Plans and Billing pages, /checkout, and
 //    the public webhook refusing an unsigned event.
 // 8. Prometheus metrics on the API port (published with the usage API), and
 //    not on the public host.
@@ -365,7 +365,7 @@ try {
   const mismatch = await api('POST', '/v1/usage/reservations', service, { ...usage, product: 'chaox', idempotencyKey: 'smoke-mismatch' });
   check('Another product: 403', mismatch.status === 403 && mismatch.body?.code === 'product-mismatch');
   const tooMuch = await api('POST', '/v1/usage/reservations', service, { ...usage, quantity: 10_000_000, idempotencyKey: `smoke-big-${Date.now()}` });
-  check('Beyond the pool: 402 with links', tooMuch.status === 402 && tooMuch.body?.links?.upgrade?.includes(`/w/${personal}/billing`), JSON.stringify(tooMuch.body?.links));
+  check('Beyond the pool: 402 with links', tooMuch.status === 402 && tooMuch.body?.links?.upgrade?.includes(`/w/${personal}/plans`), JSON.stringify(tooMuch.body?.links));
   // The same client reads its workspaces' state (which Teams were deleted). It adds no agents: no plan of the app includes them.
   const states = await api('POST', '/v1/workspaces/state', service, { product: 'arxtic', workspaceIds: [team.id, personal] });
   check('Workspace state with the service token: 200, not deleted', states.status === 200 &&
@@ -379,14 +379,15 @@ try {
   await audit(page, 'usage');
 
   // --- 7. Billing (stripe-mock) -------------------------------------------
-  await page.goto(`${BASE}/w/${personal}/billing`);
+  await page.goto(`${BASE}/w/${personal}/plans`);
   await page.waitForSelector('[data-testid=pricing-table]', { timeout: 30000 });
-  check('Billing page: Free, with the plans priced from Stripe', (await page.textContent('[data-testid=plan-label]')).trim() === 'Free' &&
+  check('Plans page: Free, with the plans priced from Stripe', (await page.textContent('[data-testid=plan-label]')).trim() === 'Free' &&
     (await page.locator('[data-testid=choose-chaox_pro_monthly]').count()) === 1);
-  await audit(page, 'billing');
-  await page.goto(`${BASE}/pricing`);
-  await page.waitForSelector('[data-testid=pricing-table]', { timeout: 30000 });
   await audit(page, 'plans');
+  await page.goto(`${BASE}/w/${personal}/billing`);
+  await page.waitForSelector('section[aria-labelledby=credit-title]', { timeout: 30000 });
+  check('Billing page: what is paid, and no plans', (await page.locator('[data-testid=pricing-table], [data-testid=plan-label]').count()) === 0);
+  await audit(page, 'billing');
   await page.goto(`${BASE}/checkout?product=chaox&tier=pro&interval=monthly`);
   await page.waitForSelector('[data-testid=checkout-continue]', { timeout: 30000 });
   check('Checkout confirms the Personal workspace and shows the price', (await page.textContent('[data-testid=checkout-total]')).includes('$'));

@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { APP_CONFIG } from '@/core/config/app-config';
 import { Observable, firstValueFrom, map } from 'rxjs';
 import { errorMessage } from '@jagveerllc/platform/http';
@@ -15,14 +15,16 @@ import {
 import { OneAtATime } from '@/core/one-at-a-time';
 import { Profile, ProfilesApi } from '@/core/services/profiles-api';
 import { WorkspaceStore } from '@/core/services/workspace.store';
+import { CurrentWorkspace } from '@/features/workspace/current-workspace';
 import { LoadingComponent } from '@/shared/loading';
 import { HandleFieldComponent } from './handle-field';
 import { PictureEditor } from './picture-editor';
 import { ProfileListsSection } from './profile-lists.section';
 
 /**
- * `/profiles/:id`: what everyone sees of a person, a Team or an agent in every app, for the people who may
- * change it: the handle, the picture, a few words and links, and whom it follows and blocks (saas-design.md 12.19).
+ * What everyone sees of a person (`/profile`), a Team (`/w/:workspace/settings/profile`) or an agent (`/profiles/:id`) in
+ * every app, for the people who may change it: the handle, the picture, a few words and links, and whom it follows and
+ * blocks (saas-design.md 12.19).
  */
 @Component({
   selector: 'app-profile-page',
@@ -37,12 +39,14 @@ import { ProfileListsSection } from './profile-lists.section';
   template: `
     <div class="page">
       <div class="page-narrow">
-        <div class="page-header">
-          <div>
-            <h1 class="page-title wrap-anywhere">{{ title() }}</h1>
-            <p class="page-subtitle">What people see in every app.</p>
+        @if (!team) {
+          <div class="page-header">
+            <div>
+              <h1 class="page-title wrap-anywhere">{{ title() }}</h1>
+              <p class="page-subtitle">What people see in every app.</p>
+            </div>
           </div>
-        </div>
+        }
 
         @if (resource.error(); as error) {
           <app-load-error
@@ -178,8 +182,7 @@ import { ProfileListsSection } from './profile-lists.section';
                   <p class="text-sm wrap-anywhere text-fg">{{ p.name }}</p>
                   <p class="hint">
                     @if (p.kind === 'team') {
-                      <a [routerLink]="['/w', p.id, 'settings']" class="link">Settings</a> changes
-                      the team's name.
+                      <a routerLink=".." class="link">Settings</a> changes the team's name.
                     } @else {
                       The app it works in changes its name.
                     }
@@ -242,19 +245,22 @@ export class ProfilePage {
   private readonly pictures = inject(PictureEditor);
   private readonly store = inject(WorkspaceStore);
   private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
 
-  /** Route parameter (component input binding). */
-  readonly id = input.required<string>();
+  /** Route parameter: of an agent. */
+  readonly id = input<string>();
+  /** Around a Team's profile, with the page's name. */
+  readonly team = inject(CurrentWorkspace, { optional: true });
 
   readonly resource = rxResource({
-    params: () => this.id(),
+    params: () => this.id() ?? this.team?.id() ?? this.store.personal()?.id,
     stream: ({ params: id }) => this.api.profile(id),
   });
   readonly profile = computed(() => (this.resource.hasValue() ? this.resource.value() : null));
   readonly title = computed(() => {
-    const p = this.profile();
-    if (p) return p.kind === 'person' ? 'Your profile' : `Profile of ${p.name}`;
-    return this.id() === this.store.personal()?.id ? 'Your profile' : 'Profile';
+    if (!this.id()) return 'Your profile';
+    const name = this.profile()?.name;
+    return name ? `Profile of ${name}` : 'Profile';
   });
 
   /** What is stored. Saving one thing doesn't undo what is typed in the other fields. */
@@ -296,6 +302,7 @@ export class ProfilePage {
       this.toast.success(`The handle is @${this.handle()} now.`);
       // It is the workspace's address too.
       await this.store.refresh();
+      await this.follow();
     });
   }
 
@@ -326,11 +333,23 @@ export class ProfilePage {
         })
       );
       this.toast.success('Saved.');
+      await this.follow();
     });
   }
 
   ended(list: 'following' | 'blocked'): void {
     this.resource.update((p) => p && { ...p, [list]: Math.max(0, p[list] - 1) });
+  }
+
+  /**
+   * To a Team's page at its present address. Another address starts the page anew, so this waits while something typed
+   * isn't saved.
+   */
+  private async follow(): Promise<void> {
+    if (!this.team || this.changed()) return;
+    await this.router.navigate(['/w', this.stored.handle(), 'settings', 'profile'], {
+      replaceUrl: true,
+    });
   }
 
   private async keep(request: Observable<Profile>): Promise<void> {

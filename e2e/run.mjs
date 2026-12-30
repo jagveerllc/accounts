@@ -927,7 +927,7 @@ try {
   // says why); its Update now then reserves before queueing and answers 402 in the page. Biostox's Ask reserves
   // inside its run, so there the run fails with the control plane's message. Nothing is charged or held. Arxtic's
   // toast links to the account center with `product`, `workspace` and `return` (the document); the problem's
-  // `links.upgrade` is the team's Billing page. Once the hold is released, Ask answers in the team, and the charge is in
+  // `links.upgrade` is the team's Plans page. Once the hold is released, Ask answers in the team, and the charge is in
   // Ada's Personal workspace.
   await scenario('4. Limits: a Free team is on its members\' own included usage', async () => {
     const team = state.team;
@@ -964,9 +964,9 @@ try {
       returned.pathname === new URL(live.url).pathname, usageLink?.search);
     const direct = await appApi(arxtic, apps.arxtic, 'POST', `/workspaces/${team.slug}/sections/${live.sectionId}/run`);
     const upgrade = direct.json?.links?.upgrade ? new URL(direct.json.links.upgrade) : null;
-    check("The API problem is 402 usage-limit; its upgrade link is the account center's Billing page of the team",
+    check("The API problem is 402 usage-limit; its upgrade link is the account center's Plans page of the team",
       direct.status === 402 && direct.json?.type === 'usage-limit' && upgrade?.origin === ACCOUNTS &&
-        upgrade.pathname === `/w/${team.id}/billing` && upgrade.searchParams.get('product') === 'arxtic',
+        upgrade.pathname === `/w/${team.id}/plans` && upgrade.searchParams.get('product') === 'arxtic',
       `${direct.status} ${direct.json?.type} ${direct.json?.links?.upgrade}`);
     await shot(arxtic, '4-arxtic-usage-limit');
     state.toastLink = link;
@@ -986,7 +986,7 @@ try {
     const chat = await chaoxChat(team.slug);
     const chaoxUpgrade = chat.json?.links?.upgrade ? new URL(chat.json.links.upgrade) : null;
     check("Chaox's AI agent answers 402 usage-limit in the Free team, with the account center's links", chat.status === 402 &&
-      chat.json?.type === 'usage-limit' && chaoxUpgrade?.origin === ACCOUNTS && chaoxUpgrade.pathname === `/w/${team.id}/billing` &&
+      chat.json?.type === 'usage-limit' && chaoxUpgrade?.origin === ACCOUNTS && chaoxUpgrade.pathname === `/w/${team.id}/plans` &&
       !!chat.json?.links?.usage, `${chat.status} ${chat.json?.type} ${chat.json?.links?.upgrade}`);
 
     const freed = await arxticService(`/${hold.json?.reservationId}/release`);
@@ -1055,7 +1055,7 @@ try {
     check('Plain stripe-mock: signed events are accepted, but the re-read objects don\'t match the workspace',
       plain.join() === 'not-paid,customer-mismatch,customer-mismatch', plain.join(', '));
     // Back in the account center, as Stripe's cancel or success URL would bring the browser.
-    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/billing`);
+    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/plans`);
     await center.waitForSelector('[data-testid=plan-label]');
     const stillFree = await http('GET', `${ACCOUNTS}/api/workspaces/${team.id}/billing`, { token: await storedToken(center, apps.accounts) });
     check('…so the team stays on Free (the payload is never trusted)', stillFree.status === 200 && stillFree.json.hasCustomer &&
@@ -1079,12 +1079,12 @@ try {
       billing.subscription.plan.seats === 1 && billing.subscription.entitled === true && !billing.subscription.pastDue,
       `${billing?.subscription?.status} ${billing?.subscription?.plan?.label}`);
     // Stripe sends the browser to the session's success URL.
-    check('The success URL is the team\'s Billing page with checkout=success',
-      paid.session.success_url?.startsWith(`${ACCOUNTS}/w/${team.id}/billing?`) && paid.session.success_url.includes('checkout=success'),
+    check('The success URL is the team\'s Plans page with checkout=success',
+      paid.session.success_url?.startsWith(`${ACCOUNTS}/w/${team.id}/plans?`) && paid.session.success_url.includes('checkout=success'),
       paid.session.success_url);
     await center.goto(paid.session.success_url);
     await center.waitForSelector('[data-testid=plan-label]');
-    check('The Billing page shows the plan', (await center.textContent('[data-testid=plan-label]')).trim() === 'Team · Arxtic · Monthly');
+    check('The Plans page shows the plan', (await center.textContent('[data-testid=plan-label]')).trim() === 'Team · Arxtic · Monthly');
     await shot(center, '5-billing-team');
 
     const after = await waitForClaim(a.pages.arxtic, apps.arxtic, (list) => list.some((w) => w.id === team.id && w.products?.arxtic?.tier === 'team'));
@@ -1232,7 +1232,7 @@ try {
     check('Pro · Chaox is bought for the Personal workspace', outcomes.join() === 'applied,applied,applied', outcomes.join(', '));
     await center.goto(paid.session.success_url);
     await center.waitForSelector('[data-testid=plan-label]');
-    check('Its Billing page shows Pro · Chaox · Monthly', (await center.textContent('[data-testid=plan-label]')).trim() === 'Pro · Chaox · Monthly');
+    check('Its Plans page shows Pro · Chaox · Monthly', (await center.textContent('[data-testid=plan-label]')).trim() === 'Pro · Chaox · Monthly');
     const pro = await waitForClaim(chaox, apps.chaox, (list) => list.some((w) => w.id === personal.id && w.products?.chaox?.tier === 'pro'));
     const proEntry = ws(pro?.workspaces, (w) => w.id === personal.id)?.products?.chaox;
     check('The Chaox claim after a refresh: Pro, with cloud and the Pro run-time limit',
@@ -1685,9 +1685,9 @@ try {
     const lapsed = (await http('GET', `${ACCOUNTS}/api/workspaces/${team.id}/billing`, { token: await accountToken(c) })).json?.subscription;
     check('…and so is the account center: the subscription is no longer entitled', lapsed?.entitled === false,
       JSON.stringify({ status: lapsed?.status, entitled: lapsed?.entitled, cancelAtPeriodEnd: lapsed?.cancelAtPeriodEnd }));
-    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/billing`);
+    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/plans`);
     await center.waitForSelector('[data-testid=plan-label]', { timeout: 30000 }).catch(() => undefined);
-    await shot(center, '11-account-center-billing-lapsed');
+    await shot(center, '11-account-center-plans-lapsed');
     await caxadiaAsksAgain();
     const free = await waitForClaim(c.pages.caxadia, apps.caxadia, (list) => list.some((w) => w.id === team.id && w.products?.caxadia?.tier === 'free'), 150000);
     check('Cyd\'s claim follows: the team is Free', ws(free?.workspaces, (w) => w.id === team.id)?.products?.caxadia?.tier === 'free',
@@ -1735,9 +1735,9 @@ try {
     check('customer.subscription.deleted is applied: the subscription is canceled, the team stays Free', deleted.json?.outcome === 'applied' &&
       after?.status === 'canceled' && after.entitled === false && stillFree.json?.tier === 'free',
       `${deleted.json?.outcome}; ${after?.status}; ${stillFree.json?.tier}`);
-    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/billing`);
+    await openCenter(center, `${ACCOUNTS}/w/${team.slug}/plans`);
     await center.waitForSelector('[data-testid=plan-label]');
-    await shot(center, '11-account-center-billing-ended');
+    await shot(center, '11-account-center-plans-ended');
     const page = c.pages.caxadia;
     await page.goto(`${CAXADIA}/w/${caxTeam.slug}/members`);
     await page.waitForSelector('#agent-name', { timeout: 30000 }).catch(() => undefined);

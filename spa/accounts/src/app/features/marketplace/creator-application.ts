@@ -73,7 +73,7 @@ export function canApply(program: CreatorProgram): boolean {
             @if (setUp()) {
               <a
                 class="btn btn-primary"
-                routerLink="/marketplace"
+                routerLink="/marketplace/selling"
                 [queryParams]="{ view: 'payouts' }"
                 >Set up your payouts</a
               >

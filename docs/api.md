@@ -223,28 +223,31 @@ accepted invitation emails the person who sent it.
 
 ### Account center entry points (saas-design.md 12.6)
 
-Apps can link to `/`, `/billing`, `/usage`, `/members` or `/teams/new` with
+Apps can link to `/`, `/plans`, `/billing`, `/usage`, `/members` or `/teams/new` with
 `?product={key}&workspace={ws_… id or slug}&return={url}`.
 
 - With `workspace`, the page opens in that workspace (`/w/{slug}/{page}`). Without it, the account center opens
-  the last workspace used by this signed-in account in this browser, or its only workspace. With several
-  and none used before, the account center shows a picker. The picker also appears if the requested
-  workspace is unavailable to the account.
+  the last workspace used by this signed-in account in this browser, or the Personal one. A picker appears if the
+  requested workspace is unavailable to the account.
 - `product` and `return` are kept on the way into `/w/{workspace}/...` and across its pages. The account center
   shows "Back to {Product}" (and after creating a team or accepting an invitation), but only when `return`'s origin
   is in `App:ReturnUrlOrigins`.
-- `/w/{ref}/{overview|members|usage|billing|settings}` can also be linked directly (`ref` is the ID or the slug;
+- `/w/{ref}/{overview|members|plans|billing|usage|settings}` can also be linked directly (`ref` is the ID or the slug;
   apps should use the ID, which never changes).
 - Team Owners and Admins can open `/w/{ref}/settings/activity` from the workspace's settings.
 - `/settings` has what the person chose for every app (saas-design.md 12.20).
-- `/account` opens the signed-in person's profile, sign-in options, data export and account deletion, independent of
-  the selected workspace.
+- `/account` opens the signed-in person's name and email, sign-in options, data export and account deletion, independent of
+  the selected workspace. `/profile` is what everyone sees of them, and `/account/connections` the assistants they connected.
+- `/marketplace` lists what the person bought from creators, and `/marketplace/selling` is a seller's page
+  (`?view=sales|payouts|account|tax|application`). `/marketplace?view=…` leads there too. With `resource` or `offer`,
+  `/marketplace` offers that one title and nothing else ([creator listings](creator-listings.md)).
 - `/welcome?product=&return=` is where a person chooses their handle. An app sends someone there who wants to publish, follow
   or comment and has none yet. "Continue" leads back to `return`, if its origin is allowed. With a handle, the page only
   says which one it is. Someone who opens the account center itself without a handle is sent there too, from every page
   but `/account`, `/email` and `/decisions`.
 - `/profiles/{id}?product=&return=` is where a person edits their own profile, or one of a Team or agent they manage (`id` is
-  the workspace or the agent). It lists the followers, who is followed and who is blocked.
+  the workspace or the agent). A person's opens as `/profile` and a Team's as `/w/{slug}/settings/profile`. It lists the
+  followers, who is followed and who is blocked.
 - `/email` is where a person chooses what every app and Accounts may email them about. Apps link to it with `?product=`
   instead of having email settings of their own. `/unsubscribe?token=&kind=` is an email's unsubscribe link and works
   without signing in.
@@ -257,9 +260,9 @@ Apps can link to `/`, `/billing`, `/usage`, `/members` or `/teams/new` with
   Team defaults to the first owned team only when `workspace` is absent. An ID or slug preselects an owned team.
   If that team is unavailable the owner must choose one before seeing a total. Team seats range from the billable
   member count (minimum 1) to 10,000. Unknown combinations show the plans. A workspace that already has a subscription is sent to
-  its Billing page (`?add=<product>`) to change it. `/pricing` shows the plans.
-- Stripe sends people back to `/w/{workspace}/billing?product=&return=` plus `checkout=success|cancelled` or
-  `credit=success|cancelled`. On success the Billing page refreshes the subscription or prepaid balance.
+  its Plans page (`?add=<product>`) to change it.
+- Stripe sends people back to `/w/{workspace}/plans?checkout=success|cancelled` after a checkout for a plan, and to
+  `/w/{workspace}/billing?credit=success|cancelled` after one for credit. On success the page waits for the plan or the credit.
   The server verifies payment with Stripe. Visiting the return URL alone grants neither a plan nor credit.
 
 ## Billing (`/api`)
@@ -331,7 +334,7 @@ doesn't match the installation's records, the answer is `502 billing-unavailable
 
 | Method and path (after `/api/marketplace`) | Who | Result |
 |---|---|---|
-| `GET /` | signed in | The offers the person may buy; their `purchases` (the newest 50 payments), open `memberships` (one entry each, with its latest payment, and `ending` once it is cancelled) and `sales` (the newest 100 payments to them as a creator); whether they are a `creator` or an operator (`admin`), the `countries` they may enroll from, `publishableKey`, `acceptOrders`, `refundDays` and `test` (no real money moves). |
+| `GET /` | signed in | The offers the person may buy; their `purchases` (the newest 50 payments), open `memberships` (one entry each, with its latest payment, and `ending` once it is cancelled) and `sales` (the newest 100 payments to them as a creator); whether they are a `creator`, the `countries` they may enroll from, `publishableKey`, `acceptOrders`, `refundDays` and `test` (no real money moves). |
 | `POST /checkout` `{offer, revision, attempt}` | signed in | `{url}` of a Stripe Checkout Session. `attempt` is a UUID the caller keeps, so asking again returns the same order. `409 offer-changed`, `creator-unavailable`, `order-exists` or `sales-closed`; `403 product-check-required` when the product didn't check access in the last 15 minutes, `invalid-seller` for one's own offer. |
 | `POST /orders/{id}/cancel`, `POST /orders/{id}/refund-request` | the buyer | Ends a membership at its period end; asks the operator for a refund (`202`). For recurring payments pass the selected payment’s `?receipt=` from `purchases`. `409 refund-decided` once a creator's order got its answer: write under the order's help instead. |
 | `POST /apply` | verified account, recent sign-in | With the extension enabled, submit `terms`, `termsUrl`, `policyRevision`, `adult`, `country`, `acceptsTerms`, `ownsRights`, `description` (10–1000 characters) and `revision` (initially 0). Returns `{submitted: true}` pending review. |
@@ -397,7 +400,7 @@ Hold the estimated price before a metered action.
   { "type": "usage-limit", "title": "Usage limit reached", "status": 402,
     "detail": "Usage limit reached. Add credit or upgrade the workspace's plan to continue.", "code": "usage-limit",
     "links": { "usage": "https://account.example.com/w/ws_01jbx.../usage?product=chaox",
-               "upgrade": "https://account.example.com/w/ws_01jbx.../billing?product=chaox" },
+               "upgrade": "https://account.example.com/w/ws_01jbx.../plans?product=chaox" },
     "workspaceId": "ws_01jbx...", "product": "chaox", "requestedUsd": "0.006000", "availableUsd": "0.002000" }
   ```
 
@@ -531,7 +534,7 @@ Refusals are problem details like everywhere else.
 | 400 | `invalid-role` | `role` isn't `member` or `viewer` |
 | 400 | `invalid-name`, `validation`, `product-required` | |
 | 400, 409 | `invalid-handle`, `handle-reserved`, `handle-taken`, `handle-changed-recently` | The agent can't have the handle |
-| 402 | `feature-not-included` | The product's plan lacks the feature; carries `feature` (`agent_members`), `product`, `workspaceId` and `links.upgrade` (the Team's billing page) |
+| 402 | `feature-not-included` | The product's plan lacks the feature; carries `feature` (`agent_members`), `product`, `workspaceId` and `links.upgrade` (the Team's Plans page) |
 | 403 | `not-a-member` | `actorSub` isn't a current member (or has no account) |
 | 403 | `role-not-allowed` | `actorSub` isn't an Owner or Admin |
 | 403 | `unknown-client`, `product-mismatch` | Authentication, above |

@@ -136,7 +136,7 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
             }
             if (billing.HasLiveSubscription)
                 throw DomainException.Conflict("subscription-exists",
-                    "This workspace already has a subscription. Change its plan on the Billing page instead.");
+                    "This workspace already has a subscription. Change its plan on the Plans page instead.");
 
             // One open Checkout Session per workspace: the same request gets it again; another one replaces it, so
             // two sessions can't both turn into subscriptions.
@@ -149,7 +149,7 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
                 // Only the provider knows whether payment beat expiration.
                 if (!await _gateway.ExpireCheckoutSessionAsync(open, cancellationToken))
                     throw DomainException.Conflict("checkout-completed",
-                        "A checkout for this workspace has just been paid. Wait a moment and reload the Billing page.");
+                        "A checkout for this workspace has just been paid. Wait a moment and open the Plans page again.");
             }
             billing.ClearCheckout();
 
@@ -161,8 +161,8 @@ public sealed class StartCheckoutCommandHandler : IRequestHandler<StartCheckoutC
                                  expiresAt.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
 
             var customer = await CheckoutCustomers.EnsureAsync(_db, _gateway, billing, team, request.AccountId, cancellationToken);
-            var success = BillingLinks.BillingPage(_app, workspace.Id, "checkout=success");
-            var cancel = BillingLinks.BillingPage(_app, workspace.Id, "checkout=cancelled");
+            var success = BillingLinks.PlansPage(_app, workspace.Id, "checkout=success");
+            var cancel = BillingLinks.PlansPage(_app, workspace.Id, "checkout=cancelled");
             var started = await _gateway.CreateSubscriptionCheckoutAsync(new SubscriptionCheckout(
                 customer, workspace.Id, [new CheckoutLine(price.Id, seats)], success, cancel, _checkout.AutomaticTax,
                 idempotencyKey, expiresAt), cancellationToken);

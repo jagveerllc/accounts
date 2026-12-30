@@ -93,7 +93,7 @@ import { PlanChangeDialog } from './plan-change.dialog';
           <p class="hint">
             This team is on Free.
             @if (workspace().role === 'owner') {
-              <a [routerLink]="['../billing']" class="link">Choose a plan</a>
+              <a routerLink="../plans" class="link">Choose a plan</a>
               to add seats.
             } @else {
               Ask an Owner to choose a plan.

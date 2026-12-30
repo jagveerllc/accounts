@@ -21,7 +21,7 @@ import { formatUsd } from '@/core/format';
 import { CurrentWorkspace } from './current-workspace';
 import { EmailDomainsSection } from './email-domains.section';
 
-/** Rename, transfer ownership, leave, delete. The handle is on the profile (`/profiles/:id`). */
+/** Rename, transfer ownership, leave, delete. The handle is on the profile. */
 @Component({
   selector: 'app-settings-page',
   imports: [
@@ -85,10 +85,7 @@ import { EmailDomainsSection } from './email-domains.section';
             People see &#64;{{ w.slug }} in every app, with a picture, a bio and links. The handle
             is also the address of this workspace.
           </p>
-          <a
-            [routerLink]="['/profiles', w.id]"
-            class="btn btn-secondary btn-sm mt-4"
-            data-testid="profile-link"
+          <a routerLink="profile" class="btn btn-secondary btn-sm mt-4" data-testid="profile-link"
             >Edit profile</a
           >
         </section>
@@ -194,9 +191,7 @@ import { EmailDomainsSection } from './email-domains.section';
                 <p class="text-sm font-medium wrap-anywhere text-fg">
                   Delete {{ current.label() }}
                 </p>
-                <p class="text-sm text-fg-2">
-                  The team disappears for every member, in every product.
-                </p>
+                <p class="text-sm text-fg-2">The team disappears for every member, in every app.</p>
               </div>
               <button
                 type="button"
@@ -235,7 +230,7 @@ import { EmailDomainsSection } from './email-domains.section';
         <app-confirm-dialog
           class="wrap-anywhere"
           [title]="'Leave ' + current.label() + '?'"
-          message="You lose access to the team in every product. You'll need a new invitation to come back."
+          message="You lose access to the team in every app. You'll need a new invitation to come back."
           confirmLabel="Leave team"
           [busy]="leaving.busy()"
           [error]="leaving.error()"
@@ -246,7 +241,7 @@ import { EmailDomainsSection } from './email-domains.section';
       @if (deletion.target()) {
         <app-dialog
           [heading]="'Delete ' + current.label() + '?'"
-          detail="The team, its members and its plan disappear for everyone, in every product."
+          detail="The team, its members and its plan disappear for everyone, in every app."
           panelClass="max-w-md"
           [busy]="deletion.busy()"
           (closed)="deletion.cancel()"

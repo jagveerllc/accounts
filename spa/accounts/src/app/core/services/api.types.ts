@@ -57,7 +57,7 @@ export const ROLE_LABELS: Record<WorkspaceRole, string> = {
 export const ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
   owner: 'Everything, including billing, deleting the workspace and transferring ownership.',
   admin: 'Manages members, invitations, roles below Owner, and workspace settings.',
-  member: 'Uses the products, and creates and edits content.',
+  member: 'Uses the apps, and creates and edits content.',
   viewer: "Reads the workspace's content. Doesn't take a seat.",
 };
 

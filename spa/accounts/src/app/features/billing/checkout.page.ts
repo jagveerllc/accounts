@@ -38,7 +38,7 @@ import { LoadingComponent } from '@/shared/loading';
 /**
  * `/checkout?product=&tier=&interval=` (saas-design.md 12.6, linked from the sites' pricing pages): confirms the workspace
  * (the Personal workspace for Pro, a team you own for Team), seats for Team, shows Stripe's price and opens Stripe
- * Checkout. A workspace with a subscription goes to its Billing page to change the plan instead; an unknown
+ * Checkout. A workspace with a subscription goes to its Plans page to change it instead; an unknown
  * combination shows the pricing choices.
  */
 @Component({
@@ -64,9 +64,7 @@ import { LoadingComponent } from '@/shared/loading';
             <div class="page-header">
               <div>
                 <nav class="breadcrumb" aria-label="Breadcrumb">
-                  <a routerLink="/pricing" [queryParams]="{ workspace: linkedWorkspace() }"
-                    >Plans</a
-                  >
+                  <a routerLink="/plans" [queryParams]="{ workspace: linkedWorkspace() }">Plans</a>
                   <span aria-hidden="true">/</span>
                   <span class="text-fg-2">Checkout</span>
                 </nav>
@@ -149,10 +147,10 @@ import { LoadingComponent } from '@/shared/loading';
                   >
                     <p>
                       This workspace already has a plan: {{ b.subscription?.plan?.label }}. Change
-                      it on its Billing page; it stays one subscription.
+                      it on its Plans page; it stays one subscription.
                     </p>
                     <a
-                      [routerLink]="['/w', b.workspaceId, 'billing']"
+                      [routerLink]="['/w', b.workspaceId, 'plans']"
                       [queryParams]="changeParams(c)"
                       class="btn btn-sm btn-secondary"
                       >Change the plan</a
@@ -434,11 +432,11 @@ export class CheckoutPage {
       this.pricing.reload();
     }
     return code === 'subscription-exists'
-      ? 'This workspace already has a plan. Change it on its Billing page.'
+      ? 'This workspace already has a plan. Change it on its Plans page.'
       : errorMessage(error);
   }
 
-  /** A running subscription is changed on the Billing page; an ended one is bought again here. */
+  /** A running subscription is changed on the Plans page; an ended one is bought again here. */
   hasSubscription(billing: Billing): boolean {
     return runningSubscription(billing.subscription) !== null;
   }

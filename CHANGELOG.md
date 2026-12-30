@@ -4,6 +4,25 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.43.0 (2026-12-30)
+
+- **The navigation has everything.** The menu beside each page lists the workspace's pages, then the person's with their profile, then **Marketplace** with
+  **Purchases** and **Selling**, and for operators their pages. Profile, purchases and what operators do were only in the menu behind the picture, which now
+  has the profile, the account, settings and signing out. On a phone, **All pages** opens the list.
+- **Plans and Billing are two pages with nothing on both.** **Plans** shows the plan beside the others, and every way to change it: an app, All Apps, the interval,
+  seats. **Billing** says what is paid, when and how: the next payment, credit, on-demand usage, invoices, and cancelling or resuming. The public page
+  `/pricing` is gone.
+- A checkout for a plan ends on Plans, one for credit on Billing. `links.upgrade` of `402 usage-limit` and `402 feature-not-included` leads to Plans.
+- **Purchases and Selling are separate pages.** `/marketplace?view=…` leads to `/marketplace/selling`. An app that names no title opens the purchases.
+- **A profile has one address**: `/profile` for a person, and a page of the Team's settings for a Team. `/profiles/{id}` leads there. A changed handle no longer
+  leaves the page without its workspace.
+- **Your account** is the name, sign-in, the data and deleting it. **Change your name** leads to the sign-in service. Invitation emails are under **Email**.
+- The overview shows the plan, the usage that is left and the members of a Team, each with a link to its page.
+- Without a last-used workspace, the account center opens the Personal one instead of asking.
+- What an operator decides about payments is at `/marketplace/review`. `GET /api/marketplace` no longer says `admin`.
+- `Navigation:LandingPage` can be `plans`.
+- Upgraded: the shared packages 0.1.9.
+
 ## 0.42.0 (2026-12-30)
 
 - **Every purchase has its receipt.** **Receipt** on the Marketplace page opens Stripe's receipt of that payment, also of each payment of a membership,

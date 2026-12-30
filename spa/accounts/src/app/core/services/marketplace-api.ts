@@ -132,7 +132,6 @@ export interface MarketplaceStore {
   test?: boolean;
   creatorProgram?: CreatorProgram | null;
   countries: string[];
-  admin: boolean;
   creator: boolean;
   payoutStatus?: 'not-started' | 'needs-attention' | 'ready' | 'unavailable' | 'suspended' | null;
   offers: MarketplaceOffer[];

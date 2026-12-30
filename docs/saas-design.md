@@ -158,7 +158,7 @@ Paying for usage, in this order:
 2. **Credit**;
 3. **On-demand usage**, if an Owner or Admin turned it on, up to the spend limit, billed in arrears through a
    Stripe meter;
-4. otherwise the reservation is refused with `402 usage-limit` and links to the workspace's usage and billing pages.
+4. otherwise the reservation is refused with `402 usage-limit` and links to the workspace's Usage and Plans pages.
 
 A Team on Free has no included usage. When its credit can't cover an action, the member who starts it uses the included
 usage of their own Personal workspace, never their credit or on-demand usage. The charge is recorded there.
@@ -205,7 +205,7 @@ products (api.md, "The `workspaces` claim").
 - People only: agents are never in a claim.
 
 **Entry points.** The products link people to the account center rather than building their own billing or member
-pages (from one setting in every product, `Accounts:Url`): `/`, `/billing`, `/usage`, `/members`,
+pages (from one setting in every product, `Accounts:Url`): `/`, `/plans`, `/billing`, `/usage`, `/members`,
 `/account`, `/email`, `/teams/new`, `/welcome`, `/profiles/{id}` and `/invitations/accept`, with
 `?product=&workspace=&return=`. The account center opens that workspace and shows "Back to {Product}" when `return`'s
 origin is allowed. The browser's tab remembers the way back, so every page has it until another link brings a new one or
@@ -219,8 +219,10 @@ Stripe, through the control plane only (billing.md has the details):
 
 - one Stripe customer per workspace, at most one live subscription, one item per product or one All Apps item;
   Team items have one unit per seat;
+- a workspace has two pages. **Plans** shows its plan beside the others and changes it. **Billing** says what is paid, when and
+  how: the next payment, credit, on-demand usage, invoices, and ending the subscription. Nothing is on both;
 - the first subscription starts with Stripe Checkout from the account center; later changes use the Subscriptions
-  API from the Billing page (12.5), with Stripe's customer portal for payment methods and invoices;
+  API from the Plans page (12.5), with Stripe's customer portal for payment methods and billing details;
 - webhooks are verified, idempotent by event ID, and always re-read the subscription, so late, repeated or
   reordered events are harmless;
 - seats are always Stripe's current quantity; the billing worker raises seats to the billable members at renewal;
@@ -381,7 +383,7 @@ with a verified address sends at most 50 in 24 hours, to Teams and from the apps
 For that, Accounts keeps a keyed HMAC-SHA256 digest of each invited address (`InvitedAddresses`): for 30 days after the last invitation,
 or for as long as the address wants none. The address itself is in the outbox until the email is sent or dropped, two days at
 most. With [delegated identity decisions](administration.md#exceptional-identity-decisions), an owner who verifies
-the address and signs in recently can request future invitation emails in the account center. Two independent
+the address and signs in recently can request future invitation emails on the account center's Email page. Two independent
 reviewers must approve while that request is current. Without a verified, approved request the block remains.
 
 **Bug reports.** "Report a bug" is in the person's menu in every app and in the account center, once the installation has an

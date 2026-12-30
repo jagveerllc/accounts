@@ -88,29 +88,17 @@ describe('EntryPage', () => {
     expect(navigate).toHaveBeenCalledWith(['/w', 'globex', 'overview'], { replaceUrl: true });
   });
 
-  it('opens the only workspace', async () => {
-    const { navigate } = await render({ workspaces: [personal], page: 'usage' });
+  it('opens the Personal workspace when none was used here yet', async () => {
+    const { navigate, picker } = await render({ page: 'plans' });
 
-    expect(navigate).toHaveBeenCalledWith(['/w', 'ada', 'usage'], { replaceUrl: true });
-  });
-
-  it('asks which workspace to open when there are several, linking each to the page', async () => {
-    const { el, navigate, links } = await render({ page: 'settings' });
-
-    expect(navigate).not.toHaveBeenCalled();
-    expect(el.querySelector('h1')?.textContent).toContain('Choose a workspace');
-    expect(el.textContent).toContain('Which workspace do you want to open?');
-    expect(links()).toEqual([
-      { text: 'Ada Lovelace / Personal workspace', href: '/w/ada/settings' },
-      { text: 'Acme / Team · Admin', href: '/w/acme/settings' },
-      { text: 'Globex / Team · Viewer', href: '/w/globex/settings' },
-    ]);
-    expect(el.querySelector('a[href="/teams/new"]')).not.toBeNull();
+    expect(navigate).toHaveBeenCalledWith(['/w', 'ada', 'plans'], { replaceUrl: true });
+    expect(picker()).toBeNull();
   });
 
   it('distinguishes similarly named teams by slug in the picker', async () => {
     const { links } = await render({
       workspaces: [acme, { ...acme, id: 'other', name: 'ACME', slug: 'acme-west' }],
+      query: { workspace: 'ws_unknown' },
     });
     expect(links().map((link) => link.text)).toEqual([
       'Acme / Team · Admin · acme',
@@ -121,13 +109,19 @@ describe('EntryPage', () => {
   it("says so when the requested workspace isn't one of the account's, and lets the person choose", async () => {
     rememberLastWorkspace(testMe().sub, acme.id);
 
-    const { el, navigate, picker } = await render({
+    const { el, navigate, links } = await render({
       page: 'billing',
       query: { workspace: 'ws_unknown' },
     });
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(picker()).not.toBeNull();
+    expect(el.querySelector('h1')?.textContent).toContain('Choose a workspace');
+    expect(links()).toEqual([
+      { text: 'Ada Lovelace / Personal workspace', href: '/w/ada/billing' },
+      { text: 'Acme / Team · Admin', href: '/w/acme/billing' },
+      { text: 'Globex / Team · Viewer', href: '/w/globex/billing' },
+    ]);
+    expect(el.querySelector('a[href="/teams/new"]')).not.toBeNull();
     expect(el.textContent).toContain(
       "You aren't a member of that workspace, or it no longer exists. Choose one of yours."
     );

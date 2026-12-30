@@ -1,49 +1,44 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { errorMessage } from '@jagveerllc/platform/http';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { catchError, of } from 'rxjs';
-import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
-import { formatPrice, listPrice, runningSubscription } from '@/core/billing/plans';
+import { runningSubscription } from '@/core/billing/plans';
 import { StripeRedirect } from '@/core/billing/stripe-redirect';
-import { formatDate } from '@jagveerllc/platform/i18n';
+import { APP_CONFIG } from '@/core/config/app-config';
 import { AccountsApi } from '@/core/services/accounts-api';
 import { Billing } from '@/core/services/api.types';
-import { PricingTableComponent } from '@/features/billing/pricing-table';
 import { IconComponent } from '@/shared/icon';
 import { LoadingComponent } from '@/shared/loading';
 import { CancelPlanSection } from './cancel-plan.section';
+import { CreditSection } from './credit.section';
 import { CurrentWorkspace } from './current-workspace';
 import { InvoicesSection } from './invoices.section';
+import { NextPaymentSection } from './next-payment.section';
 import { OnDemandSection } from './on-demand.section';
-import { PaymentsSection } from './payments.section';
-import { PlanChange, PlanChangeDialog } from './plan-change.dialog';
-import { PlanOptionsSection } from './plan-options.section';
-import { PlanSection } from './plan.section';
+import { StripeReturn } from './stripe-return';
 
 /**
- * The workspace's plan, credit, on-demand usage and invoices (saas-design.md 12.7). Owners change billing; Admins add
- * seats, buy credit and set the spend limit; Members and Viewers read. Each section makes its own requests and hands
- * back the billing they answer with.
+ * `/w/:workspace/billing`: what the workspace pays, how, until when, and what it has paid (saas-design.md 12.7). The
+ * plan itself is on the Plans page. Owners change payment methods; Admins buy credit and set the spend limit; Members and Viewers read.
  */
 @Component({
   selector: 'app-billing-page',
   imports: [
     CancelPlanSection,
+    CreditSection,
     IconComponent,
     InvoicesSection,
     LoadErrorComponent,
     LoadingComponent,
+    NextPaymentSection,
     OnDemandSection,
-    PaymentsSection,
-    PlanChangeDialog,
-    PlanOptionsSection,
-    PlanSection,
-    PricingTableComponent,
+    RouterLink,
   ],
   template: `
-    @if (notice(); as n) {
+    @if (notice; as n) {
       <div
         class="notice mb-6"
         [class]="n.ok ? 'notice-success' : 'notice-warning'"
@@ -63,18 +58,10 @@ import { PlanSection } from './plan.section';
     } @else if (loaded(); as b) {
       @if (!b.enabled) {
         <div class="panel empty-state" data-testid="billing-off">
-          <p class="empty-title">There are no plans here</p>
+          <p class="empty-title">Nothing to pay here</p>
           <p class="empty-text">Billing isn't set up on this server.</p>
         </div>
       } @else {
-        @if (pricing.error()) {
-          <app-load-error
-            compact
-            class="mb-6 block"
-            message="We couldn’t load prices."
-            (retry)="pricing.reload()"
-          />
-        }
         @if (running()?.pastDue) {
           <div class="notice notice-danger mb-6" role="alert" data-testid="past-due">
             <svg appIcon="warning" />
@@ -108,43 +95,29 @@ import { PlanSection } from './plan.section';
               @if (duplicate.status === 'cancelled') {
                 It was cancelled automatically{{
                   duplicate.refunded ? ' and its payment refunded' : ''
-                }}; the plan below is unchanged.
+                }}; your plan is unchanged.
               } @else {
                 It's being
-                {{ duplicate.refunded ? 'cancelled' : 'refunded and cancelled' }} automatically; the
-                plan below is unchanged.
+                {{ duplicate.refunded ? 'cancelled' : 'refunded and cancelled' }} automatically;
+                your plan is unchanged.
               }
             </p>
           </div>
         }
 
-        <app-plan-section
+        <app-next-payment-section
           [billing]="b"
-          [pricing]="prices()"
           [upcoming]="upcoming.value() ?? null"
-          (changed)="update($event)"
+          [customer]="customer()"
         />
-        <app-payments-section [billing]="b" [pricing]="prices()" [customer]="customer()" />
-
-        @if (running()?.plan) {
-          @if (!b.permissions.canManage && !b.permissions.canAddSeats) {
-            <p class="mt-6 text-sm text-fg-3">Ask an Owner to change the plan or seats.</p>
-          } @else if (prices(); as p) {
-            <app-plan-options-section
-              [billing]="b"
-              [pricing]="p"
-              (proposed)="proposal.set($event)"
-            />
-          }
-        } @else if (b.permissions.canManage) {
-          @if (prices(); as p) {
-            <section class="mt-8" aria-labelledby="choose-title">
-              <div class="section-header">
-                <h2 id="choose-title" class="section-title">Choose a plan</h2>
-              </div>
-              <app-pricing-table [pricing]="p" [kind]="b.kind" [workspace]="id" />
-            </section>
-          }
+        <app-credit-section [billing]="b" [pricing]="prices()" />
+        @if (pricing.error() && b.permissions.canBuyCredit) {
+          <app-load-error
+            compact
+            class="mt-6 block"
+            message="We couldn’t load the prices of credit."
+            (retry)="pricing.reload()"
+          />
         }
 
         <!-- Once the plan has ended, on-demand usage (a paid feature) is off, whatever was set. -->
@@ -163,32 +136,29 @@ import { PlanSection } from './plan.section';
             <app-invoices-section [invoices]="list" />
           }
         }
-        @if (running()?.plan && !running()?.cancelAtPeriodEnd && b.permissions.canManage) {
+        @if (running()?.plan && b.permissions.canManage) {
           <app-cancel-plan-section [billing]="b" (changed)="update($event)" />
+        }
+        @if (marketplace && b.kind === 'personal') {
+          <p class="mt-6 text-sm text-fg-3">
+            What you bought from creators is under
+            <a routerLink="/marketplace" class="link">Purchases</a>, with its receipts.
+          </p>
         }
       }
     } @else {
       <app-loading />
     }
-
-    @if (proposal(); as change) {
-      <app-plan-change-dialog
-        [change]="change"
-        [listPrice]="listPriceOf(change)"
-        (changed)="proposal.set(null); update($event)"
-        (refused)="reload()"
-        (closed)="proposal.set(null)"
-      />
-    }
   `,
 })
 export class BillingPage {
   private readonly api = inject(AccountsApi);
-  private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
   private readonly current = inject(CurrentWorkspace);
   readonly id = this.current.id()!;
+  readonly marketplace = inject(APP_CONFIG).settings.marketplace;
 
   readonly billing = rxResource({ stream: () => this.api.billing(this.id) });
+  /** For the credit packs. */
   readonly pricing = rxResource({ stream: () => this.api.pricing() });
   readonly loaded = computed(() => (this.billing.hasValue() ? this.billing.value() : null));
   readonly prices = computed(() => (this.pricing.hasValue() ? this.pricing.value() : null));
@@ -202,7 +172,7 @@ export class BillingPage {
     params: () => this.readsInvoices(),
     stream: () => this.api.invoices(this.id),
   });
-  /** Without it the plan just doesn't mention the next invoice. */
+  /** Without it the page just doesn't say how much the next payment is. */
   readonly upcoming = rxResource({
     params: () => this.readsInvoices(),
     stream: () => this.api.upcomingInvoice(this.id).pipe(catchError(() => of(null))),
@@ -211,62 +181,21 @@ export class BillingPage {
     this.invoices.hasValue() ? (this.invoices.value().customer ?? null) : null
   );
 
-  readonly proposal = signal<PlanChange | null>(null);
   readonly stripe = new StripeRedirect();
   readonly date = formatDate;
   readonly problem = errorMessage;
 
-  /** What Stripe's page led to, from the address it came back on. */
-  private readonly paid = (['checkout', 'credit'] as const).find(
-    (kind) => this.query.get(kind) === 'success'
+  private readonly credit = new StripeReturn(
+    'credit',
+    this.billing,
+    (now, before) => Number(now.creditUsd) > Number(before.creditUsd),
+    () => this.reloadInvoices()
   );
-  readonly notice = computed(() => {
-    if (this.paid === 'credit') {
-      return {
-        ok: true,
-        text: 'Payment received. The credit is added as soon as Stripe confirms it.',
-      };
-    }
-    if (this.paid === 'checkout') {
-      return {
-        ok: true,
-        text: this.running()?.entitled
-          ? 'Payment received. The plan is active.'
-          : 'Payment received. The plan shows here as soon as Stripe confirms it.',
-      };
-    }
-    return [this.query.get('checkout'), this.query.get('credit')].includes('cancelled')
+  readonly notice = this.credit.paid
+    ? { ok: true, text: 'Payment received. The credit is added as soon as Stripe confirms it.' }
+    : this.credit.cancelled
       ? { ok: false, text: 'Payment cancelled. Nothing was charged.' }
       : null;
-  });
-
-  constructor() {
-    if (this.paid) this.awaitConfirmation(this.paid);
-  }
-
-  private awaitConfirmation(kind: 'checkout' | 'credit'): void {
-    const waits = signal(CONFIRMATION_WAITS_MS);
-    let creditBefore: number | null = null;
-    const watch = effect((onCleanup) => {
-      const billing = this.loaded();
-      if (!billing || this.billing.isLoading()) return;
-      const credit = Number(billing.creditUsd);
-      creditBefore ??= credit;
-      const [wait, ...later] = waits();
-      if (kind === 'credit' ? credit > creditBefore : this.running()?.entitled) {
-        watch.destroy();
-        // Unless billing had it at once: then the invoices, read after it, had too.
-        if (waits() !== CONFIRMATION_WAITS_MS) this.reloadInvoices();
-        return;
-      }
-      if (!wait) return;
-      const timer = setTimeout(() => {
-        waits.set(later);
-        this.billing.reload();
-      }, wait);
-      onCleanup(() => clearTimeout(timer));
-    });
-  }
 
   /** A section changed the billing: its invoices may have changed with it. */
   update(billing: Billing): void {
@@ -279,21 +208,7 @@ export class BillingPage {
     this.upcoming.reload();
   }
 
-  /** What the page shows was out of date. */
-  reload(): void {
-    this.billing.reload();
-    this.pricing.reload();
-  }
-
   portal(): Promise<void> {
     return this.stripe.open(this.api.portal(this.id));
-  }
-
-  listPriceOf({ request }: PlanChange): string | null {
-    const billing = this.loaded();
-    // Offers aren't priced here: their total comes with the quote.
-    if (!billing || 'lookupKeys' in request) return null;
-    const price = listPrice(this.prices(), billing.tier, request);
-    return price === null ? null : formatPrice(String(price), this.prices()?.currency);
   }
 }

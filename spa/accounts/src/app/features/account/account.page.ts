@@ -20,7 +20,7 @@ import { LoadingComponent } from '@/shared/loading';
 export const DELETE_RETURN_URL = '/account?delete=1';
 
 /**
- * `/account`: the signed-in person's account: profile, sign-in links, Download your data
+ * `/account`: the signed-in person's account: name and email, sign-in links, Download your data
  * (saas-design.md 12.17), and deleting it (12.16). The preview says which
  * workspaces go with the account, which Teams it leaves and what has to change first; deleting needs a sign-in from
  * the last 15 minutes and the account's email typed in.
@@ -47,8 +47,8 @@ export const DELETE_RETURN_URL = '/account?delete=1';
         </div>
 
         @if (store.me(); as me) {
-          <section class="card" aria-labelledby="profile-title">
-            <h2 id="profile-title" class="section-title">Profile</h2>
+          <section class="card" aria-labelledby="identity-title">
+            <h2 id="identity-title" class="section-title">Name and email</h2>
             <dl
               class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm wrap-anywhere sm:grid-cols-[7rem_minmax(0,1fr)]"
             >
@@ -56,88 +56,20 @@ export const DELETE_RETURN_URL = '/account?delete=1';
               <dd class="text-fg">{{ me.name }}</dd>
               <dt class="text-fg-3">Email</dt>
               <dd class="text-fg">{{ me.email }}</dd>
-              @if (me.handle) {
-                <dt class="text-fg-3">Handle</dt>
-                <dd class="mono text-fg">&#64;{{ me.handle }}</dd>
-              }
             </dl>
-            <p class="hint mt-4">Your name and email are for you and your teams.</p>
-            @if (me.handle) {
-              <a
-                [routerLink]="['/profiles', store.personal()!.id]"
-                class="btn btn-secondary btn-sm mt-4"
-                >Edit your public profile</a
-              >
-            } @else {
-              <a routerLink="/welcome" class="btn btn-secondary btn-sm mt-4">Choose your handle</a>
-            }
+            <p class="hint mt-4">
+              Only you and your teams see them. Everyone else sees
+              <a routerLink="/profile" class="link">your profile</a>.
+            </p>
+            <a [href]="nameLink" class="btn btn-secondary btn-sm mt-4" data-testid="change-name"
+              >Change your name</a
+            >
           </section>
-          @if (me.invitationConsent; as state) {
-            <section class="card mt-6" aria-labelledby="invite-title">
-              <h2 class="section-title" id="invite-title">Invitation emails</h2>
-              <p class="mt-1 text-sm text-fg-2" role="status">
-                @if (state === 'requested') {
-                  Your request is under review for up to 24 hours. Invitation emails stay blocked
-                  until approval.
-                } @else {
-                  Invitation emails to {{ me.email }} are blocked. You can ask to receive future
-                  team and app invitations again. Reviewers have 24 hours to approve your request.
-                }
-              </p>
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm mt-4"
-                [disabled]="savingConsent()"
-                (click)="requestInvitations(state === 'blocked')"
-                data-testid="invite-consent"
-              >
-                {{ state === 'requested' ? 'Withdraw request' : 'Request invitation emails' }}
-              </button>
-              @if (consentError(); as message) {
-                <p class="mt-3 text-sm text-danger-fg" role="alert">{{ message }}</p>
-              }
-            </section>
-          }
         }
 
         <section class="card mt-6" aria-labelledby="security-title" data-testid="security-section">
           <h2 id="security-title" class="section-title">Sign-in and security</h2>
           <ul class="mt-3 divide-y divide-line text-sm">
-            <li>
-              <a
-                class="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-3 hover:bg-surface-2"
-                routerLink="/account/connections"
-              >
-                <span>
-                  <span class="block font-medium text-accent-fg">Connected apps</span>
-                  <span class="mt-1 block text-fg-3">{{
-                    connectorsEnabled
-                      ? 'Review or disconnect assistants and desktop apps across your workspaces.'
-                      : 'New connections are paused. Review or disconnect existing apps.'
-                  }}</span>
-                </span>
-                <svg appIcon="next" class="size-4 shrink-0 text-fg-3" />
-              </a>
-            </li>
-            @if (store.me()?.appAccess) {
-              <li>
-                <a
-                  class="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-3 hover:bg-surface-2"
-                  routerLink="/account/access"
-                >
-                  <span>
-                    <span class="block font-medium text-accent-fg">App access</span>
-                    <span class="mt-1 block text-fg-3"
-                      >Check your role in an app, or ask to join it.</span
-                    >
-                  </span>
-                  <svg appIcon="next" class="size-4 shrink-0 text-fg-3" />
-                </a>
-              </li>
-            }
-          </ul>
-          <h3 class="eyebrow mt-5">Sign-in settings</h3>
-          <ul class="mt-1 divide-y divide-line text-sm">
             @for (link of securityLinks; track link.path) {
               <li>
                 <a
@@ -182,7 +114,7 @@ export const DELETE_RETURN_URL = '/account?delete=1';
         >
           <h2 id="delete-title" class="section-title">Delete your account</h2>
           <p class="mt-1 text-sm text-fg-2">
-            Deleting your account can't be undone. You're signed out everywhere, and every product
+            Deleting your account can't be undone. You're signed out everywhere, and every app
             erases what it keeps about you: your Personal workspace's content, your saves and
             settings, your tokens.
           </p>
@@ -360,8 +292,8 @@ export class AccountPage {
   readonly roleLabels = ROLE_LABELS;
   private readonly config = inject(APP_CONFIG);
   readonly supportOrigin = this.config.settings.supportOrigin;
-  readonly connectorsEnabled = this.config.settings.connectors;
   readonly marketplaceEnabled = this.config.settings.marketplace;
+  readonly nameLink = signInPage(this.config.signIn.authority, '');
   readonly securityLinks = securityLinks(
     this.config.signIn.authority,
     this.config.settings.linkedAccounts
@@ -378,26 +310,6 @@ export class AccountPage {
     "To delete your account you need to have signed in within the last 15 minutes. You'll come back here.";
   readonly typed = signal('');
   readonly problem = errorMessage;
-  readonly savingConsent = signal(false);
-  readonly consentError = signal('');
-
-  async requestInvitations(request: boolean): Promise<void> {
-    if (this.savingConsent()) return;
-    this.savingConsent.set(true);
-    this.consentError.set('');
-    try {
-      await firstValueFrom(this.api.invitationConsent(request));
-      await this.store.refresh();
-    } catch (error) {
-      if (problemCode(error) === 'sign-in-needed') {
-        await this.auth.login('/account', { reauthenticate: true });
-      } else {
-        this.consentError.set(errorMessage(error));
-      }
-    } finally {
-      this.savingConsent.set(false);
-    }
-  }
 
   readonly confirms = computed(() => {
     const expected = this.preview()?.confirmation ?? '';
@@ -414,7 +326,7 @@ export class AccountPage {
     if (p.left.length > 0) {
       parts.push(`you leave ${joinNames(p.left.map((w) => this.label(w)))}`);
     }
-    return `${parts.join(', and ')}. Every product erases your data. This can't be undone.`;
+    return `${parts.join(', and ')}. Every app erases your data. This can't be undone.`;
   });
 
   constructor() {
@@ -511,14 +423,17 @@ export interface SecurityLink {
  * two-factor authentication; the realm has no WebAuthn flow, so no passkeys), device activity and linked accounts.
  * `referrer` lets the console use the registered /account home URL without allowing a user-supplied redirect.
  */
+/** A page of the identity provider's own account pages, with the way back to this one. */
+export function signInPage(authority: string, path: string): string {
+  return `${authority.replace(/\/+$/, '')}/account/${path}?referrer=account-center`;
+}
+
 export function securityLinks(authority: string, linkedAccountsEnabled = false): SecurityLink[] {
-  const base = `${authority.replace(/\/+$/, '')}/account/`;
-  const query = new URLSearchParams({ referrer: 'account-center' });
   const link = (path: string, label: string, description: string): SecurityLink => ({
     path,
     label,
     description,
-    url: `${base}${path}?${query.toString()}`,
+    url: signInPage(authority, path),
   });
   const links = [
     link(

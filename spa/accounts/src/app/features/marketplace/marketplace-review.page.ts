@@ -1,8 +1,10 @@
-import { Component, inject, OnDestroy, output, signal } from '@angular/core';
+import { Component, inject, OnDestroy, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { errorMessage, problemCode } from '@jagveerllc/platform/http';
 import { type DateValue, formatDate, formatMoney } from '@jagveerllc/platform/i18n';
+import { AuthService } from '@/core/auth';
 import { OneAtATime } from '@/core/one-at-a-time';
 import {
   HeldPayment,
@@ -53,22 +55,24 @@ const EXPLAINED = new Set([
   'validation',
 ]);
 
+/** `/marketplace/review`: what the operators decide or repair by hand, where Administration doesn't do it. */
 @Component({
-  selector: 'app-marketplace-operator',
+  selector: 'app-marketplace-review-page',
   imports: [FormsModule],
   template: `
-    <section class="card" aria-labelledby="review-title">
-      <div class="section-header">
-        <h2 class="section-title" id="review-title">Operator review</h2>
+    <div class="page page-narrow">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">Payments and refunds</h1>
+          <p class="page-subtitle">What waits for a decision in the Marketplace.</p>
+        </div>
         <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="load()">
           {{ review() ? 'Refresh queue' : 'Load review queue' }}
         </button>
-      </div>
+      </header>
       <p role="status" class="hint">{{ busy() ? 'Checking records…' : message() }}</p>
       @if (needsLogin()) {
-        <button type="button" class="btn btn-primary mt-3" (click)="reauthenticate.emit()">
-          Sign in again
-        </button>
+        <button type="button" class="btn btn-primary mt-3" (click)="signIn()">Sign in again</button>
       }
       @if (review(); as data) {
         <p class="mt-3 text-sm">
@@ -212,13 +216,14 @@ const EXPLAINED = new Set([
           </ul>
         </details>
       }
-    </section>
+    </div>
   `,
 })
-export class MarketplaceOperator implements OnDestroy {
+export class MarketplaceReviewPage implements OnDestroy {
   private readonly api = inject(MarketplaceApi);
   private readonly requests = new OneAtATime((error) => this.failure(error));
-  readonly reauthenticate = output<void>();
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   readonly busy = this.requests.busy;
   readonly message = this.requests.message;
   readonly needsLogin = signal(false);
@@ -377,6 +382,10 @@ export class MarketplaceOperator implements OnDestroy {
 
   load(): Promise<void> {
     return this.run(() => this.read());
+  }
+
+  signIn(): void {
+    void this.auth.login(this.router.url, { reauthenticate: true });
   }
 
   submit(row: ReviewEntry): Promise<void> {

@@ -145,7 +145,7 @@ public class AccountCenterAgentTests
         refused.Code().Should().Be("feature-not-included");
         refused.Str("feature").Should().Be("agent_members");
         refused.Str("product").Should().Be("caxadia");
-        refused.GetProperty("links").Str("upgrade").Should().Be($"{AccountsApiFactory.PublicUrl}/w/{team}/billing?product=caxadia");
+        refused.GetProperty("links").Str("upgrade").Should().Be($"{AccountsApiFactory.PublicUrl}/w/{team}/plans?product=caxadia");
         (await PatchAsync(owner, team, viewer, new { role = "member", name = "Renamed" }, HttpStatusCode.PaymentRequired))
             .Code().Should().Be("feature-not-included", "a refused change changes nothing");
         (await AgentsAsync(owner, team)).Single(a => a.Str("id") == viewer).Str("name").Should().Be("Agent v");

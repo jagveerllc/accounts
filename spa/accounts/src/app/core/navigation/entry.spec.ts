@@ -1,37 +1,23 @@
 import { readLastWorkspace, rememberLastWorkspace, resolveEntry } from './entry';
 
-const personal = { id: 'ws_01aaa', slug: 'ada' };
-const acme = { id: 'ws_01bbb', slug: 'acme' };
+const personal = { id: 'ws_01aaa', slug: 'ada', kind: 'personal' } as const;
+const acme = { id: 'ws_01bbb', slug: 'acme', kind: 'team' } as const;
 
 describe('resolveEntry', () => {
   it('opens the requested workspace by ID or slug', () => {
-    expect(resolveEntry([personal, acme], 'WS_01BBB', null)).toEqual({
-      kind: 'open',
-      workspace: acme,
-    });
-    expect(resolveEntry([personal, acme], 'acme', personal.id)).toEqual({
-      kind: 'open',
-      workspace: acme,
-    });
+    expect(resolveEntry([personal, acme], 'WS_01BBB', null)).toBe(acme);
+    expect(resolveEntry([personal, acme], 'acme', personal.id)).toBe(acme);
   });
 
-  it('shows the picker for a workspace the account is not in', () => {
-    expect(resolveEntry([personal, acme], 'other', personal.id)).toEqual({
-      kind: 'pick',
-      reason: 'not-found',
-    });
+  it('opens none for a workspace the account is not in', () => {
+    expect(resolveEntry([personal, acme], 'other', personal.id)).toBeNull();
   });
 
-  it('opens the last-used workspace, then the only one, else picks', () => {
-    expect(resolveEntry([personal, acme], null, acme.id)).toEqual({
-      kind: 'open',
-      workspace: acme,
-    });
-    expect(resolveEntry([personal, acme], null, 'ws_gone')).toEqual({
-      kind: 'pick',
-      reason: 'several',
-    });
-    expect(resolveEntry([personal], null, null)).toEqual({ kind: 'open', workspace: personal });
+  it('opens the last-used workspace, else the Personal one', () => {
+    expect(resolveEntry([personal, acme], null, acme.id)).toBe(acme);
+    expect(resolveEntry([acme, personal], null, 'ws_gone')).toBe(personal);
+    expect(resolveEntry([acme, personal], null, null)).toBe(personal);
+    expect(resolveEntry([], null, null)).toBeNull();
   });
 
   it('ignores the legacy key and remembers each signed-in account separately', () => {

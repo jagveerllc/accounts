@@ -27,9 +27,7 @@ import { HandleFieldComponent } from './handle-field';
           </div>
           <div class="flex flex-wrap gap-2">
             <app-back-to-product [primary]="true" />
-            <a [routerLink]="['/profiles', store.personal()!.id]" class="btn btn-secondary"
-              >Edit your profile</a
-            >
+            <a routerLink="/profile" class="btn btn-secondary">Edit your profile</a>
           </div>
         } @else {
           <div class="page-header">

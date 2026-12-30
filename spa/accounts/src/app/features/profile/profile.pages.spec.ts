@@ -4,19 +4,24 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
-import { UnsavedChanges } from '@jagveerllc/platform/ui';
+import { UnsavedChanges, unsavedChangesGuard } from '@jagveerllc/platform/ui';
 import { provideTestAppConfig, testProduct } from '@/core/config/app-config.testing';
 import { WayBack } from '@/core/navigation/way-back';
 import { testProfile } from '@/core/services/profiles.testing';
 import { WorkspaceStore } from '@/core/services/workspace.store';
-import { testMe } from '@/core/services/workspace.testing';
+import { testMe, testPersonal, testWorkspace } from '@/core/services/workspace.testing';
+import { workspaceAddress } from '@/features/workspace/workspace.guard';
+import { WorkspaceLayout } from '@/features/workspace/workspace.layout';
 import { handleGuard } from './handle.guard';
 import { PictureEditor } from './picture-editor';
+import { profileAddress, teamProfile } from './profile.guards';
 import { ProfilePage } from './profile.page';
 import { WelcomePage } from './welcome.page';
 
 @Component({ template: 'elsewhere' })
 class Elsewhere {}
+
+const team = testWorkspace({ id: 'ws_team', slug: 'acme', name: 'Acme' });
 
 /** Longer than the field waits before it checks a handle. */
 const PAUSE = 320;
@@ -41,7 +46,21 @@ async function open(address: string, handle: string | null = 'ada') {
             children: [
               { path: 'welcome', component: WelcomePage, data: { withoutHandle: true } },
               { path: 'account', component: Elsewhere, data: { withoutHandle: true } },
-              { path: 'profiles/:id', component: ProfilePage },
+              { path: 'profile', component: ProfilePage },
+              { path: 'profiles/:id', component: ProfilePage, canActivate: [profileAddress] },
+              {
+                path: 'w/:workspace',
+                component: WorkspaceLayout,
+                canActivate: [workspaceAddress],
+                children: [
+                  {
+                    path: 'settings/profile',
+                    component: ProfilePage,
+                    canActivate: [teamProfile],
+                    canDeactivate: [unsavedChangesGuard],
+                  },
+                ],
+              },
               { path: '**', component: Elsewhere },
             ],
           },
@@ -61,7 +80,9 @@ async function open(address: string, handle: string | null = 'ada') {
     harness.detectChanges();
   };
   const me = (chosen: string | null) =>
-    http.match('/api/me').forEach((r) => r.flush({ ...testMe(), handle: chosen }));
+    http
+      .match('/api/me')
+      .forEach((r) => r.flush({ ...testMe([testPersonal(), team]), handle: chosen }));
   // The shell loads the account before it shows a page.
   void TestBed.inject(WorkspaceStore).load();
   const opening = harness.navigateByUrl(address);
@@ -188,6 +209,8 @@ describe('ProfilePage', () => {
   /** With the first list, which loads beside the profile. */
   async function openProfile(profile = testProfile()) {
     const page = await open(`/profiles/${profile.id}`);
+    page.http.match('/api/workspaces/acme').forEach((r) => r.flush(team));
+    await page.settle();
     page.http.expectOne(`/api/profiles/${profile.id}`).flush(profile);
     await page.settle();
     page.http.expectOne(`/api/profiles/${profile.id}/followers`).flush({
@@ -290,13 +313,14 @@ describe('ProfilePage', () => {
     expect(button('Change handle')).toBeUndefined();
   });
 
-  it('shows a Team’s or an agent’s name without a field, and says when a moderator hid it', async () => {
-    const { http, el, settle, click, type } = await openProfile(
-      testProfile({ id: 'ws_team', kind: 'team', name: 'Acme', handle: 'acme', hidden: true })
+  it('has a Team’s profile in its settings, without a field for the name, and says when a moderator hid it', async () => {
+    const { http, el, settle, click, type, url } = await openProfile(
+      testProfile({ id: team.id, kind: 'team', name: 'Acme', handle: 'acme', hidden: true })
     );
-    expect(el.querySelector('h1')!.textContent).toBe('Profile of Acme');
+    expect(url()).toBe('/w/acme/settings/profile');
+    expect(el.querySelectorAll('h1')).toHaveLength(1);
     expect(el.querySelector('#profile-name')).toBeNull();
-    expect(el.querySelector('a[href="/w/ws_team/settings"]')).not.toBeNull();
+    expect(el.querySelector('a[href="/w/acme/settings"]')).not.toBeNull();
     expect(el.querySelector('.notice-warning')!.textContent).toContain('A moderator hid');
     await type('#profile-bio', 'We build');
     await click('Save');
@@ -305,6 +329,46 @@ describe('ProfilePage', () => {
     save.flush({ detail: 'No.' }, { status: 400, statusText: 'Bad Request' });
     await settle();
     expect(el.querySelector('[role=alert]')!.textContent).toBe('No.');
+  });
+
+  it('goes to a Team’s new address once nothing typed would be lost', async () => {
+    const acme = { id: team.id, kind: 'team' as const, name: 'Acme', handle: 'acme' };
+    const { http, el, settle, click, type, url } = await openProfile(testProfile(acme));
+    await type('#profile-bio', 'We build');
+    await type('#handle', 'acme-labs');
+    await click('Change handle');
+    http
+      .expectOne('/api/profiles/ws_team/handle')
+      .flush(testProfile({ ...acme, handle: 'acme-labs' }));
+    await settle();
+    const moved = { ...team, slug: 'acme-labs' };
+    http.expectOne('/api/me').flush({ ...testMe([testPersonal(), moved]) });
+    await settle();
+    expect(url()).toBe('/w/acme/settings/profile');
+    expect(el.querySelector<HTMLTextAreaElement>('#profile-bio')!.value).toBe('We build');
+
+    await click('Save');
+    http
+      .expectOne('/api/profiles/ws_team')
+      .flush(testProfile({ ...acme, handle: 'acme-labs', bio: 'We build' }));
+    await settle();
+    expect(url()).toBe('/w/acme-labs/settings/profile');
+    expect(TestBed.inject(UnsavedChanges).any()).toBe(false);
+    http.match(() => true);
+  });
+
+  it('names the agent whose profile it is', async () => {
+    const { el, url } = await openProfile(
+      testProfile({ id: 'ws_agent', kind: 'agent', name: 'Scout', handle: 'scout' })
+    );
+    expect(url()).toBe('/profiles/ws_agent');
+    expect(el.querySelector('h1')!.textContent).toBe('Profile of Scout');
+  });
+
+  it('is one page for a person, whichever address leads there', async () => {
+    const { http, url } = await open('/w/ada/settings/profile');
+    expect(url()).toBe('/profile');
+    http.expectOne(`/api/profiles/${testPersonal().id}`);
   });
 
   it('lists followers a page at a time, and ends a follow in every app', async () => {

@@ -14,7 +14,7 @@ namespace Accounts.Infrastructure.Commerce;
 /// </summary>
 public sealed class MarketplaceNotices(AccountsDbContext db, IOptions<AppOptions> app, TimeProvider time)
 {
-    public const string Selling = "/marketplace?view=sell";
+    public const string Selling = "/marketplace/selling";
     public static string Order(Guid id) => "/marketplace?order=" + id.ToString("N");
 
     /// <param name="product">The app people see as the sender; null for Accounts itself.</param>

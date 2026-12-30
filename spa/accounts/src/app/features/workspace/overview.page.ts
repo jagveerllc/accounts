@@ -2,16 +2,18 @@ import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { APP_CONFIG } from '@/core/config/app-config';
+import { formatDate } from '@jagveerllc/platform/i18n';
 import { LoadErrorComponent } from '@jagveerllc/platform/ui';
 import { forkJoin, of } from 'rxjs';
 import { AccountsApi } from '@/core/services/accounts-api';
-import { Agent } from '@/core/services/api.types';
+import { Agent, Billing } from '@/core/services/api.types';
+import { plansLink, runningSubscription } from '@/core/billing/plans';
 import { formatAvailable, formatLimit, formatUsd, tierLabel } from '@/core/format';
 import { CurrentWorkspace } from './current-workspace';
 import { JoinableTeamsComponent } from '@/features/teams/joinable-teams';
 import { LoadingComponent } from '@/shared/loading';
 
-/** Members, usage this period, and the tier and limits per product, with links to its app and website. */
+/** Where a workspace stands, each part leading to its page: the plan, usage, a Team's members, and what it has in each app. */
 @Component({
   selector: 'app-overview-page',
   imports: [RouterLink, JoinableTeamsComponent, LoadErrorComponent, LoadingComponent],
@@ -22,28 +24,20 @@ import { LoadingComponent } from '@/shared/loading';
     @if (overview.hasValue()) {
       @let e = overview.value().entitlements;
       @let u = overview.value().usage;
-      <div class="grid gap-4 sm:grid-cols-2">
-        <section class="card flex flex-col" aria-labelledby="members-title">
-          <h2 id="members-title" class="stat-label">Members</h2>
-          <p class="stat-value">
-            {{ e.members.count }}
-            @if (e.members.limit !== null) {
-              <span class="text-base font-normal text-fg-3">of {{ e.members.limit }}</span>
-            }
-          </p>
-          <p class="mt-1 text-sm text-fg-2">
-            @if (e.seats.limit !== null) {
-              {{ e.seats.count }} of {{ e.seats.limit }} seats in use{{ seatedAgentsPart() }}
-            } @else if (isPersonal()) {
-              Just you. Create a team to work with others.
-            } @else {
-              Each person or agent uses one seat unless their role is Viewer.
-            }
-          </p>
-          <a routerLink="../members" class="link mt-auto inline-flex pt-4 text-sm">
-            {{ isPersonal() ? 'See members' : 'Manage members' }}
-          </a>
-        </section>
+      <div class="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+        @if (overview.value().billing; as b) {
+          <section class="card flex flex-col" aria-labelledby="plan-title">
+            <h2 id="plan-title" class="stat-label">Plan</h2>
+            <p class="stat-value text-xl" data-testid="plan">
+              {{ running(b)?.plan?.label ?? 'Free' }}
+            </p>
+            <p class="mt-1 text-sm text-fg-2">{{ planNote(b) }}</p>
+            <p class="mt-auto flex flex-wrap gap-x-4 pt-4 text-sm">
+              <a routerLink="../plans" class="link">{{ plansLink(b) }}</a>
+              <a routerLink="../billing" class="link">See billing</a>
+            </p>
+          </section>
+        }
 
         <section class="card flex flex-col" aria-labelledby="usage-title">
           <h2 id="usage-title" class="stat-label">Available usage</h2>
@@ -64,12 +58,33 @@ import { LoadingComponent } from '@/shared/loading';
           </dl>
           <a routerLink="../usage" class="link mt-auto inline-flex pt-4 text-sm">See usage</a>
         </section>
+
+        @if (!isPersonal()) {
+          <section class="card flex flex-col" aria-labelledby="members-title">
+            <h2 id="members-title" class="stat-label">Members</h2>
+            <p class="stat-value">
+              {{ e.members.count }}
+              @if (e.members.limit !== null) {
+                <span class="text-base font-normal text-fg-3">of {{ e.members.limit }}</span>
+              }
+            </p>
+            <p class="mt-1 text-sm text-fg-2">
+              @if (e.seats.limit !== null) {
+                {{ e.seats.count }} of {{ e.seats.limit }} seats in use{{ seatedAgentsPart() }}
+              } @else {
+                Each person or agent uses one seat unless their role is Viewer.
+              }
+            </p>
+            <a routerLink="../members" class="link mt-auto inline-flex pt-4 text-sm">
+              {{ managesMembers() ? 'Manage members' : 'See members' }}
+            </a>
+          </section>
+        }
       </div>
 
-      <section class="mt-8" aria-labelledby="products-title">
+      <section class="mt-8" aria-labelledby="apps-title">
         <div class="section-header">
-          <h2 id="products-title" class="section-title">Products</h2>
-          <a routerLink="../billing" class="btn btn-sm btn-secondary">Plan and billing</a>
+          <h2 id="apps-title" class="section-title">Apps</h2>
         </div>
         <ul class="card-flush">
           @for (p of e.products; track p.product) {
@@ -115,7 +130,9 @@ import { LoadingComponent } from '@/shared/loading';
 export class OverviewPage {
   private readonly api = inject(AccountsApi);
   private readonly current = inject(CurrentWorkspace);
-  private readonly products = inject(APP_CONFIG).settings.products;
+  private readonly settings = inject(APP_CONFIG).settings;
+  private readonly products = this.settings.products;
+  private readonly billing = this.settings.billing;
 
   /** With the Team's agents: Member agents take seats, so the seats line says how many. */
   readonly overview = rxResource({
@@ -125,6 +142,7 @@ export class OverviewPage {
         entitlements: this.api.entitlements(id),
         usage: this.api.usage(id),
         agents: this.current.isTeam() ? this.api.agents(id) : of<Agent[]>([]),
+        billing: this.billing ? this.api.billing(id) : of(null),
       });
     },
   });
@@ -133,8 +151,25 @@ export class OverviewPage {
   readonly usd = formatUsd;
   readonly available = formatAvailable;
 
-  /** A Personal workspace always has one member, so its products' members limit isn't shown. */
+  readonly running = ({ subscription }: Billing) => runningSubscription(subscription);
+  readonly plansLink = plansLink;
+
+  /** A Personal workspace always has one member: that and its apps' limits on members say nothing. */
   readonly isPersonal = computed(() => this.current.workspace()?.kind === 'personal');
+  readonly managesMembers = computed(
+    () => !!this.current.workspace()?.permissions.canManageMembers
+  );
+
+  planNote(billing: Billing): string {
+    const running = this.running(billing);
+    if (running?.plan) {
+      const end = formatDate(running.currentPeriodEnd);
+      return running.cancelAtPeriodEnd ? `Ends on ${end}` : `Renews on ${end}`;
+    }
+    return Number(billing.includedUsageUsd) > 0
+      ? `${formatUsd(billing.includedUsageUsd)} of usage is included each period.`
+      : 'No included usage.';
+  }
 
   /** " (2 agents)": the seats in use that Member agents hold, or nothing. */
   readonly seatedAgentsPart = computed(() => {

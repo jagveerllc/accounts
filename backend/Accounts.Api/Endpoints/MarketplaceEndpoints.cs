@@ -54,11 +54,10 @@ public static class MarketplaceEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(4096))
             .AddEndpointFilter<ProvisionAccountFilter>().AddEndpointFilter(ProviderAnswers).WithTags("Marketplace");
         signed.MapGet("", async (HttpContext http, MarketStore store, IOptions<MarketplaceOptions> settings,
-            IOptions<AdmissionOptions> operators, ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct) =>
+            ProductCatalog catalog, IAccountsDbContext db, CancellationToken ct) =>
         {
             var o = settings.Value;
             var sub = http.User.Sub()!;
-            var admin = !delegated && operators.Value.IsOperator(sub);
             var enrolled = await store.SellerAsync(sub,ct);
             var approvedSeller = await store.SellerApprovedAsync(http.AccountId(),ct);
             var allowed = catalog.HasInstanceBindings
@@ -67,7 +66,7 @@ public static class MarketplaceEndpoints
             var creatorOffers = await store.CreatorOffersAsync(sub, ct);
             return Results.Ok(new
             {
-                admin, o.PublishableKey, o.AcceptOrders, o.RefundDays, test = !o.Live,
+                o.PublishableKey, o.AcceptOrders, o.RefundDays, test = !o.Live,
                 creatorProgram = await store.CreatorProgramAsync(http.AccountId(),ct),
                 creator = enrolled?.StripeId != null && !enrolled.Suspended,
                 payoutStatus = await store.CreatorPayoutStatusAsync(enrolled,approvedSeller,ct),

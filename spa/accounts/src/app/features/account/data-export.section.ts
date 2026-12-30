@@ -17,7 +17,7 @@ import { AccountsApi } from '@/core/services/accounts-api';
         A JSON file of what your account keeps about you: your profile, your workspaces and roles,
         the invitations you sent and received, the invite links, email domains and agents you added,
         your own usage records and your activity in Teams. It has no invoices, which are on each
-        workspace's Billing page. What you made in the products stays in each product.
+        workspace's Billing page. What you made in the apps stays in each app.
       </p>
       @if (error(); as message) {
         <p class="field-error mt-4" role="alert">{{ message }}</p>

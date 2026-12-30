@@ -25,9 +25,9 @@ public partial class PostgresMarketplaceTests
         await db.ScalarAsync("UPDATE market_payments SET review=true,hold='overlap',review_since=now()");
         var admin = new TestUser(setup.Factory, "operator");
         var finance = new TestUser(setup.Factory, "finance");
+        await admin.MeAsync();
         await finance.MeAsync();
         await new TestUser(setup.Factory, "agent").MeAsync();
-        Assert.False((await admin.Client.GetJsonAsync(Market)).GetProperty("admin").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.GetAsync(Market + "/operator")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.PostAsJsonAsync(Held + "/refund", new { })).StatusCode);
         Assert.True((await buyer.Client.GetJsonAsync(Market)).GetProperty("purchases").GetArrayLength() > 0);

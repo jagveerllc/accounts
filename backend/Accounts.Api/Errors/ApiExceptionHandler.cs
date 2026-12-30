@@ -138,7 +138,7 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         problem.Extensions["links"] = new Dictionary<string, string>
         {
             ["upgrade"] = _app.BuildUrl(
-                $"/w/{Uri.EscapeDataString(exception.WorkspaceId)}/billing?product={Uri.EscapeDataString(exception.Product)}")
+                $"/w/{Uri.EscapeDataString(exception.WorkspaceId)}/plans?product={Uri.EscapeDataString(exception.Product)}")
         };
         problem.Extensions["workspaceId"] = exception.WorkspaceId;
         problem.Extensions["product"] = exception.Product;
@@ -154,7 +154,7 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         problem.Extensions["links"] = new Dictionary<string, string>
         {
             ["usage"] = _app.BuildUrl($"/w/{workspace}/usage?product={product}"),
-            ["upgrade"] = _app.BuildUrl($"/w/{workspace}/billing?product={product}")
+            ["upgrade"] = _app.BuildUrl($"/w/{workspace}/plans?product={product}")
         };
         problem.Extensions["workspaceId"] = exception.WorkspaceId;
         problem.Extensions["product"] = exception.Product;

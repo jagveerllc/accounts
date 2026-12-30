@@ -244,7 +244,7 @@ import { InviteSection } from './invite.section';
             m.email +
             ' loses access to ' +
             current.label() +
-            ' in every product. You can invite them again later.'
+            ' in every app. You can invite them again later.'
           "
           confirmLabel="Remove"
           [busy]="removing.busy()"

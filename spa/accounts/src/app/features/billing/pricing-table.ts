@@ -1,4 +1,4 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input, model, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   BillingInterval,
@@ -7,6 +7,7 @@ import {
   Pricing,
   WorkspaceKind,
 } from '@/core/services/api.types';
+import { PlanChange, PlanChoice } from '@/core/billing/plan-choices';
 import {
   ALL_APPS,
   canCheckout,
@@ -18,6 +19,14 @@ import {
   tierName,
   usageAllowance,
 } from '@/core/billing/plans';
+
+/** The plan that a workspace has: its column says so in each row, and changes it there instead of buying another. */
+export interface OwnPlan {
+  tier: PaidTier;
+  choices: Record<string, PlanChoice>;
+  /** Whether it can be changed in the rows now. */
+  changes: boolean;
+}
 
 /**
  * Plans with Stripe's prices (no hard-coded amounts): one row per product and All Apps, Pro and Team, Monthly or
@@ -71,7 +80,9 @@ import {
               <p class="hint">{{ allowance }}</p>
             }
           </div>
-          @if (canCheckout(offer)) {
+          @if (!buys()) {
+            <!-- Only an Owner chooses a plan. The page says so. -->
+          } @else if (canCheckout(offer)) {
             <a
               [routerLink]="['/checkout']"
               [queryParams]="checkoutParams(offer)"
@@ -81,7 +92,7 @@ import {
               >Choose</a
             >
           } @else if (offer.addOn && offer.available) {
-            <span class="hint">Add in workspace billing</span>
+            <span class="hint">Add it to a plan you have</span>
           } @else {
             <span class="hint">Not available</span>
           }
@@ -96,7 +107,7 @@ import {
           [class]="columns()"
           aria-hidden="true"
         >
-          <span>Product</span>
+          <span>App</span>
           @for (tier of tiers(); track tier) {
             <span>{{ tierLabel(tier) }}</span>
           }
@@ -132,7 +143,32 @@ import {
                     <p class="mt-1">{{ allowance }}</p>
                   }
                 </div>
-                @if (canCheckout(price)) {
+                @if (own()?.tier === tier) {
+                  @let choice = own()!.choices[row.product];
+                  <div class="flex flex-wrap items-center gap-2 lg:justify-end">
+                    @if (choice.note; as note) {
+                      <span class="badge" [class.badge-accent]="note === 'Your plan'">{{
+                        note
+                      }}</span>
+                    }
+                    @if (own()!.changes && choice.change; as change) {
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        [class]="choice.note ? 'btn-ghost' : 'btn-secondary'"
+                        [attr.data-testid]="'change-' + row.product"
+                        (click)="proposed.emit(change)"
+                      >
+                        {{ choice.button }}
+                        @if (!choice.button!.includes(row.name)) {
+                          <span class="sr-only"> {{ row.name }}</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                } @else if (!buys()) {
+                  <!-- Only an Owner chooses a plan. The page says so. -->
+                } @else if (canCheckout(price)) {
                   <a
                     [routerLink]="['/checkout']"
                     [queryParams]="checkoutParams(price)"
@@ -187,13 +223,17 @@ export class PricingTableComponent {
         (!this.kind() || p.workspaceKind === this.kind())
     )
   );
-  readonly initialInterval = input<BillingInterval>('monthly');
+  readonly interval = model<BillingInterval>('monthly');
+  /** Whether the person may choose a plan, or only compares them. */
+  readonly buys = input(true);
+  /** The plan that the workspace already has. */
+  readonly own = input<OwnPlan | null>(null);
+  readonly proposed = output<PlanChange>();
 
   readonly intervals: { value: BillingInterval; label: string }[] = [
     { value: 'monthly', label: 'Monthly' },
     { value: 'yearly', label: 'Yearly' },
   ];
-  readonly interval = signal<BillingInterval>('monthly');
   readonly tiers = computed<PaidTier[]>(() => {
     const kind = this.kind();
     return kind ? [kind === 'personal' ? 'pro' : 'team'] : ['pro', 'team'];
@@ -231,10 +271,6 @@ export class PricingTableComponent {
       })
       .filter((row) => this.tiers().some((tier) => row.prices[tier]));
   });
-
-  constructor() {
-    queueMicrotask(() => this.interval.set(this.initialInterval()));
-  }
 
   checkoutParams(price: PlanPrice): Record<string, string> {
     const workspace = this.workspace();

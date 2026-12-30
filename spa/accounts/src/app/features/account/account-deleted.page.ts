@@ -10,8 +10,8 @@ import { StandalonePageComponent } from '@/shared/standalone-page';
       <div role="status" data-testid="account-deleted">
         <h1 class="font-display text-xl font-semibold text-fg">Your account was deleted</h1>
         <p class="mt-2 text-sm text-fg-2">
-          You're signed out, and the products are erasing what they kept about you. You can create a
-          new account with the same email at any time.
+          You're signed out, and the apps are erasing what they kept about you. You can create a new
+          account with the same email at any time.
         </p>
       </div>
     </app-standalone-page>

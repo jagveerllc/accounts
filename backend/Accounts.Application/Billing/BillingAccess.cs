@@ -67,7 +67,14 @@ public static class BillingRules
 /// <summary>Account-center URLs for Stripe's redirects (Checkout success and cancel, the portal's return).</summary>
 public static class BillingLinks
 {
-    /// <summary>The Billing page. <paramref name="result"/> says what happened at Stripe, such as <c>checkout=success</c>.</summary>
+    /// <summary>The Billing page. <paramref name="result"/> says what happened at Stripe, such as <c>credit=success</c>.</summary>
     public static string BillingPage(AppOptions app, string workspaceId, string? result = null) =>
-        app.BuildUrl($"/w/{Uri.EscapeDataString(workspaceId)}/billing{(result == null ? "" : "?" + result)}");
+        Page(app, workspaceId, "billing", result);
+
+    /// <summary>The Plans page, where a checkout for a plan ends.</summary>
+    public static string PlansPage(AppOptions app, string workspaceId, string? result = null) =>
+        Page(app, workspaceId, "plans", result);
+
+    private static string Page(AppOptions app, string workspaceId, string page, string? result) =>
+        app.BuildUrl($"/w/{Uri.EscapeDataString(workspaceId)}/{page}{(result == null ? "" : "?" + result)}");
 }

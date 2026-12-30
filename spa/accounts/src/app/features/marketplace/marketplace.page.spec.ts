@@ -1,15 +1,13 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { MarketplaceOperator } from './marketplace-operator';
 import { ActivatedRoute, convertToParamMap, Params, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
 import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig, testProduct } from '@/core/config/app-config.testing';
 import { WorkspaceStore } from '@/core/services/workspace.store';
-import { testMe } from '@/core/services/workspace.testing';
+import { testMe, testPersonal } from '@/core/services/workspace.testing';
 import {
   MarketplacePage,
   MARKETPLACE_REDIRECT,
@@ -45,7 +43,6 @@ const data = {
   offers: [offer, { ...offer, id: 'tip', label: 'A tip', kind: 'tip' }],
   countries: ['US', 'CA'],
   creator: false,
-  admin: false,
   purchases: [],
   memberships: [],
   sales: [],
@@ -81,7 +78,7 @@ const tabs = (el: HTMLElement) =>
     (a) => a.textContent!.trim() + (a.hasAttribute('aria-current') ? ' *' : '')
   );
 
-function setup(params: Params = {}, enabled = true, marketplaceDelegated = false) {
+function setup(params: Params = {}, { enabled = true, selling = false } = {}) {
   const query = new BehaviorSubject(convertToParamMap(params));
   const redirect = vi.fn();
   const show = vi.fn();
@@ -95,20 +92,24 @@ function setup(params: Params = {}, enabled = true, marketplaceDelegated = false
       provideRouter([]),
       provideTestAppConfig({
         marketplace: enabled,
-        marketplaceDelegated,
+        billing: true,
         products: [testProduct('ayrport', 'Ayrport', { appUrl: 'https://read.example.org/' })],
       }),
       {
         provide: ActivatedRoute,
         useValue: { snapshot: { queryParamMap: query.value }, queryParamMap: query },
       },
-      { provide: WorkspaceStore, useValue: { me: signal(testMe()) } },
+      {
+        provide: WorkspaceStore,
+        useValue: { me: signal(testMe()), personal: signal(testPersonal()) },
+      },
       provideStubAuth(auth),
       { provide: MARKETPLACE_REDIRECT, useValue: redirect },
       { provide: RECEIPT_TAB, useValue: openTab },
     ],
   });
   const fixture = TestBed.createComponent(MarketplacePage);
+  fixture.componentRef.setInput('selling', selling);
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
   const http = TestBed.inject(HttpTestingController);
@@ -150,6 +151,9 @@ function setup(params: Params = {}, enabled = true, marketplaceDelegated = false
   };
 }
 
+/** The page of a seller, with the tab that a link names. */
+const sellerPage = (view?: string) => setup(view ? { view } : {}, { selling: true });
+
 afterEach(() => {
   TestBed.inject(HttpTestingController).verify();
   sessionStorage.removeItem('market.attempt.acc_ada.read.2');
@@ -157,7 +161,7 @@ afterEach(() => {
 });
 
 it('does not load a disabled marketplace', () => {
-  const { el, http } = setup({}, false);
+  const { el, http } = setup({}, { enabled: false });
   expect(el.textContent).toContain('unavailable');
   http.expectNone(base);
 });
@@ -175,7 +179,8 @@ it('shows exactly the offer of a link, and none while buying is paused', async (
   expect(page.offers().map((x) => x.id)).toEqual(['read']);
   // Nothing else is on the page then.
   expect(el.querySelector('nav')).toBeNull();
-  expect(el.querySelector('#orders')).toBeNull();
+  expect(el.querySelector('h1')!.textContent).toBe('Marketplace');
+  expect(el.querySelector('#titles')).toBeNull();
   const old = page.offers()[0];
   query.next(convertToParamMap({ offer: ['tip', 'read'] }));
   expect(page.offers()).toHaveLength(0);
@@ -186,6 +191,20 @@ it('shows exactly the offer of a link, and none while buying is paused', async (
   expect(el.textContent).not.toContain('plus tax');
   expect(page.offers().map((x) => x.id)).toEqual(['tip']);
   await page.checkout(old);
+});
+
+it('keeps what was bought and what was sold apart', async () => {
+  const { el, query, ready } = setup();
+  await ready({ creator: true, purchases: [purchase], sales: [sold], creatorProgram: approved });
+  expect(el.querySelector('h1')!.textContent).toBe('Purchases');
+  expect(el.querySelector('nav')).toBeNull();
+  expect(el.querySelector('app-seller-steps')).toBeNull();
+  expect(el.querySelectorAll('app-purchase-card')).toHaveLength(1);
+  // People look for a plan's invoices here too.
+  expect(el.querySelector('a[href="/w/ada/billing"]')!.textContent).toBe('Billing');
+  // An app that leads here names itself, which is no title to buy.
+  query.next(convertToParamMap({ product: 'ayrport', workspace: 'ws_ada' }));
+  expect(el.querySelectorAll('app-purchase-card')).toHaveLength(1);
 });
 
 it('offers what the operator sells beside the purchases, not the prices of titles seen in an app', async () => {
@@ -401,7 +420,7 @@ const seller = { creator: true, publishableKey: 'pk_test_example' };
 
 it('shows a creator the setup form alone, then one part of their account under each tab', async () => {
   const stripe = stubStripe();
-  const { ready, http, el, query, settle, fixture } = setup({ view: 'payouts' });
+  const { ready, http, el, query, settle, fixture } = sellerPage('payouts');
   await ready({ ...seller, creatorProgram: approved, payoutStatus: 'needs-attention' });
   await settle();
   const options = stripe.init.mock.calls[0][0];
@@ -410,7 +429,7 @@ it('shows a creator the setup form alone, then one part of their account under e
   expect(await read).toBe('test-only');
   expect(options.appearance).toHaveProperty('variables.colorText');
   expect(stripe.shown()).toEqual(['account-onboarding']);
-  expect(tabs(el)).toEqual(['Purchases', 'Sales', 'Payouts *', 'Tax forms', 'Application']);
+  expect(tabs(el)).toEqual(['Sales', 'Payouts *', 'Tax forms', 'Application']);
   document.documentElement.dataset['theme'] = 'light';
   await vi.waitFor(() => expect(stripe.update).toHaveBeenCalledTimes(1));
   delete document.documentElement.dataset['theme'];
@@ -428,14 +447,7 @@ it('shows a creator the setup form alone, then one part of their account under e
     await settle();
     expect(stripe.shown()).toEqual(parts);
   }
-  expect(tabs(el)).toEqual([
-    'Purchases',
-    'Sales',
-    'Payouts',
-    'Account details',
-    'Tax forms',
-    'Application *',
-  ]);
+  expect(tabs(el)).toEqual(['Sales', 'Payouts', 'Account details', 'Tax forms', 'Application *']);
   // One sign-in at Stripe for all of them.
   expect(stripe.init).toHaveBeenCalledTimes(1);
   expect(stripe.logout).not.toHaveBeenCalled();
@@ -445,7 +457,7 @@ it('shows a creator the setup form alone, then one part of their account under e
 
 it('says why a part of Stripe stays empty, and loads it again on refresh', async () => {
   const stripe = stubStripe();
-  const { page, ready, http, el, settle } = setup({ view: 'payouts' });
+  const { page, ready, http, el, settle } = sellerPage('payouts');
   await ready({ ...seller, creatorProgram: approved, payoutStatus: 'ready' });
   await settle();
   const read = stripe.init.mock.calls[0][0].fetchClientSecret();
@@ -465,10 +477,12 @@ it('says why a part of Stripe stays empty, and loads it again on refresh', async
 });
 
 it('sends a seller to the first thing that is still missing', async () => {
-  const { page, el, ready } = setup({ view: 'sell' });
+  const { page, el, ready } = sellerPage();
   await ready({ creatorProgram: program, countries: ['US'] });
   // There is nothing to pay out to somebody who never applied.
-  expect(tabs(el)).toEqual(['Purchases', 'Apply to sell *']);
+  // One part needs no tabs.
+  expect(tabs(el)).toEqual([]);
+  expect(el.querySelector('[data-testid=apply]')).not.toBeNull();
   const steps = [
     [{ creatorProgram: program }, 'application'],
     [{ creatorProgram: approved, payoutStatus: 'not-started' }, 'payouts'],
@@ -560,237 +574,6 @@ it('says when Stripe takes too long, and that a checkout ended without a payment
   }
 });
 
-it('keeps commerce available but drops a stale operator flag on delegated installations', async () => {
-  const { el, ready, http } = setup({}, true, true);
-  await ready({ admin: true });
-  expect(el.querySelector('app-marketplace-operator')).toBeNull();
-  expect(el.textContent).toContain('A short story');
-  http.expectNone(base + '/operator');
-});
-
-it('never exposes operator records to buyers and asks operators for a fresh login on demand', async () => {
-  const { page, ready, fixture, http, el, login } = setup({ view: 'review' });
-  await ready();
-  expect(el.querySelector('app-marketplace-operator')).toBeNull();
-  void page.refresh();
-  await ready({ admin: true });
-  const panel: MarketplaceOperator = fixture.debugElement.query(
-    By.directive(MarketplaceOperator)
-  ).componentInstance;
-  http.expectNone(base + '/operator');
-  const loading = panel.load();
-  http
-    .expectOne(base + '/operator')
-    .flush({ code: 'sign-in-needed' }, { status: 403, statusText: 'Forbidden' });
-  await loading;
-  fixture.detectChanges();
-  expect(panel.review()).toBeNull();
-  el.querySelector<HTMLButtonElement>('app-marketplace-operator .btn-primary')!.click();
-  expect(login).toHaveBeenCalledExactlyOnceWith(TestBed.inject(Router).url, {
-    reauthenticate: true,
-  });
-});
-
-/** The operator's panel with this queue loaded. */
-async function review(queue: object[]) {
-  const context = setup({ view: 'review' });
-  await context.ready({ admin: true });
-  const panel: MarketplaceOperator = context.fixture.debugElement.query(
-    By.directive(MarketplaceOperator)
-  ).componentInstance;
-  const answer = async (entries: object[], requests: object[] = []) => {
-    context.http.expectOne(base + '/operator').flush({ queue: entries, orders: [], requests });
-    await context.settle();
-  };
-  void panel.load();
-  await answer(queue);
-  const button = (label: string) =>
-    [...context.el.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
-  const press = async (label: string) => {
-    button(label)!.click();
-    await context.settle();
-  };
-  return { ...context, panel, answer, button, press };
-}
-
-it('requires a recorded decision to close a refund request without moving money', async () => {
-  const { press, button, panel, http, settle, answer, el, fixture } = await review([
-    {
-      kind: 'refund-request',
-      reference: 'ch_1',
-      order_id: purchase.id,
-      since: '2026-12-01T00:00:00Z',
-    },
-  ]);
-  await press('Close request');
-  expect(button('Confirm closure')!.disabled).toBe(true);
-  expect(el.textContent).toContain('No money moves');
-  const reason = el.querySelector<HTMLInputElement>('#decision-reason')!;
-  reason.value = '  Reviewed in Stripe  ';
-  reason.dispatchEvent(new Event('input'));
-  await settle();
-  button('Confirm closure')!.click();
-  const request = http.expectOne(base + '/operator/refund-requests/ch_1/resolve');
-  expect(request.request.body).toEqual({ reason: 'Reviewed in Stripe' });
-  request.flush({});
-  await new Promise((resolve) => setTimeout(resolve));
-  await answer([]);
-  expect(panel.review()!.queue).toEqual([]);
-  fixture.destroy();
-});
-
-const move = '65bbb1bf-ea91-422d-8d0a-48628853789e';
-const held = {
-  label: 'Membership',
-  reason: 'overlap',
-  currency: 'usd',
-  gross: 1500,
-  refunded: 0,
-  disputed: 0,
-  creatorShare: 1300,
-  transferred: 0,
-  revision: 4,
-};
-const payment = (overrides: object = {}) => ({
-  kind: 'payment',
-  reference: 'ch_1',
-  order_id: purchase.id,
-  since: '2026-12-01T00:00:00Z',
-  attempts: 0,
-  payment: { ...held, ...overrides },
-});
-
-it.each([
-  ['event', 'Retry event', 'Confirm retry', 'events/evt_1/retry', 'evt_1', ''],
-  ['movement', 'Match by ID', 'Verify and match', 'moves/' + move + '/confirm', move, 'tr_example'],
-  [
-    'checkout',
-    'Recover checkout',
-    'Verify and match',
-    'orders/' + purchase.id + '/recover',
-    'unmatched',
-    'cs_example',
-  ],
-])(
-  'checks %s against the loaded queue and refreshes the audit log',
-  async (kind, open, confirm, endpoint, reference, id) => {
-    const { panel, press, button, answer, settle, http, el, fixture } = await review([
-      { kind, reference, order_id: purchase.id, since: '2026-12-01T00:00:00Z', attempts: 3 },
-    ]);
-    await panel.submit(panel.review()!.queue[0]);
-    await press(open);
-    if (id) {
-      expect(button(confirm)!.disabled).toBe(true);
-      const input = el.querySelector<HTMLInputElement>('#provider-id')!;
-      input.value = id;
-      input.dispatchEvent(new Event('input'));
-      await settle();
-    }
-    button(confirm)!.click();
-    button(confirm)!.click();
-    const request = http.expectOne({ method: 'POST', url: base + '/operator/' + endpoint });
-    expect(request.request.body).toEqual(id ? { providerId: id } : {});
-    request.flush({});
-    await new Promise((resolve) => setTimeout(resolve));
-    await answer(
-      [],
-      [
-        {
-          seq: 1,
-          actor: 'operator',
-          reference,
-          action: 'verified-record',
-          note: 'Checked by hand',
-          created_at: '2026-12-01T00:00:00Z',
-        },
-      ]
-    );
-    expect(el.textContent).toContain('verified-record');
-    expect(el.textContent).toContain('Checked by hand');
-    expect(panel.providerId).toBe('');
-    expect(panel.selected()).toBeNull();
-    fixture.destroy();
-  }
-);
-
-it.each([
-  ['Release', 'Release payment', 'release', 'The creator gets $13.00', 'Payment released.'],
-  [
-    'Refund buyer',
-    'Refund buyer',
-    'refund',
-    'The buyer gets $15.00 back',
-    'Refund sent to Stripe.',
-  ],
-])(
-  'sends the decision to %s a held payment with its reason and revision',
-  async (open, confirm, path, effect, receipt) => {
-    const { press, button, answer, settle, http, el, fixture } = await review([payment()]);
-    expect(el.textContent).toContain('The buyer paid twice for the same access.');
-    await press(open);
-    expect(el.textContent).toContain(effect);
-    expect(button(confirm)!.disabled).toBe(true);
-    const reason = el.querySelector<HTMLInputElement>('#decision-reason')!;
-    reason.value = ' Agreed with the buyer ';
-    reason.dispatchEvent(new Event('input'));
-    await settle();
-    await press(confirm);
-    const request = http.expectOne({
-      method: 'POST',
-      url: base + '/operator/payments/ch_1/' + path,
-    });
-    expect(request.request.body).toEqual({ revision: 4, reason: 'Agreed with the buyer' });
-    request.flush(null);
-    await new Promise((resolve) => setTimeout(resolve));
-    await answer([]);
-    expect(el.textContent).toContain(receipt);
-    fixture.destroy();
-  }
-);
-
-it('offers no decision on an open refund, and no second refund of a refunded payment', async () => {
-  const { panel, button, el, fixture } = await review([payment({ reason: 'pending' })]);
-  expect(el.textContent).toContain('still open at Stripe');
-  expect(button('Release')).toBeUndefined();
-  expect(button('Refund buyer')).toBeUndefined();
-  const refunded = payment({ reason: 'recovery', refunded: 1500 }) as unknown as Parameters<
-    typeof panel.actions
-  >[0];
-  expect(panel.actions(refunded)).toEqual(['release']);
-  fixture.destroy();
-});
-
-it('says what a refused decision means and what a missing transfer leads to', async () => {
-  const { panel, press, answer, settle, http, el, fixture } = await review([
-    {
-      kind: 'movement',
-      reference: move,
-      order_id: purchase.id,
-      since: '2026-12-01T00:00:00Z',
-      attempts: 0,
-    },
-  ]);
-  await press('Look it up in Stripe');
-  await press('Look it up');
-  http.expectOne(base + '/operator/moves/' + move + '/check').flush({ found: false });
-  await new Promise((resolve) => setTimeout(resolve));
-  await answer([payment({ reason: 'refused' })]);
-  expect(el.textContent).toContain('The transfer isn’t in Stripe.');
-  await press('Release');
-  panel.note = 'Send it';
-  void panel.submit(panel.review()!.queue[0]);
-  http
-    .expectOne(base + '/operator/payments/ch_1/release')
-    .flush(
-      { code: 'payment-changed', detail: 'This payment changed since you loaded it.' },
-      { status: 409, statusText: 'Conflict' }
-    );
-  await settle();
-  expect(panel.message()).toBe('This payment changed since you loaded it.');
-  expect(panel.review()).toBeNull();
-  fixture.destroy();
-});
-
 it('sends the buyer back to the app when it has to check something first', async () => {
   const { page, ready, http, redirect, el, settle } = setup();
   await ready();
@@ -825,7 +608,7 @@ const steps = (el: Element) =>
   );
 
 it('accepts a US seller application without an invitation and waits for operator approval before enrollment', async () => {
-  const { el, ready, http, settle } = setup({ view: 'sell' });
+  const { el, ready, http, settle } = sellerPage();
   await ready({ creatorProgram: program, countries: [] });
   expect(steps(el)).toEqual(['step', '', '']);
   expect(el.textContent).toContain('$0.99 to $199.99 USD');
@@ -869,7 +652,7 @@ it('accepts a US seller application without an invitation and waits for operator
 });
 
 it('says that no real money moves only in test mode', async () => {
-  const { page, el, ready, settle } = setup({ view: 'sell' });
+  const { page, el, ready, settle } = sellerPage();
   await ready({ creatorProgram: program, test: true });
   expect(el.textContent).toContain('no real payments or payouts');
   void page.refresh();
@@ -893,7 +676,7 @@ const sold = {
 };
 
 it('shows a creator their sales by month', async () => {
-  const { el, ready, http, settle } = setup({ view: 'sales' });
+  const { el, ready, http, settle } = sellerPage('sales');
   await ready({
     creatorProgram: { ...program, application: { ...pending, status: 'approved' } },
     creator: true,
@@ -925,7 +708,7 @@ it('shows a creator their sales by month', async () => {
 });
 
 it('offers revised applications after a decline or stale terms, never after a suspension', async () => {
-  const { page, el, ready } = setup({ view: 'sell' });
+  const { page, el, ready } = sellerPage();
   const answer = async (status: string, terms = program.terms) => {
     await ready({
       creatorProgram: {
@@ -1220,7 +1003,7 @@ describe('buyer order support', () => {
   });
 
   it('tells the seller of an order only that there was a request for help', async () => {
-    const { el, ready, http, query, settle } = setup({ view: 'sales' });
+    const { el, ready, http, settle } = sellerPage('sales');
     const sale = { ...sold, support: { ...support, response: 'Private buyer response' } };
     await ready({
       sales: [
@@ -1239,9 +1022,6 @@ describe('buyer order support', () => {
     expect(orders[2]).not.toContain('help');
     expect(el.querySelector('app-order-support')).toBeNull();
     expect(el.textContent).not.toContain('Private buyer response');
-    query.next(convertToParamMap({}));
-    await settle();
-    expect(el.querySelectorAll('app-order-support')).toHaveLength(1);
   });
 
   it('offers help only with a paid order of a creator, and no second appeal', async () => {
@@ -1308,7 +1088,7 @@ it('shows a reopened refund with its original guarantee and no duplicate request
 });
 
 it('shows a creator what they earn from a sale, what was taken off and when it is paid', async () => {
-  const { page, el, ready, http, settle } = setup({ view: 'sales' });
+  const { page, el, ready, http, settle } = sellerPage('sales');
   await ready({
     creator: true,
     sales: [sold, { ...sold, payable: 0, platform_fee: 0, processing_fee: 0, refunded: 1000 }],
@@ -1331,7 +1111,7 @@ it('shows a creator what they earn from a sale, what was taken off and when it i
 });
 
 it('shows payout recovery steps for an approved creator and refreshes readiness', async () => {
-  const { page, el, ready, click } = setup({ view: 'payouts' });
+  const { page, el, ready, click } = sellerPage('payouts');
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'needs-attention' });
   expect(el.textContent).toContain('Your payout setup isn’t finished');
   expect(steps(el)).toEqual(['done', 'done', 'step']);

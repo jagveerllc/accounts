@@ -12,8 +12,9 @@ import { LoadingComponent } from '@/shared/loading';
 export type EntryTarget = (typeof LANDING_PAGES)[number];
 
 /**
- * The account center's entry points for the apps (saas-design.md 12.6): `/`, `/billing`, `/usage` and `/members`, with `?product=&workspace=&return=`. Opens the page in the requested workspace, the last-used one,
- * or the only one; otherwise shows a picker.
+ * The account center's entry points for the apps (saas-design.md 12.6): `/`, `/plans`, `/billing`, `/usage` and `/members`,
+ * with `?product=&workspace=&return=`. Opens the page in the requested workspace, the last-used one or the Personal one.
+ * Asks only when the requested one isn't the person's.
  */
 @Component({
   selector: 'app-entry-page',
@@ -26,12 +27,7 @@ export type EntryTarget = (typeof LANDING_PAGES)[number];
             <div>
               <h1 class="page-title">Choose a workspace</h1>
               <p class="page-subtitle">
-                @if (notFound()) {
-                  You aren't a member of that workspace, or it no longer exists. Choose one of
-                  yours.
-                } @else {
-                  Which workspace do you want to open?
-                }
+                You aren't a member of that workspace, or it no longer exists. Choose one of yours.
               </p>
             </div>
             <div class="page-actions">
@@ -92,7 +88,6 @@ export class EntryPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
 
   readonly picking = signal(false);
-  readonly notFound = signal(false);
   readonly page: EntryTarget = this.destination();
 
   private destination(): EntryTarget {
@@ -106,17 +101,16 @@ export class EntryPage implements OnInit {
 
   async ngOnInit(): Promise<void> {
     const me = await this.store.load();
-    const result = resolveEntry(
+    const workspace = resolveEntry(
       me.workspaces,
       this.route.snapshot.queryParamMap.get('workspace'),
       readLastWorkspace(me.sub)
     );
-    if (result.kind === 'open') {
-      await this.router.navigate(['/w', result.workspace.slug, this.page], { replaceUrl: true });
-      return;
+    if (workspace) {
+      await this.router.navigate(['/w', workspace.slug, this.page], { replaceUrl: true });
+    } else {
+      this.picking.set(true);
     }
-    this.notFound.set(result.reason === 'not-found');
-    this.picking.set(true);
   }
 
   initial(w: Workspace): string {
