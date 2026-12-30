@@ -14,6 +14,8 @@ public sealed record ListingRequest(string Product, string Resource, string Kind
     string Version, string? Action = null, string? Label = null, string? ArtifactType = null, long? Amount = null, int Revision = 0, int? PolicyRevision = null,
     string? Rating = null);
 public sealed record WithdrawalRequest(string Product, string Resource, string Version, Guid Receipt);
+/// <param name="Days">How many UTC days, today included, the totals of the period have.</param>
+public sealed record SalesRequest(string Product, string Resource, string AccountSub, string WorkspaceId, int Days = 30);
 public sealed record QuoteRequest(string Product, string Resource, string Version, string? AccountSub = null);
 /// <param name="Seller">What the seller still has to do before this can be sold (<see cref="SellerStep"/>).</param>
 /// <param name="Shared">Another owner of the workspace sells this. Whoever asks can pause it and offer it at the same price.</param>

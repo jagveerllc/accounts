@@ -4,6 +4,12 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.41.0 (2026-12-30)
+
+- A product can show a creator what one title sold, next to its own statistics: `POST /v1/commerce/sales` answers the seller's totals for a
+  period and altogether, and never who bought or when. Ayrport's Creator studio shows them from 0.56.0 on.
+- The page to connect an assistant to Ayrport says that it can name the price of an owner's draft.
+
 ## 0.40.0 (2026-12-30)
 
 - **The Marketplace page is simpler for buyers.** There is one list of purchases in place of recent ones, all of them and memberships. Memberships,

@@ -352,6 +352,12 @@ Products ask `POST /v1/commerce/access` `{accountSub, product, resource}` with t
 `{offers: [{resource, label, kind, amount, currency}]}`: what the product sells now, for the price next to it. `kind` is `sale`,
 `monthly` or `yearly`, tips aren't in it, and prices are before tax. It names no person and doesn't open a checkout.
 
+`POST /v1/commerce/sales` `{accountSub, workspaceId, product, resource, days}` answers what a creator sold of one title and the tips
+for it, for the product to show next to its statistics: `{sales: [{kind, currency, period, allTime}]}`, both `{count, returned, net,
+share}`. `count` is payments and `returned` how many of them went back, wholly or in part. `net` is before tax and `share` what the
+creator gets, both as in the statement above. `period` is the last `days` UTC days, 1 to 366 (30 without it). It never says who bought or
+when. Another owner of the workspace gets an empty list, and somebody who isn't an owner `403 creator-required`.
+
 
 ## Service clients (`/v1`)
 

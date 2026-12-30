@@ -50,6 +50,10 @@ Pause keeps the stored amount. Each successful creator change advances the revis
 
 When an active release becomes unavailable, send `POST /v1/commerce/listings/withdraw` with its `product`, `resource`, old `version` and a unique `receipt` UUID. Reuse the same receipt on retries. This operation pauses listings for that exact release, also one that waits for its review, and advances paused revisions to invalidate a concurrent offer. The product must also stop issuing new quotes. Reconcile a failed withdrawal promptly. Existing access and customer remedies remain separate from sales controls.
 
+## What a title sold
+
+`POST /v1/commerce/sales` with `product`, `resource`, `accountSub`, `workspaceId` and `days` answers the seller's own totals for the title, for the period and altogether ([API](api.md)). Show them to nobody else.
+
 ## Purchase and delivery
 
 1. After checking the product's own audience and delivery requirements, call `POST /v1/commerce/quote` with `product`, `resource`, `version` and optionally the signed-in buyer's `accountSub`. Omit the subject on a public preview. The response contains `granted` and an array named `offers`. Each price includes `id`, `product`, `resource`, `kind`, `label`, `amount`, `currency`, `fee`, `revision`, `license` and `termsVersion`. The seller of the title gets `own: true` with the public price, because nobody buys their own title.

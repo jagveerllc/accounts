@@ -80,6 +80,27 @@ public partial class PostgresMarketplaceTests
             month.GetProperty("share").GetInt32()));
         Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/statement")).EnumerateArray());
 
+        // The product shows the seller what this title earned: totals, for the period and altogether.
+        var ask = new SalesRequest("ayrport", request.Resource, seller.Sub, await seller.PersonalIdAsync(), 7);
+        async Task Sold(int count, int returned, int share, int recent)
+        {
+            var sales = (await client.PostJsonAsync("/v1/commerce/sales", ask, HttpStatusCode.OK)).GetProperty("sales").EnumerateArray().Single();
+            Assert.Equal(("sale", "usd"), (sales.Str("kind"), sales.Str("currency")));
+            Assert.Equal($$"""{"net":{{count * 2000}},"count":{{count}},"share":{{share}},"returned":{{returned}}}""",
+                sales.GetProperty("allTime").GetRawText());
+            Assert.Equal(recent, sales.GetProperty("period").GetProperty("count").GetInt32());
+        }
+        await Sold(1, 0, 1712, 1);
+        await db.ScalarAsync("UPDATE market_payments SET paid_at=paid_at-interval '7 days'");
+        await Sold(1, 0, 1712, 0);
+        await db.ScalarAsync("UPDATE market_payments SET paid_at=paid_at+interval '7 days'");
+        Assert.Empty((await client.PostJsonAsync("/v1/commerce/sales", ask with { Resource = "title-other" }, HttpStatusCode.OK))
+            .GetProperty("sales").EnumerateArray());
+        await client.PostJsonAsync("/v1/commerce/sales", ask with { AccountSub = buyer.Sub }, HttpStatusCode.Forbidden);
+        await client.PostJsonAsync("/v1/commerce/sales", ask with { Product = "chaox" }, HttpStatusCode.Forbidden);
+        await client.PostJsonAsync("/v1/commerce/sales", ask with { Days = 0 }, HttpStatusCode.BadRequest);
+        await seller.Client.PostJsonAsync("/v1/commerce/sales", ask, HttpStatusCode.Unauthorized);
+
         await buyer.Client.PostJsonAsync($"{Market}/orders/{stub.Order}/refund-request", null, HttpStatusCode.Accepted);
         var service = new ProviderRequests(setup.Factory);
         // The tool writes the same manifest without a running service, for the digest that Administration trusts.
@@ -94,6 +115,7 @@ public partial class PostgresMarketplaceTests
             SELECT count(*) FROM market_support_cases WHERE status='resolved' AND due_at IS NULL AND response='Your payment was refunded in full.'
             """));
         Assert.Equal(2211, (await seller.Client.GetJsonAsync(Market + "/statement")).EnumerateArray().Single().GetProperty("returned").GetInt32());
+        await Sold(1, 1, 0, 1);
 
         var (sellerId, buyerId) = (await seller.AccountIdAsync(), await buyer.AccountIdAsync());
         var told = await Notices(setup);

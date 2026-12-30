@@ -19,4 +19,26 @@ public sealed partial class MarketStore
               GROUP BY 1,2,3,4 ORDER BY 1 DESC,2,3 NULLS LAST,4 LIMIT 500
             ) q
             """, ct, seller))!);
+
+    /// <summary>
+    /// What a creator sold of one title, and the tips for it, over the last days (UTC) and altogether. Only totals: a creator
+    /// never learns who bought or when. Another owner of the workspace gets nothing, because the money isn't theirs.
+    /// </summary>
+    public async Task<JsonElement> SalesAsync(string seller, string product, string resource, int days, CancellationToken ct) =>
+        JsonSerializer.Deserialize<JsonElement>((string)(await Query("""
+            SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb)::text FROM (
+              SELECT kind,currency,
+                jsonb_build_object('count',count(*) FILTER (WHERE recent),'returned',count(*) FILTER (WHERE recent AND returned),
+                  'net',coalesce(sum(net) FILTER (WHERE recent),0),'share',coalesce(sum(payable) FILTER (WHERE recent),0)) AS period,
+                jsonb_build_object('count',count(*),'returned',count(*) FILTER (WHERE returned),
+                  'net',sum(net),'share',sum(payable)) AS "allTime"
+              FROM (
+                SELECT o.kind,p.currency,p.gross-p.tax AS net,p.payable,
+                  coalesce(p.remedy_total,greatest(p.refunded,p.disputed))>0 AS returned,
+                  p.paid_at>=(date_trunc('day',now() AT TIME ZONE 'UTC')-make_interval(days=>$4-1)) AT TIME ZONE 'UTC' AS recent
+                FROM market_payments p JOIN market_orders o ON o.id=p.order_id
+                WHERE o.seller=$1 AND o.product=$2 AND o.resource=$3 AND o.terms ? 'creator'
+              ) paid GROUP BY 1,2 ORDER BY 1,2
+            ) q
+            """, ct, seller, product, resource, days))!);
 }

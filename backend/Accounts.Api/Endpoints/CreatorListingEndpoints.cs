@@ -48,6 +48,17 @@ public static class CreatorListingEndpoints
             return Results.Ok(new { granted, offers = offers.Select(o => o.Price) });
         });
 
+        // What was sold stays theirs to see after new sales are closed.
+        group.MapPost("/sales", async (SalesRequest request, HttpContext http, AppClients clients,
+            IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
+        {
+            var product = clients.Product(http.User, request.Product);
+            ListingRules.Validate(request.Resource, "none");
+            if (request.Days is < 1 or > 366) throw DomainException.Invalid("validation", "Ask for 1 to 366 days.");
+            var owner = await ListingRules.RequireOwnerAsync(db, catalog, product, request.AccountSub, request.WorkspaceId, ct);
+            return Results.Ok(new { sales = await store.SalesAsync(owner, product, request.Resource, request.Days, ct) });
+        });
+
         if (!enabled) return;
         group.MapPost("/listings/status", (ListingRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
