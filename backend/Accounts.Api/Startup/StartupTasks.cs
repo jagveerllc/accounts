@@ -32,7 +32,7 @@ public static class StartupTasks
             app.Logger.LogWarning("Stripe:ApiKey is a secret key with full access; use a restricted key (rk_live_...) instead");
         var market = app.Services.GetRequiredService<IOptions<MarketplaceOptions>>().Value;
         if (market is { Enabled: true, Live: true, CreatorMarketplace: true, AcceptOrders: true } && !stripe.AutomaticTax)
-            app.Logger.LogWarning("Creators' titles are sold without sales tax: Stripe:AutomaticTax is off");
+            app.Logger.LogWarning("Creators' work is sold without sales tax: Stripe:AutomaticTax is off");
         if (market is { Enabled: true, Live: true, ReleaseTransfers: true, ReserveShares: false })
             app.Logger.LogWarning("Marketplace:ReserveShares is off: keep creators' shares in the Stripe balance yourself, or their transfers are refused");
         if (email.Provider == EmailProvider.Log && appOptions.Environment != AppEnvironment.Development)

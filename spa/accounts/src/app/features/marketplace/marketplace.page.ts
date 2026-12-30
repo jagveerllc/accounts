@@ -35,14 +35,14 @@ import { WorkspaceStore } from '@/core/services/workspace.store';
 import { LoadingComponent } from '@/shared/loading';
 import { BuyOffer } from './buy-offer';
 import { CreatorApplication, canApply } from './creator-application';
-import { namesTitle } from './marketplace.guards';
+import { namesItem } from './marketplace.guards';
 import { MembershipCard } from './membership-card';
 import { PurchaseCard } from './purchase-card';
 import { SaleCard } from './sale-card';
 import { SellerStatement } from './seller-statement';
 import { SellerSteps } from './seller-steps';
 import { StripePartName, StripeView } from './stripe-view';
-import { isActive, orderId, titleLink } from './titles';
+import { isActive, itemLink, orderId } from './items';
 
 /** The parts of selling, one at a time. */
 type Tab = 'sales' | 'payouts' | 'account' | 'tax' | 'application';
@@ -95,7 +95,7 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
 }
 
 /**
- * `/marketplace`: what the person bought from creators, one order of it (`?order=`), or one title to buy (`?product=&resource=`).
+ * `/marketplace`: what the person bought from creators, one order of it (`?order=`), or one thing to buy (`?product=&resource=`).
  * `/marketplace/selling`: what they earn from their own work, with a tab for each part (`?view=`).
  */
 @Component({
@@ -186,7 +186,7 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
                 @if (owned(); as order) {
                   You already have {{ order.label }}
                 } @else {
-                  {{ tipping() ? 'Leave a tip' : 'Buy this title' }}
+                  {{ tipping() ? 'Leave a tip' : 'Complete your purchase' }}
                 }
               </h2>
               @if (offers().length) {
@@ -201,17 +201,17 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
                 <p>Buying is paused right now. Please try again later.</p>
               } @else {
                 <p>
-                  This price is no longer current. A price is good for 15 minutes. Go back to the
-                  title and choose <strong>Buy</strong> again.
+                  This price is no longer current. A price is good for 15 minutes. Go back and
+                  choose <strong>Buy</strong> again.
                 </p>
               }
               <div class="page-actions mt-6">
-                @if (title(); as url) {
+                @if (page(); as page) {
                   <a
                     class="btn"
                     [class]="offers().length ? 'btn-secondary' : 'btn-primary'"
-                    [href]="url"
-                    >{{ owned() ? 'Open it' : 'Back to the title' }}</a
+                    [href]="page.url"
+                    >{{ owned() ? 'Open it' : 'Back to ' + page.app }}</a
                   >
                 }
                 <a class="btn btn-secondary" routerLink="/marketplace">Your purchases</a>
@@ -273,9 +273,9 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
                 }
               </section>
             }
-            <section class="section" aria-labelledby="titles">
-              <h2 id="titles" class="section-title mb-4" [class.sr-only]="!memberships().length">
-                Titles and tips
+            <section class="section" aria-labelledby="one-time">
+              <h2 id="one-time" class="section-title mb-4" [class.sr-only]="!memberships().length">
+                One-time purchases and tips
               </h2>
               @for (order of purchases(); track order.receipt) {
                 <app-purchase-card
@@ -342,21 +342,21 @@ export function stripeDestination(link: string, page: keyof typeof STRIPE): stri
             @switch (data.payoutStatus) {
               @case ('not-started') {
                 <p>
-                  Set up payouts with Stripe. Nobody can buy your titles before that, even approved
-                  ones.
+                  Set up payouts with Stripe. Nobody can buy your work before that, even once it is
+                  approved.
                 </p>
               }
               @case ('needs-attention') {
                 <p role="status">
-                  Your payout setup isn’t finished, so nobody can buy your titles or leave a tip.
-                  Give Stripe the details it asks for below. Sales start by themselves about a
-                  minute later.
+                  Your payout setup isn’t finished, so nobody can buy your work or leave a tip. Give
+                  Stripe the details it asks for below. Sales start by themselves about a minute
+                  later.
                 </p>
               }
               @case ('unavailable') {
                 <p role="status">
                   Stripe isn’t answering, so we can’t tell whether your payouts are set up. Until it
-                  does, nobody can buy your titles.
+                  does, nobody can buy your work.
                 </p>
                 <button
                   class="btn btn-secondary mt-4"
@@ -549,8 +549,8 @@ export class MarketplacePage implements OnDestroy {
   readonly purchases = linkedSignal(() => this.store()?.purchases ?? []);
   readonly more = linkedSignal(() => this.store()?.purchases.length === PURCHASES_PAGE);
 
-  /** Somebody comes from an app to buy one title. Nothing else is on the page then. */
-  readonly buying = computed(() => !this.selling() && namesTitle(this.query()));
+  /** Somebody comes from an app to buy one thing. Nothing else is on the page then. */
+  readonly buying = computed(() => !this.selling() && namesItem(this.query()));
   readonly offers = computed(() => {
     const query = this.query();
     const matches = (key: string, value: string) =>
@@ -560,14 +560,14 @@ export class MarketplacePage implements OnDestroy {
         matches('product', o.product) &&
         matches('resource', o.resource) &&
         matches('offer', o.id) &&
-        // The prices of titles that somebody has just looked at. Only the title's own link leads to one.
+        // The prices of what somebody has just looked at in an app. Only the app's own link leads to one.
         (this.buying() || !o.termsVersion)
     );
   });
   readonly tipping = computed(
     () => this.offers().length > 0 && this.offers().every((offer) => offer.kind === 'tip')
   );
-  /** The title is theirs already, for example after going back in the browser. */
+  /** It is theirs already, for example after going back in the browser. */
   readonly owned = computed(() => {
     const query = this.query();
     return this.offers().length
@@ -581,16 +581,18 @@ export class MarketplacePage implements OnDestroy {
             isActive(order)
         );
   });
-  /** The page of the title that the address names. */
-  readonly title = computed(() => {
+  /** The app's page of what the address names. */
+  readonly page = computed(() => {
     const query = this.query();
     const value = (key: string) => (query.getAll(key).length === 1 ? query.get(key) : null);
-    return titleLink(
+    const url = itemLink(
       this.config.products,
       value('product'),
       value('resource'),
       value('artifact') ?? this.owned()?.artifact_type
     );
+    const app = this.config.products.find((product) => product.key === value('product'));
+    return url && app ? { url, app: app.name } : null;
   });
 
   /** The order in the address: Stripe's page came back with it, or an email links to it. */

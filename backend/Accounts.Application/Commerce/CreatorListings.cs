@@ -4,34 +4,10 @@ using Accounts.Application.Entitlements;
 using Accounts.Domain.Commerce;
 using Accounts.Domain.Common;
 using Accounts.Domain.Workspaces;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Accounts.Application.Commerce;
-
-// The product service supplies the authenticated identity and immutable release, never a payout destination.
-/// <param name="Rating">The title's content rating, when its kind has one. A new one needs another review.</param>
-public sealed record ListingRequest(string Product, string Resource, string Kind, string AccountSub, string WorkspaceId,
-    string Version, string? Action = null, string? Label = null, string? ArtifactType = null, long? Amount = null, int Revision = 0, int? PolicyRevision = null,
-    string? Rating = null);
-public sealed record WithdrawalRequest(string Product, string Resource, string Version, Guid Receipt);
-/// <param name="Days">How many UTC days, today included, the totals of the period have.</param>
-public sealed record SalesRequest(string Product, string Resource, string AccountSub, string WorkspaceId, int Days = 30);
-public sealed record QuoteRequest(string Product, string Resource, string Version, string? AccountSub = null);
-/// <param name="Seller">What the seller still has to do before this can be sold (<see cref="SellerStep"/>).</param>
-/// <param name="Shared">Another owner of the workspace sells this. Whoever asks can pause it and offer it at the same price.</param>
-/// <param name="Approved">The release that a review last approved. Buyers may have it.</param>
-public sealed record ListingView(string Id, string Product, string Resource, string Kind, string State, string Label,
-    long Amount, string Currency, int Revision, string Version, string? Reason, long Fee, CreatorPolicy Policy, string? Seller = null,
-    bool Shared = false, string? Approved = null);
-
-/// <summary>Where a creator is on the way to selling, for the product to say next to the title.</summary>
-public static class SellerStep
-{
-    public const string Apply = "apply", Review = "review", Attention = "attention", Payouts = "payouts", Ready = "ready";
-}
-
-public sealed record MarketplacePrice(string Id, string Label, string Product, string Resource, string Kind, long Amount,
-    string Currency, int Revision, long Fee, string? License = null, string? TermsVersion = null, string? ArtifactType = null);
 
 public static class ListingRules
 {
@@ -71,7 +47,7 @@ public static class ListingRules
 
     /// <summary>
     /// An offer is on sale at once when a review approved exactly this, and waits for one otherwise. The state
-    /// "active" doesn't promise a sale: a quote also needs the seller's payouts, and a product that delivers the title.
+    /// "active" doesn't promise a sale: a quote also needs the seller's payouts, and a product that delivers the work.
     /// </summary>
     public static string NextState(string state, string? action, bool approved)
     {

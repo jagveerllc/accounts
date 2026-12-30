@@ -27,7 +27,7 @@ export function canApply(program: CreatorProgram): boolean {
         </h2>
         <p class="hint mt-2">
           US adults can sell what they publish and take tips. Each application is reviewed, and so
-          is each title before its sale starts.
+          is everything they sell, before its sale starts.
         </p>
       </div>
       <dl class="grid gap-4 text-sm sm:grid-cols-2">
@@ -67,9 +67,11 @@ export function canApply(program: CreatorProgram): boolean {
           } @else if (application.status === 'approved') {
             <p class="font-semibold">Approved</p>
             <p class="text-sm">
-              In Studio, open one of your titles, choose Paid and enter its price. A free title can
-              ask for a tip.
+              You set the price of your work where you publish it. Free work can ask for a tip.
             </p>
+            @for (app of apps; track app.name) {
+              <a class="btn btn-secondary mr-3" [href]="app.url">Open {{ app.name }}</a>
+            }
             @if (setUp()) {
               <a
                 class="btn btn-primary"
@@ -168,7 +170,12 @@ export class CreatorApplication {
     ['not-started', 'needs-attention'].includes(this.payouts() ?? 'not-started')
   );
   readonly apply = output<SellerApplication>();
-  protected readonly support = inject(APP_CONFIG).settings.supportOrigin;
+  private readonly settings = inject(APP_CONFIG).settings;
+  protected readonly support = this.settings.supportOrigin;
+  /** Where people publish and sell. */
+  protected readonly apps = this.settings.products.flatMap(({ name, appUrl, marketplace }) =>
+    appUrl && marketplace?.sellAt ? { name, url: new URL(marketplace.sellAt, appUrl).href } : []
+  );
   protected readonly date = formatDate;
   protected readonly usd = (amount: number) => formatMoney(amount, 'usd');
   protected readonly available = computed(() => canApply(this.program()));

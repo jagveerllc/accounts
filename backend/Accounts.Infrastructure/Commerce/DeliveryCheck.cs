@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Accounts.Application.Commerce;
 using Accounts.Domain.Common;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
@@ -21,22 +22,19 @@ public sealed class DeliveryCheck(IHttpClientFactory clients, IOptions<Marketpla
             var id = Guid.NewGuid().ToString("N");
             using var request = new HttpRequestMessage(HttpMethod.Post, check.Url)
             {
-                Content = JsonContent.Create(new
-                {
-                    id, offer.Product, offer.Resource, offer.Kind, quote.Terms.Version, subject = buyer
-                })
+                Content = JsonContent.Create(new DeliveryCheckRequest(id, offer.Product, offer.Resource, offer.Kind, quote.Terms.Version, buyer))
             };
-            request.Headers.Add("X-Delivery-Key",check.Secret);
+            request.Headers.Add(DeliveryCheckRequest.KeyHeader, check.Secret);
             try
             {
                 using var client = clients.CreateClient(Client);
                 using var response = await client.SendAsync(request, ct);
                 if (response.StatusCode == HttpStatusCode.NoContent &&
-                    response.Headers.TryGetValues("X-Delivery-Check", out var ids) && ids.SequenceEqual([id])) return;
+                    response.Headers.TryGetValues(DeliveryCheckRequest.ReceiptHeader, out var ids) && ids.SequenceEqual([id])) return;
             }
             catch (HttpRequestException) { }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         }
-        throw DomainException.Conflict("product-check-required","Reopen the title to check delivery before paying.");
+        throw DomainException.Conflict("product-check-required", "The app can't deliver this right now. Go back to it and open the page again before you pay.");
     }
 }

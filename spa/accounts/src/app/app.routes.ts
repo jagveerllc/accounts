@@ -6,7 +6,7 @@ import { type SettingsPart, signInRoutes } from '@jagveerllc/platform/shell';
 import { unsavedChangesGuard } from '@jagveerllc/platform/ui';
 import { WorkspaceStore } from '@/core/services/workspace.store';
 import { authGuard } from '@/core/auth';
-import { buysOneTitle, sellerAddress } from '@/features/marketplace/marketplace.guards';
+import { buysOneItem, sellerAddress } from '@/features/marketplace/marketplace.guards';
 import { handleGuard } from '@/features/profile/handle.guard';
 import { profileAddress, teamProfile } from '@/features/profile/profile.guards';
 import { ENTRY_POINTS } from '@/features/workspace/pages';
@@ -99,7 +99,7 @@ export const routes: Routes = [
         // Somebody comes from an app to buy one title: nothing beside it, as at checkout.
         path: 'marketplace',
         title: 'Marketplace',
-        canMatch: [marketplace, buysOneTitle],
+        canMatch: [marketplace, buysOneItem],
         loadComponent: () =>
           import('@/features/marketplace/marketplace.page').then((m) => m.MarketplacePage),
       },

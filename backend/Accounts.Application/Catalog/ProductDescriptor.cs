@@ -14,6 +14,8 @@ public sealed record ProductDescriptor
     public required string[] Meters { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ConnectorScope[]? ConnectorScopes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MarketplaceDescriptor? Marketplace { get; init; }
     public string? ServingFeature { get; init; }
     public string[] PaidFeatures { get; init; } = [];
     public Dictionary<string, string[]> FeatureRequirements { get; init; } = new(StringComparer.Ordinal);
@@ -57,6 +59,8 @@ public sealed record ProductDescriptor
              scopes.Select(s => s.Scope).Distinct(StringComparer.Ordinal).Count() != scopes.Length ||
              !scopes.Any(s => s.Scope == key + ".read")))
             yield return $"{path}:connectorScopes requires distinct, explained local scopes, including read, with declared feature gates.";
+        if (Marketplace is { Valid: false })
+            yield return $"{path}:marketplace needs distinct item types with a name. sellAt is a path, page a path with one {{id}}, and taxCode one of Stripe's (txcd_...).";
         if (!Unique(PaidFeatures) || PaidFeatures.Except(Features).Any() ||
             ServingFeature != null && (!Features.Contains(ServingFeature) || PaidFeatures.Contains(ServingFeature)))
             yield return $"{path} must declare each paid feature and a separate serving feature when applicable.";

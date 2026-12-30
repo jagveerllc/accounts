@@ -1,6 +1,7 @@
 using System.Net;
 using Accounts.Application.Commerce;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -73,7 +74,7 @@ public partial class PostgresMarketplaceTests
         await PublishWork(setup, service, work);
         var buyer = new TestUser(setup.Factory, "Reader");
         await buyer.MeAsync();
-        var request = new QuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
+        var request = new CommerceQuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
         var price = (await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray().Single();
         var purchase = new
         {

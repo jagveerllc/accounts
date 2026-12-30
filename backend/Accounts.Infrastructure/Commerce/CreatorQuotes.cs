@@ -2,6 +2,7 @@ using Accounts.Application.Commerce;
 using Accounts.Application.Entitlements;
 using Accounts.Domain.Workspaces;
 using Accounts.Infrastructure.Stripe;
+using Jagveer.Platform.Contracts.Accounts;
 using Npgsql;
 
 namespace Accounts.Infrastructure.Commerce;
@@ -11,10 +12,10 @@ public sealed partial class MarketStore
     private static string OfferId(Guid listing) => $"listing-{listing:N}";
 
     /// <summary>Only Price leaves Accounts. Stripe and seller identity are derived from the listing.</summary>
-    public sealed record CreatorQuote(MarketplacePrice Price, SaleOffer Offer, CreatorTerms Terms, string Payee);
+    public sealed record CreatorQuote(CommerceQuotedOffer Price, SaleOffer Offer, CreatorTerms Terms, string Payee);
 
     // Checkout verifies the one selected destination independently at the provider. Do not look up
-    // every other merchant whose title this buyer happened to see in the last fifteen minutes.
+    // every other merchant whose work this buyer happened to see in the last fifteen minutes.
     public async Task<CreatorQuote?> CreatorCheckoutQuoteAsync(string? subject, string offerId, CancellationToken ct)
     {
         if (subject == null || !_policy.CreatorMarketplace || !_policy.AcceptOrders ||
@@ -42,7 +43,7 @@ public sealed partial class MarketStore
         payoutChecks == null ? [] : await payoutChecks.ReadAsync(destinations,_policy,policy.HoldDays,ct,recent);
 
     public async Task<IReadOnlyList<CreatorQuote>> CreatorOffersAsync(string? subject, CancellationToken ct,
-        QuoteRequest? request = null)
+        CommerceQuoteRequest? request = null)
     {
         if (!_policy.CreatorMarketplace || !_policy.AcceptOrders) return [];
         if (request != null && !CreatorProduct(request.Product)) return [];
@@ -84,7 +85,7 @@ public sealed partial class MarketStore
     // Quote display, checkout and insertion use one authority check. During order creation the rows stay locked
     // through the insert only. A provider call must never keep a seller, workspace or policy lock open.
     private async Task<List<CreatorQuote>> ReadOffers(NpgsqlConnection db, CreatorPolicy policy, string? subject,
-        QuoteRequest? request, CancellationToken ct, Guid? listing = null)
+        CommerceQuoteRequest? request, CancellationToken ct, Guid? listing = null)
     {
         if (!_policy.MatchesAgreement(policy)) return [];
         // Check the actual values on the locked row too. A repair outside Administration
@@ -146,7 +147,7 @@ public sealed partial class MarketStore
             };
             var terms = new CreatorTerms(id, row.GetString(5), row.GetString(4), license,
                 $"hosted-v1-{_policy.CreatorTerms}-{policy.Revision}", row.GetString(6), policy);
-            var price = new MarketplacePrice(OfferId(id), offer.Label, offer.Product, offer.Resource, offer.Kind,
+            var price = new CommerceQuotedOffer(OfferId(id), offer.Label, offer.Product, offer.Resource, offer.Kind,
                 offer.Amount, offer.Currency, offer.Revision, policy.Commission(offer.Amount), license, terms.TermsVersion, terms.ArtifactType);
             offers.Add(new(price, offer, terms, row.GetString(11)));
         }

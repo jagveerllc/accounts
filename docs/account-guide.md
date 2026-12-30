@@ -108,17 +108,18 @@ The **Usage** page shows what was used, by app, person and day. Members see thei
 ## Buy and sell in the Marketplace
 
 If your installation offers **Marketplace**, purchases there are separate from the workspace plan. **Buy** in an app opens the
-title's price here, and **Continue to checkout** leads to Stripe, which adds the tax and shows the total. A price is good for 15
-minutes. After that, go back to the title and choose **Buy** again.
+price here, and **Continue to checkout** leads to Stripe, which adds the tax and shows the total. A price is good for 15
+minutes. After that, go back to the app and choose **Buy** again.
 
-**Purchases** lists everything you bought from creators. There you open a title again, and choose **Request a refund** or **Get help**.
+**Purchases** lists everything you bought from creators. There you open it again, and choose **Request a refund** or **Get help**.
 **Receipt** opens Stripe's receipt in a new tab, with the tax, how you paid and any refund. You can print it or save it as a PDF from
 your browser. The invoices of a plan are on the workspace's **Billing** page. The order number and the terms of a purchase are under
 **Order number and terms**. If you pay for something every month or year, it is on top under
 **Memberships**. Choose **Cancel membership** to end it. You keep it for the time you have paid for.
 
-Where creators can sell their own work, apply under **Selling**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
-details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there.
+Where creators can sell their own work, apply under **Selling**. A short list on top shows how far you are. Once you are approved, you set a price where you publish
+your work, and **Payouts** has Stripe's form for the
+details it needs to pay you, and nobody can buy your work before that is finished. After that you find your payouts there.
 **Sales** shows what you earn from each sale and when it is ready to be paid, and your sales by month. Your details at Stripe are
 under **Account details** and your 1099 forms under **Tax forms**.
 

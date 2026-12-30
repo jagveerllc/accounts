@@ -3,7 +3,7 @@ import { formatDate, formatMoney } from '@jagveerllc/platform/i18n';
 import { APP_CONFIG } from '@/core/config/app-config';
 import type { MarketplaceOrder, OrderSupportRequest } from '@/core/services/marketplace-api';
 import { canViewSupport, OrderSupport } from './order-support';
-import { describeTitle, isActive, titleLink } from './titles';
+import { describeItem, isActive, itemLink } from './items';
 
 /** A payment of the buyer: what it was for, where to open it, and how to get the money back or help. */
 @Component({
@@ -141,12 +141,12 @@ export class PurchaseCard {
   protected readonly confirming = linkedSignal({ source: this.order, computation: () => false });
   protected readonly about = computed(() => {
     const { product, artifact_type } = this.order();
-    return describeTitle(this.products, product, artifact_type) || 'Purchase';
+    return describeItem(this.products, product, artifact_type) || 'Purchase';
   });
   protected readonly link = computed(() => {
     const order = this.order();
     return order.kind === 'sale' && isActive(order)
-      ? titleLink(this.products, order.product, order.resource, order.artifact_type)
+      ? itemLink(this.products, order.product, order.resource, order.artifact_type)
       : null;
   });
   protected readonly refundable = computed(() => {

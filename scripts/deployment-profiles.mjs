@@ -92,6 +92,22 @@ function scopes(id, features, entries) {
   check(!seen.size || seen.has(id + '.read'));
 }
 
+// What people sell in the app. The server checks the same (MarketplaceDescriptor).
+function works({ sellAt, items, ...rest }) {
+  const path = value => typeof value === 'string' && /^(\/[A-Za-z0-9_-]+)+$/.test(value);
+  check(!Object.keys(rest).length && (sellAt === undefined || path(sellAt)));
+  check(Array.isArray(items) && items.length > 0 && items.length <= 40);
+  for (const item of items) {
+    exact(item, ['type','name','page','taxCode']);
+    const { type, name, page, taxCode } = item;
+    check(typeof type === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(type) && typeof name === 'string' &&
+      name.length > 0 && name.length <= 40 && name.trim() === name && !/\p{Cc}/u.test(name));
+    check(page === undefined || (typeof page === 'string' && page.split('{id}').length === 2 && path(page.replace('{id}', '0'))));
+    check(taxCode === undefined || (typeof taxCode === 'string' && /^txcd_[0-9]{8}$/.test(taxCode)));
+  }
+  check(new Set(items.map(item => item.type)).size === items.length);
+}
+
 // An extension provides a product contract and a *separate*, operator-owned
 // set of grants. Do not infer entitlements or copy offers from another app.
 // Additional profiles currently support unmetered products only.
@@ -105,12 +121,16 @@ export function register(additions, reserved) {
     validateDeployment(id, deployment);
     // A release profile cannot opt into legacy access to operator identities.
     check(deployment.legacyOperatorSubjects === undefined);
-    exact(descriptor, ['schemaVersion','id','features','limits','meters','servingFeature','connectorScopes']);
+    exact(descriptor, ['schemaVersion','id','features','limits','meters','servingFeature','connectorScopes','marketplace']);
     const { features, limits, meters, servingFeature } = descriptor;
     check(descriptor.id === id && (descriptor.schemaVersion === undefined || descriptor.schemaVersion === 1) &&
       list(features, key) && list(limits, key) && limits.includes('members') &&
       list(meters, key) && !meters.length && (servingFeature === undefined || features.includes(servingFeature)));
     if (descriptor.connectorScopes !== undefined) scopes(id, features, descriptor.connectorScopes);
+    if (descriptor.marketplace !== undefined) {
+      check(object(descriptor.marketplace));
+      works(descriptor.marketplace);
+    }
     const plans = ['free','pro','team','enterprise'];
     exact(tiers, plans);
     for (const plan of plans) {

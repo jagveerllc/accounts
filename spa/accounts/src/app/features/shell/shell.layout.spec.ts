@@ -158,7 +158,7 @@ describe('ShellLayout', () => {
     ]);
   });
 
-  it('opens what was bought, what was sold, or the one title that an app sent the person to buy', async () => {
+  it('opens what was bought, what was sold, or the one thing that an app sent the person to buy', async () => {
     const { el, open } = await setUp(undefined, { marketplace: true });
     const framed = () => el().querySelector('[data-testid=settings-nav]') !== null;
     for (const [link, address, inFrame] of [
@@ -281,9 +281,7 @@ describe('ShellLayout', () => {
     await open('/w/acme/members');
     await press('user-menu');
     const menu = [...el().querySelectorAll<HTMLAnchorElement>('[role=menu] a')];
-    // The styles hide the last one (scripts/compose-smoke.mjs looks at what is visible).
-    expect(menu.map((a) => a.getAttribute('href'))).toEqual(['/profile', '/account', '/settings']);
-    expect(el().querySelector('app-shell')?.className).toContain('user-menu-settings');
+    expect(menu.map((a) => a.getAttribute('href'))).toEqual(['/profile', '/account']);
     expect(menu.every((a) => a.querySelector('path')?.getAttribute('d'))).toBe(true);
   });
 

@@ -4,6 +4,18 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.45.0 (2026-12-30)
+
+- **Any app can have a creator marketplace.** Applications, listings, prices, checkout, tax, receipts, refunds and payouts know no app any more. What people
+  sell in one is in its product descriptor: `marketplace.items` has each type of work with its name, its page and its tax code, and `marketplace.sellAt` the page
+  where a price is set. Before, Accounts' own code listed the types of Ayrport. [Creator listings](docs/creator-listings.md#give-an-app-a-marketplace) says
+  what an app does to get one. Nothing changes for what is on sale, and only Ayrport's descriptor has it so far.
+- **To do** with an explicit `ProductDescriptors` map in the catalog: take over `marketplace` from Ayrport's `deploy/product.json`. An instance in
+  `Marketplace:CreatorProducts` whose descriptor lacks it stops startup. A catalog without the map needs nothing.
+- `artifactType` of a listing has to be a type of the product. `GET /api/config` has `marketplace` for each product that people sell in.
+- A seller's page links to every app in which they can set a price. Purchases and the page before a checkout no longer call everything a "title".
+- The calls between an app and Accounts about selling are in the shared packages 0.1.10, for both sides.
+
 ## 0.44.1 (2026-12-30)
 
 - **The menu behind the picture has no Settings any more.** It led to **General** under **You**, while a workspace has **Settings** of its own. Both are in the

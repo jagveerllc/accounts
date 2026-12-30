@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Accounts.Application.Commerce;
 using Accounts.Domain.Common;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -33,7 +34,7 @@ public sealed partial class MarketStore
     private sealed record Listing(Guid Id, string Owner, string Workspace, string Artifact, string Version, int Revision,
         string State, string? Reason, string Label, long Amount, string? Rating, string? Approved, bool SameAsApproved);
 
-    private static async Task<Listing?> ReadListing(NpgsqlConnection db, ListingRequest request, CancellationToken ct)
+    private static async Task<Listing?> ReadListing(NpgsqlConnection db, CommerceListingRequest request, CancellationToken ct)
     {
         await using var cmd = Sql(db, """
             SELECT l.id,l.owner_id,l.workspace_id,l.artifact_type,l.version,l.revision,l.state,l.reason,r.label,r.amount,
@@ -50,7 +51,7 @@ public sealed partial class MarketStore
             row.IsDBNull(10) ? null : row.GetString(10), row.IsDBNull(11) ? null : row.GetString(11), row.GetBoolean(12));
     }
 
-    public async Task<ListingView> ListingAsync(string owner, ListingRequest request, bool write, CancellationToken ct)
+    public async Task<CommerceListing> ListingAsync(string owner, CommerceListingRequest request, bool write, CancellationToken ct)
     {
         var product = request.Product;
         var resource = request.Resource;
@@ -60,7 +61,7 @@ public sealed partial class MarketStore
         if (request.Kind is not ("sale" or "tip"))
             throw DomainException.Invalid("validation", "Choose a one-time sale or an optional tip.");
 
-        // A workspace can have several owners, but its title only ever pays the one who put it up for sale.
+        // A workspace can have several owners, but its work only ever pays the one who put it up for sale.
         var seller = (string?)await Query("SELECT owner_id FROM market_listings WHERE product=$1 AND resource=$2 AND kind=$3",
             ct, product, resource, request.Kind) ?? owner;
         if (write && request.Action != "pause" && !await SellerApprovedAsync(seller, ct))
@@ -72,7 +73,7 @@ public sealed partial class MarketStore
         if (prior != null && (prior.Owner != seller || prior.Workspace != request.WorkspaceId ||
             seller != owner && write && request.Action != "pause" && !(request.Action == "offer" && request.Amount == prior.Amount)))
             throw DomainException.Forbidden("invalid-seller",
-                "Another owner of this workspace sells this title. Only they can change its price. You can pause it, or offer it at the same price.");
+                "Another owner of this workspace sells this. Only they can change its price. You can pause it, or offer it at the same price.");
         var state = prior?.State ?? "new";
         var revision = prior?.Revision ?? 0;
         var label = prior?.Label ?? "";
@@ -84,15 +85,15 @@ public sealed partial class MarketStore
         {
             if (request.Revision != revision || request.Action != "pause" && request.PolicyRevision != policy.Revision)
                 throw ListingRules.Changed();
-            if (request.ArtifactType is not ("game" or "image" or "track" or "story" or "poem") ||
-                prior != null && prior.Artifact != request.ArtifactType)
-                throw DomainException.Invalid("validation", "Provide the original type of work.");
+            if (prior != null && prior.Artifact != request.ArtifactType ||
+                catalog?.FindProduct(product)?.Marketplace?.Find(request.ArtifactType) == null)
+                throw DomainException.Invalid("validation", "Give a type of work that the app sells. It can't change later.");
             state = ListingRules.NextState(state, request.Action, prior?.SameAsApproved == true);
             if (request.Action == "offer")
             {
                 label = request.Label?.Trim() ?? "";
                 if (label.Length is < 1 or > 120 || label.Any(char.IsControl))
-                    throw DomainException.Invalid("validation", "Use a title of 1 to 120 characters.");
+                    throw DomainException.Invalid("validation", "Use a name of 1 to 120 characters.");
                 if (request.Rating is not (null or "general" or "mature"))
                     throw DomainException.Invalid("validation", "Give the content rating as general or mature.");
                 (version, rating) = (request.Version, request.Rating);
@@ -162,7 +163,7 @@ public sealed partial class MarketStore
             Approved: prior?.Approved);
     }
 
-    /// <summary>Whether this person is the one whom a creator's title or its tips pay.</summary>
+    /// <summary>Whether this person is the one whom a creator's work or its tips pay.</summary>
     public async Task<bool> SellsAsync(string product, string resource, string subject, CancellationToken ct) =>
         await Query("""
             SELECT EXISTS(SELECT FROM market_listings l JOIN "Accounts" a ON a."Id"=l.owner_id

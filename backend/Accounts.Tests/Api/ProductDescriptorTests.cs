@@ -74,6 +74,43 @@ public sealed class ProductDescriptorTests
         }
     }
 
+    private const string Works = """
+        "marketplace": { "sellAt": "/studio/new", "items": [
+          { "type": "print", "name": "Print", "page": "/prints/{id}/view", "taxCode": "txcd_10501000" }, { "type": "etching", "name": "Etching" }] },
+        """;
+
+    [Theory]
+    [InlineData("", "", true)]
+    [InlineData("/studio/new", "https://elsewhere.example", false)]
+    [InlineData("/studio/new", "//elsewhere.example", false)]
+    [InlineData("/prints/{id}/view", "/prints", false)]
+    [InlineData("/prints/{id}/view", "/prints/{id}/{id}", false)]
+    [InlineData("/prints/{id}/view", "//elsewhere.example/{id}", false)]
+    [InlineData("/prints/{id}/view", "/prints?id={id}", false)]
+    [InlineData("txcd_10501000", "10501000", false)]
+    [InlineData("\"etching\"", "\"print\"", false)]
+    [InlineData("\"etching\"", "\"An etching\"", false)]
+    [InlineData("Etching", "", false)]
+    public void What_people_sell_is_described_by_the_app(string from, string to, bool fine)
+    {
+        var works = from.Length == 0 ? Works : Works.Replace(from, to);
+        var errors = CatalogOptionsValidator.Errors(Read(Example.Replace("\"features\": [", works + "\"features\": [")));
+        if (fine) errors.Should().BeEmpty();
+        else errors.Should().ContainSingle(error => error.Contains("atelier:marketplace"));
+    }
+
+    [Fact]
+    public void The_page_of_a_work_has_the_id_at_the_end_of_its_resource()
+    {
+        var app = new Uri("https://hall.example.org/");
+        var print = new MarketplaceItem("print", "Print", "/prints/{id}/view");
+        print.PageOf("work-6f650196fd384410bbde0a277a426dc6", app).Should().Be("https://hall.example.org/prints/6f650196-fd38-4410-bbde-0a277a426dc6/view");
+        print.PageOf("work-6f650196fd384410bbde0a277a426dcx", app).Should().BeNull();
+        print.PageOf("6f650196fd384410bbde0a277a426dc6", app).Should().BeNull();
+        print.PageOf("pass", app).Should().BeNull();
+        (print with { Page = null }).PageOf("work-6f650196fd384410bbde0a277a426dc6", app).Should().BeNull();
+    }
+
     [Fact]
     public void Connector_scopes_for_two_instances_are_explained_and_limited_by_current_role_and_features()
     {

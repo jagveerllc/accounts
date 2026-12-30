@@ -37,7 +37,8 @@ export interface SellerApplication {
 }
 
 export interface MarketplaceOffer {
-  artifactType?: MarketplaceOrder['artifact_type'];
+  /** What it is, by the product's own types. */
+  artifactType?: string | null;
   termsVersion?: string | null;
   license?: string | null;
   id: string;
@@ -90,7 +91,7 @@ export interface MarketplaceOrder {
   refund_days?: number;
   license?: string | null;
   terms_version?: string | null;
-  artifact_type?: 'game' | 'story' | 'poem' | 'image' | 'track' | null;
+  artifact_type?: string | null;
   version?: string | null;
   revision?: number;
   id: string;

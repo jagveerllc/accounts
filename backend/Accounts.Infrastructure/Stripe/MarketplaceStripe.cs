@@ -10,6 +10,7 @@ using Accounts.Application.Commerce;
 using Accounts.Application.Common;
 using Accounts.Domain.Common;
 using Accounts.Domain.Commerce;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Stripe;
@@ -52,7 +53,7 @@ public sealed record ChargeState(string Id, string Currency, long Amount, long R
 /// <see cref="BillingProviderException"/>; an answer that doesn't match our records is an <see cref="InvalidDataException"/>.
 /// </summary>
 public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptions<StripeOptions> credentials,
-    IOptions<MarketplaceOptions> settings, IOptions<AppOptions> app)
+    IOptions<MarketplaceOptions> settings, IOptions<AppOptions> app, ProductCatalog catalog)
 {
     public const string Client = "marketplace-stripe";
     private readonly MarketplaceOptions _settings = settings.Value;
@@ -197,16 +198,10 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
     }
 
     /// <summary>
-    /// How Stripe Tax knows a creator's title: sold once, without an end date. A tip buys nothing, so it isn't taxed.
+    /// How Stripe Tax knows a creator's work, as its app describes it. A tip buys nothing, so it isn't taxed.
     /// </summary>
-    private static string TaxCode(SaleOffer offer, CreatorTerms creator) => offer.Kind == "tip" ? "txcd_90020001" : creator.ArtifactType switch
-    {
-        "game" => "txcd_10201000",
-        "story" or "poem" => "txcd_10302000",
-        "track" => "txcd_10401100",
-        "image" => "txcd_10501000",
-        _ => "txcd_10000000"
-    };
+    private string TaxCode(SaleOffer offer, CreatorTerms creator) => offer.Kind == "tip" ? "txcd_90020001" :
+        catalog.FindProduct(offer.Product)?.Marketplace?.Find(creator.ArtifactType)?.TaxCode ?? MarketplaceItem.DigitalGoods;
 
     /// <param name="email">A creator's buyer: their verified address, for Checkout and Stripe's receipt.</param>
     public async Task<JsonElement> Checkout(Guid id, OrderTerms terms, string? email, CancellationToken ct)
@@ -219,7 +214,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             ["success_url"] = terms.ReturnBase + "?order=" + reference,
             // Back to the page with this offer, not to a list of purchases.
             ["cancel_url"] = terms.ReturnBase + $"?product={Uri.EscapeDataString(offer.Product)}&resource={Uri.EscapeDataString(offer.Resource)}" +
-                (terms.Creator is { } title ? "&artifact=" + Uri.EscapeDataString(title.ArtifactType) : ""),
+                (terms.Creator is { } work ? "&artifact=" + Uri.EscapeDataString(work.ArtifactType) : ""),
             ["line_items[0][price_data][currency]"] = offer.Currency,
             ["line_items[0][price_data][unit_amount]"] = offer.Amount.ToString(CultureInfo.InvariantCulture),
             ["line_items[0][price_data][product_data][name]"] = offer.Label,
@@ -237,7 +232,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             fields["line_items[0][price_data][product_data][tax_code]"] = TaxCode(offer, creator);
             // The creator pays the processing fee, so nobody can choose a method that costs a multiple of a card.
             fields["allowed_payment_method_types[0]"] = "card";
-            // Creators' titles are sold in one country. With automatic tax Stripe asks for the country and the postal code anyway.
+            // Creators' work is sold in one country. With automatic tax Stripe asks for the country and the postal code anyway.
             if (!terms.AutomaticTax) fields["billing_address_collection"] = "required";
             // At most 10 of the 22 characters on a bank statement: the account's own prefix can have the other 10.
             var statement = string.Concat(offer.Product.Where(char.IsAsciiLetterOrDigit).Take(10)).ToUpperInvariant();

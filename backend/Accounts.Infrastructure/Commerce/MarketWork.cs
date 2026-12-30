@@ -16,7 +16,7 @@ public sealed partial class MarketStore
     /// <param name="DisputeDue">Until when Stripe takes an answer to the bank's dispute. Null once it has one.</param>
     /// <param name="Closing">The seller has stopped selling, and this share alone doesn't reach the payout threshold.</param>
     /// <param name="Lost">The seller's account is gone, and Stripe refused to take their share back.</param>
-    /// <param name="Withdrawn">Its title is off sale, so it can be reviewed as a permanent loss.</param>
+    /// <param name="Withdrawn">What it bought is off sale, so it can be reviewed as a permanent loss.</param>
     internal sealed record WorkPayment(int Revision, string Currency, long Gross, long Tax, long Refunded, long Disputed, long? RemedyTotal,
         long Payable, long Transferred, long WrittenOff, bool Creator, bool Review, string? Hold, bool Pending, bool Uncertain, bool Guaranteed,
         DateTimeOffset? AskedAt, DateTimeOffset? DisputeDue, WorkMovement? Movement, WorkQuestion? Question, int? ListingRevision, bool Closing, bool Lost, bool Withdrawn)
@@ -88,7 +88,7 @@ public sealed partial class MarketStore
     private static readonly JsonSerializerOptions Snake = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <param name="waiting">Only what waits for an operator, what is due first on top. Otherwise everything, the newest on top.</param>
-    /// <param name="query">An order, charge, transfer, account or event, a part of the title's name, or the product and resource of a title.</param>
+    /// <param name="query">An order, charge, transfer, account or event, a part of what the work is called, or its product and resource.</param>
     /// <param name="target">The console's ID of one record (<see cref="WorkId"/>).</param>
     internal async Task<WorkItem[]> WorkAsync(bool waiting, string query, int offset, int take, CancellationToken ct, string? target = null)
     {

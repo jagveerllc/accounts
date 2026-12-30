@@ -1,7 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import type { CreatorProgram, MarketplaceStore } from '@/core/services/marketplace-api';
 
-/** The way to being paid. Apps with creators' sales show the same steps beside the price of a title. */
+/** The way to being paid. Apps with creators' sales show the same steps beside a price. */
 const STEPS = ['Apply as a seller', 'Wait for the review', 'Set up your payouts'];
 
 /** How far somebody is who wants to sell. Gone once nothing is missing, or when selling was stopped. */

@@ -95,6 +95,10 @@ test('creator applications require a selected installation, an approved route an
     change(altered);
     assert.throws(() => configureMarketplace(files, altered), /creator/);
   }
+  const { files: chaox } = candidate('chaox');
+  assert.throws(() => configureMarketplace(chaox, { ...policy, CreatorProducts: ['chaox'] }), /marketplace\.items/);
+  chaox['catalog.json'].ProductDescriptors.chaox.marketplace = { items: [{ type: 'model', name: 'Model' }] };
+  configureMarketplace(chaox, { ...policy, CreatorProducts: ['chaox'] });
   configureMarketplace(files, { ...policy, Live: true, PublishableKey: 'pk_live_demo' });
   assert.equal(files['accounts.values.json'].config.extraAppSettings.Marketplace.Live, true);
   const pin = { Terms: policy.CreatorTerms, BasisPoints: 1000, MinimumCents: 99, MaximumCents: 19999,

@@ -21,7 +21,7 @@ public sealed partial class MarketStore
             """, ct, seller))!);
 
     /// <summary>
-    /// What a creator sold of one title, and the tips for it, over the last days (UTC) and altogether. Only totals: a creator
+    /// What a creator sold of one work, and the tips for it, over the last days (UTC) and altogether. Only totals: a creator
     /// never learns who bought or when. Another owner of the workspace gets nothing, because the money isn't theirs.
     /// </summary>
     public async Task<JsonElement> SalesAsync(string seller, string product, string resource, int days, CancellationToken ct) =>

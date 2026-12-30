@@ -35,6 +35,8 @@ public sealed record CatalogProduct(
     IReadOnlyDictionary<string, CatalogMeter> Meters)
 {
     internal ConnectorScope[]? ConnectorScopes { get; init; }
+    /// <summary>What people can sell in it. Whether they may is <c>Marketplace:CreatorProducts</c>.</summary>
+    public MarketplaceDescriptor? Marketplace { get; init; }
     public string ProductId { get; init; } = Key;
     public string? ServingFeature { get; init; }
     public bool Publishes(string tier) => ServingFeature != null &&
@@ -151,6 +153,7 @@ public sealed class ProductCatalog
         {
             ProductId = descriptor.Id,
             ConnectorScopes = descriptor.ConnectorScopes,
+            Marketplace = descriptor.Marketplace,
             ServingFeature = descriptor.ServingFeature,
             PaidFeatures = descriptor.PaidFeatures.ToHashSet(StringComparer.Ordinal),
             LimitRules = new Dictionary<string, LimitRule>(descriptor.LimitRules, StringComparer.Ordinal),

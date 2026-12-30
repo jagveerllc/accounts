@@ -52,6 +52,9 @@ export function configureMarketplace(files, policy) {
       !url.username && !url.password && !url.hash && !url.search, 'creator agreement');
     requireField(Array.isArray(products) && new Set(products).size === products.length &&
       products.every(p => id(p) && Object.hasOwn(input.instances, p)), 'creator products');
+    const { Products, ProductDescriptors } = files['catalog.json'];
+    requireField(!enabled || products.every(p => ProductDescriptors[Products[p].ProductId].marketplace),
+      'creator products: the product descriptor says what people can sell (marketplace.items)');
     if (pinned) {
       const pin = policy.ExpectedCreatorPolicy;
       fields(pin, 'Terms BasisPoints MinimumCents MaximumCents PayoutCents HoldDays RefundDays');

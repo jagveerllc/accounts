@@ -2,17 +2,17 @@ import { inject } from '@angular/core';
 import { CanActivateFn, CanMatchFn, ParamMap, Router } from '@angular/router';
 
 /**
- * Whether an address of the Marketplace names a title to buy, and no order that was made of it. An app that links to the
- * purchases names only itself (`?product=&workspace=&return=`), and with `?view=` a creator comes from a title of their own.
+ * Whether an address of the Marketplace names something to buy, and no order that was made of it. An app that links to the
+ * purchases names only itself (`?product=&workspace=&return=`), and with `?view=` a creator comes from work of their own.
  */
-export function namesTitle(query: ParamMap): boolean {
+export function namesItem(query: ParamMap): boolean {
   const other = query.has('order') || query.has('view');
   return !other && (query.has('resource') || query.has('offer'));
 }
 
-export const buysOneTitle: CanMatchFn = () => {
+export const buysOneItem: CanMatchFn = () => {
   const address = inject(Router).currentNavigation()?.extractedUrl;
-  return !!address && namesTitle(address.queryParamMap);
+  return !!address && namesItem(address.queryParamMap);
 };
 
 /**

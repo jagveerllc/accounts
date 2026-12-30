@@ -5,6 +5,7 @@ using Accounts.Application.Commerce;
 using Accounts.Application.Entitlements;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Commerce;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,7 +19,7 @@ public static class CreatorListingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
 
         // Disabling seller operations leaves the reader in place for existing licenses.
-        group.MapPost("/quote", async (QuoteRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/quote", async (CommerceQuoteRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, request.Product);
@@ -30,21 +31,22 @@ public static class CreatorListingEndpoints
                 if (string.IsNullOrWhiteSpace(subject) || subject.Length > 255)
                     throw DomainException.Invalid("validation", "Supply a valid account subject.");
                 if (!await MarketplaceEndpoints.AdmittedAsync(db, catalog, product, subject, ct))
-                    return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
+                    return Results.Ok(new CommerceQuote(false, []));
                 granted = await store.EntitledAsync(product, request.Resource, subject, ct);
-                // Nobody buys their own title. They see its price like everyone else, and no quote is made.
+                // Nobody buys their own work. They see its price like everyone else, and no quote is made.
                 if (await store.SellsAsync(product, request.Resource, subject, ct))
-                    return Results.Ok(new { granted, own = true,
-                        offers = (await store.CreatorOffersAsync(null, ct, request with { Product = product, AccountSub = null })).Select(o => o.Price) });
+                    return Results.Ok(await Quote(granted, request with { Product = product, AccountSub = null }, own: true));
             }
             else if (!catalog.Products[product].OpenToAll)
-                return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
-            var offers = await store.CreatorOffersAsync(subject, ct, request with { Product = product });
-            return Results.Ok(new { granted, offers = offers.Select(o => o.Price) });
+                return Results.Ok(new CommerceQuote(false, []));
+            return Results.Ok(await Quote(granted, request with { Product = product }));
+
+            async Task<CommerceQuote> Quote(bool granted, CommerceQuoteRequest asked, bool own = false) =>
+                new(granted, (await store.CreatorOffersAsync(asked.AccountSub, ct, asked)).Select(offer => offer.Price).ToList(), own);
         });
 
         // What was sold stays theirs to see after new sales are closed.
-        group.MapPost("/sales", async (SalesRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/sales", async (CommerceSalesRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, request.Product);
@@ -55,15 +57,15 @@ public static class CreatorListingEndpoints
         });
 
         if (!enabled) return;
-        group.MapPost("/listings/status", (ListingRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/listings/status", (CommerceListingRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
             Listing(request, false, http, clients, db, catalog, store, ct));
 
-        group.MapPost("/listings", (ListingRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/listings", (CommerceListingRequest request, HttpContext http, AppClients clients,
             IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct) =>
             Listing(request, true, http, clients, db, catalog, store, ct));
 
-        group.MapPost("/listings/withdraw", async (WithdrawalRequest request, HttpContext http, AppClients clients,
+        group.MapPost("/listings/withdraw", async (CommerceWithdrawal request, HttpContext http, AppClients clients,
             MarketStore store, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, request.Product);
@@ -72,7 +74,7 @@ public static class CreatorListingEndpoints
         });
     }
 
-    private static async Task<IResult> Listing(ListingRequest request, bool write, HttpContext http, AppClients clients,
+    private static async Task<IResult> Listing(CommerceListingRequest request, bool write, HttpContext http, AppClients clients,
         IAccountsDbContext db, ProductCatalog catalog, MarketStore store, CancellationToken ct)
     {
         var product = clients.Product(http.User, request.Product);

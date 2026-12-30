@@ -29,6 +29,13 @@ export interface ProductInfo {
   appUrl: string | null;
   /** The product's website in this environment (App:ProductLinks), or null. */
   siteUrl: string | null;
+  /** What people sell in the product, if they can. */
+  marketplace?: {
+    /** The app's page to sell something, or null where creators can't. */
+    sellAt: string | null;
+    /** `page` is the app's page of one, with `{id}` for its ID. */
+    items: { type: string; name: string; page: string | null }[];
+  };
 }
 
 export type AppConfig = PlatformConfig<Settings>;

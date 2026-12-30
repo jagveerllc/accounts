@@ -116,7 +116,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
             request.Headers.GetValues("X-Delivery-Key").Single() == new string('k', 32))
         {
             var body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
-            if (body.Str("product") != "ayrport" || string.IsNullOrEmpty(body.Str("subject")) ||
+            if (body.Str("product") is not ("ayrport" or "chaox") || string.IsNullOrEmpty(body.Str("subject")) ||
                 string.IsNullOrEmpty(body.Str("resource")) || string.IsNullOrEmpty(body.Str("version")))
                 throw new InvalidOperationException("Missing delivery context.");
             var answer = new HttpResponseMessage(CanDeliver ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);

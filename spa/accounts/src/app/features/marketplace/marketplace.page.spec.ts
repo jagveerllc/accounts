@@ -98,7 +98,18 @@ function setup(
         billing: true,
         marketplaceDelegated,
         supportOrigin,
-        products: [testProduct('ayrport', 'Ayrport', { appUrl: 'https://read.example.org/' })],
+        products: [
+          testProduct('ayrport', 'Ayrport', {
+            appUrl: 'https://read.example.org/',
+            marketplace: {
+              sellAt: '/studio',
+              items: [
+                { type: 'story', name: 'Story', page: '/stories/{id}' },
+                { type: 'poem', name: 'Poem', page: '/poetry/{id}' },
+              ],
+            },
+          }),
+        ],
       }),
       {
         provide: ActivatedRoute,
@@ -185,7 +196,7 @@ it('shows exactly the offer of a link, and none while buying is paused', async (
   // Nothing else is on the page then.
   expect(el.querySelector('nav')).toBeNull();
   expect(el.querySelector('h1')!.textContent).toBe('Marketplace');
-  expect(el.querySelector('#titles')).toBeNull();
+  expect(el.querySelector('#one-time')).toBeNull();
   const old = page.offers()[0];
   query.next(convertToParamMap({ offer: ['tip', 'read'] }));
   expect(page.offers()).toHaveLength(0);
@@ -207,12 +218,12 @@ it('keeps what was bought and what was sold apart', async () => {
   expect(el.querySelectorAll('app-purchase-card')).toHaveLength(1);
   // People look for a plan's invoices here too.
   expect(el.querySelector('a[href="/w/ada/billing"]')!.textContent).toBe('Billing');
-  // An app that leads here names itself, which is no title to buy.
+  // An app that leads here names itself, which is nothing to buy.
   query.next(convertToParamMap({ product: 'ayrport', workspace: 'ws_ada' }));
   expect(el.querySelectorAll('app-purchase-card')).toHaveLength(1);
 });
 
-it('offers what the operator sells beside the purchases, not the prices of titles seen in an app', async () => {
+it('offers what the operator sells beside the purchases, not the prices of what somebody saw in an app', async () => {
   const { page, el, ready } = setup();
   await ready({ offers: [offer, listed], acceptOrders: false });
   expect(page.offers().map((x) => x.id)).toEqual(['read']);
@@ -680,6 +691,15 @@ const sold = {
   release_at: '2027-01-02T18:20:04Z',
 };
 
+it('leads a creator to every app in which people can sell', async () => {
+  const { el, ready } = sellerPage('application');
+  await ready({ creatorProgram: approved, creator: true, payoutStatus: 'ready' });
+  const apps = [...el.querySelectorAll<HTMLAnchorElement>('app-creator-application a.btn')];
+  expect(apps.map((a) => [a.textContent, a.href])).toEqual([
+    ['Open Ayrport', 'https://read.example.org/studio'],
+  ]);
+});
+
 it('shows a creator their sales by month', async () => {
   const { el, ready, http, settle } = sellerPage('sales');
   await ready({
@@ -739,7 +759,7 @@ it('offers revised applications after a decline or stale terms, never after a su
   expect(el.textContent).toContain('Set up payouts');
 });
 
-it('sends the buyer of a price that is no longer current back to the title', async () => {
+it('sends the buyer of a price that is no longer current back to the app', async () => {
   const resource = 'title-' + purchase.id.replaceAll('-', '');
   const { page, ready, http, el, query, redirect, settle } = setup({
     product: 'ayrport',
@@ -749,12 +769,12 @@ it('sends the buyer of a price that is no longer current back to the title', asy
   const expected = 'https://read.example.org/stories/' + purchase.id;
   const back = () =>
     [...el.querySelectorAll<HTMLAnchorElement>('a.btn')].find(
-      (a) => a.textContent!.trim() === 'Back to the title'
+      (a) => a.textContent!.trim() === 'Back to Ayrport'
     )?.href;
   await ready({ offers: [] });
   expect(back()).toBe(expected);
   query.next(convertToParamMap({ product: 'ayrport', resource, artifact: '//other.example.org' }));
-  expect(page.title()).toBeNull();
+  expect(page.page()).toBeNull();
   query.next(convertToParamMap({ product: 'ayrport', resource, artifact: 'story' }));
   for (const kind of ['tip', 'sale']) {
     void page.refresh();
@@ -777,7 +797,7 @@ it('sends the buyer of a price that is no longer current back to the title', asy
   expect(redirect).not.toHaveBeenCalled();
 });
 
-it('says that a title is theirs already instead of offering nothing', async () => {
+it('says that something is theirs already instead of offering nothing', async () => {
   const resource = 'title-' + purchase.id.replaceAll('-', '');
   const { ready, el } = setup({ product: 'ayrport', resource });
   const book = { ...purchase, kind: 'sale', label: 'Midnight', product: 'ayrport', resource };
@@ -820,7 +840,7 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2.' + listed.termsVersion);
 });
 
-it('opens active titles and adds older purchases to the same list', async () => {
+it('opens what is still theirs and adds older purchases to the same list', async () => {
   const { page, el, ready, http, click, buttons } = setup();
   const book = {
     ...purchase,

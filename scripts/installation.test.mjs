@@ -577,6 +577,23 @@ test('deployment profiles are data, cannot override bundled IDs or inject settin
   }
 });
 
+test('a new product can say what people sell in it', () => {
+  const profiles = read('profiles.example.json');
+  const print = { type: 'print', name: 'Print', page: '/prints/{id}/view', taxCode: 'txcd_10501000' };
+  const render = marketplace => {
+    profiles.atelier.descriptor.marketplace = marketplace;
+    return build(pair('atelier'), profiles)['catalog.json'].ProductDescriptors.atelier.marketplace;
+  };
+  const sold = { sellAt: '/studio/new', items: [print, { type: 'etching', name: 'Etching' }] };
+  assert.deepEqual(render(sold), sold);
+  for (const wrong of [
+    null, {}, { items: [] }, { ...sold, fee: 1 }, { ...sold, sellAt: 'https://elsewhere.example' }, { ...sold, sellAt: '//elsewhere.example' },
+    { items: [print, print] }, { items: [{ type: 'print' }] }, { items: [{ ...print, type: 'A print' }] }, { items: [{ ...print, name: ' ' }] },
+    { items: [{ ...print, page: '/prints' }] }, { items: [{ ...print, page: '/prints/{id}/{id}' }] }, { items: [{ ...print, page: '//x/{id}' }] },
+    { items: [{ ...print, taxCode: '10501000' }] }, { items: [{ ...print, price: 1 }] },
+  ]) assert.throws(() => render(wrong), /Invalid deployment/, JSON.stringify(wrong));
+});
+
 test('a seventh product renders two isolated bindings alongside the originals', t => {
   const input = pair('atelier');
   input.instances['gallery-two'] = input.instances.second;

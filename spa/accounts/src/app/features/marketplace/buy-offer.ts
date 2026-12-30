@@ -2,7 +2,7 @@ import { Component, computed, inject, input, linkedSignal, output } from '@angul
 import { formatMoney } from '@jagveerllc/platform/i18n';
 import { APP_CONFIG } from '@/core/config/app-config';
 import type { MarketplaceOffer } from '@/core/services/marketplace-api';
-import { describeTitle } from './titles';
+import { describeItem } from './items';
 
 /** One thing to buy, or a tip to leave: its price, what the buyer agrees to and the button that leads to Stripe. */
 @Component({
@@ -97,7 +97,7 @@ export class BuyOffer {
   protected readonly money = formatMoney;
   protected readonly about = computed(() => {
     const { product, artifactType } = this.offer();
-    return describeTitle(this.config.settings.products, product, artifactType);
+    return describeItem(this.config.settings.products, product, artifactType);
   });
   // A yes counts for exactly the price and terms on the screen.
   protected readonly licensed = linkedSignal({ source: this.offer, computation: () => false });

@@ -1,5 +1,6 @@
 using Accounts.Application.Commerce;
 using Accounts.Domain.Common;
+using Jagveer.Platform.Contracts.Accounts;
 
 namespace Accounts.Infrastructure.Commerce;
 
@@ -51,7 +52,7 @@ public sealed partial class MarketStore
         return new(_policy.CreatorTerms,_policy.CreatorTermsUrl,policy,application);
     }
 
-    /// <summary>What this person still has to do before their titles can be sold.</summary>
+    /// <summary>What this person still has to do before their work can be sold.</summary>
     public async Task<string> SellerStepAsync(string accountId, string subject, CancellationToken ct)
     {
         if (!await SellerApprovedAsync(accountId,ct))

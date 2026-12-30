@@ -1,5 +1,3 @@
-using AccessRequest = Jagveer.Platform.Contracts.Accounts.CommerceAccessRequest;
-using CommerceOffer = Jagveer.Platform.Contracts.Accounts.CommerceOffer;
 using OrderList = Accounts.Infrastructure.Commerce.MarketStore.OrderList;
 using Accounts.Api.Auth;
 using Accounts.Application.Abstractions;
@@ -16,6 +14,7 @@ using Accounts.Application.WorkspaceService;
 using Accounts.Domain.Common;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Stripe;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
@@ -25,8 +24,6 @@ namespace Accounts.Api.Endpoints;
 public sealed record CreatorEnrollment(string Country);
 public sealed record Purchase(string Offer, int Revision, Guid Attempt, string? TermsVersion = null,
     bool Adult = false, string? Country = null);
-/// <param name="AccountSub">Whose purchases of the product to name.</param>
-public sealed record OwnedRequest(string? AccountSub, string? Product);
 public sealed record OrderSupportRequest(string? Reason, string? Message, int Revision);
 public sealed record ResolveRefundRequest(string? Reason);
 public sealed record ConfirmMovement(string? ProviderId);
@@ -74,7 +71,7 @@ public static class MarketplaceEndpoints
                     (o.CanEnroll(sub,r.CreatorCountry) || approvedSeller && r.CreatorCountry=="US"))
                     .Select(r => r.CreatorCountry).Distinct().Order(),
                 offers = o.Offers.Where(kv => store.CanSell(kv.Value) && kv.Value.CreatorSub!=sub &&
-                    (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new MarketplacePrice(
+                    (allowed == null || allowed.Contains(kv.Value.Product))).Select(kv => new CommerceQuotedOffer(
                         kv.Key, kv.Value.Label, kv.Value.Product, kv.Value.Resource, kv.Value.Kind,
                         kv.Value.Amount, kv.Value.Currency, kv.Value.Revision, o.Fee(kv.Value).Fee(kv.Value.Amount)))
                     .Concat(creatorOffers.Where(q => allowed == null || allowed.Contains(q.Price.Product)).Select(q => q.Price)),
@@ -155,7 +152,7 @@ public static class MarketplaceEndpoints
             return Results.Ok(new { cancelAtPeriodEnd = true });
         });
         if (!delegated) MapOperator(signed.MapGroup("/operator").AddEndpointFilter(OperatorOnly));
-        app.MapPost("/v1/commerce/access", async (AccessRequest body,HttpContext http,MarketStore store,
+        app.MapPost("/v1/commerce/access", async (CommerceAccessRequest body,HttpContext http,MarketStore store,
             AppClients clients, IAccountsDbContext db, ProductCatalog catalog, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, body.Product);
@@ -167,7 +164,7 @@ public static class MarketplaceEndpoints
         }).RequireAuthorization(AuthenticationSetup.AppServicePolicy)
             .WithMetadata(new RequestSizeLimitAttribute(4096)).WithTags("Marketplace");
         // What a product shows a person as theirs. It asks for access again before it opens one of them.
-        app.MapPost("/v1/commerce/purchases", async (OwnedRequest body, HttpContext http, MarketStore store,
+        app.MapPost("/v1/commerce/purchases", async (CommercePurchasesRequest body, HttpContext http, MarketStore store,
             AppClients clients, IAccountsDbContext db, ProductCatalog catalog, CancellationToken ct) =>
         {
             var product = clients.Product(http.User, body.Product);

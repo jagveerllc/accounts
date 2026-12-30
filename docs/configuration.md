@@ -374,6 +374,9 @@ Here is an example catalog for a single fictional app that serves exhibitions.
   A prerequisite or `servingFeature` must be available independently of payment.
 - `servingFeature` enables the [serving API](api.md#entitlement-api-v1entitlements) and its loss feed.
   Keep this feature stable across releases to preserve the meaning of existing grants and deadlines.
+- `marketplace` says what people can sell in the app, once the installation turns that on for an instance
+  (`Marketplace:CreatorProducts`): the types of work with their names, pages and tax codes, and the page to sell one
+  ([creator listings](creator-listings.md#give-an-app-a-marketplace)).
 - `meterUnits` can pin each meter's unit. The descriptor qualifies a meter with the product ID, and its
   instance's rate card uses the instance ID. In this example the service client is `hall-service`
   and the rate card key is `hall.print`. Adding a descriptor alone creates no credentials, prices or grants.

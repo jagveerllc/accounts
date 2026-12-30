@@ -102,8 +102,9 @@ public sealed class ContractTests
         await Play("bug-reports");
         await Play("bug-report");
 
-        // ConnectorTests plays the one after a connection, and PostgresMarketplaceTests the two of the marketplace.
-        played.Should().BeEquivalentTo(ContractExamples.Calls.EnumerateObject().Select(call => call.Name).Except(["connection", "access", "offers"]));
+        // ConnectorTests plays the one after a connection, and PostgresMarketplaceTests those of the marketplace.
+        played.Should().BeEquivalentTo(ContractExamples.Calls.EnumerateObject().Where(call => !call.Value.Str("request").Contains("v1/commerce/"))
+            .Select(call => call.Name).Except(["connection"]));
     }
 
     [Fact]

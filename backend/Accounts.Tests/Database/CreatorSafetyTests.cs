@@ -5,6 +5,7 @@ using Accounts.Application.Commerce;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Stripe;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Accounts.Tests.Database;
@@ -329,7 +330,7 @@ public partial class PostgresMarketplaceTests
         var seller = new TestUser(setup.Factory, "Applicant");
         await CreatorTest.Enroll(setup, seller);
         var live = await PublishWork(setup, client, Work(await seller.PersonalIdAsync(), seller.Sub));
-        var own = await client.PostJsonAsync(Quote, new QuoteRequest(live.Product, live.Resource, live.Version, seller.Sub), HttpStatusCode.OK);
+        var own = await client.PostJsonAsync(Quote, new CommerceQuoteRequest(live.Product, live.Resource, live.Version, seller.Sub), HttpStatusCode.OK);
         Assert.True(own.GetProperty("own").GetBoolean());
         Assert.Equal(2000, own.GetProperty("offers").EnumerateArray().Single().GetProperty("amount").GetInt32());
         Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM market_quotes"));

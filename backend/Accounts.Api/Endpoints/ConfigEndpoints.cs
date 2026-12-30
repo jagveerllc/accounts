@@ -97,7 +97,12 @@ public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
         var unlisted = catalog.Products.Values.Where(p => !p.Listed).Select(p => Links(p.Key)?.AppUrl?.TrimEnd('/'));
         return new(
             catalog.Products.Values.Where(p => p.Listed).Select(p => new PublicProduct(
-                p.Key, p.ProductId, p.Name, AppOptions.Link(Links(p.Key)?.AppUrl), AppOptions.Link(Links(p.Key)?.SiteUrl))).ToList(),
+                p.Key, p.ProductId, p.Name, AppOptions.Link(Links(p.Key)?.AppUrl), AppOptions.Link(Links(p.Key)?.SiteUrl))
+            {
+                Marketplace = marketplace.Enabled && p.Marketplace is { } sold ? new(
+                    marketplace.CreatorMarketplace && marketplace.CreatorProducts.Contains(p.Key) ? sold.SellAt : null,
+                    [.. sold.Items.Select(item => new PublicItem(item.Type, item.Name, item.Page))]) : null
+            }).ToList(),
             app.NormalizedReturnUrlOrigins().Except(unlisted.OfType<string>(), StringComparer.OrdinalIgnoreCase).ToList(),
             billing.Enabled, marketplace.Enabled, connectors.Enabled, signIn.LinkedAccounts, app.IsDevelopment);
     }
@@ -105,4 +110,15 @@ public sealed record PublicSettings(IReadOnlyList<PublicProduct> Products,
 
 /// <param name="AppUrl">The product's app in this environment (<c>App:ProductLinks:&lt;key&gt;:AppUrl</c>), or null.</param>
 /// <param name="SiteUrl">The product's website in this environment (<c>App:ProductLinks:&lt;key&gt;:SiteUrl</c>), or null.</param>
-public sealed record PublicProduct(string Key, string ProductId, string Name, string? AppUrl, string? SiteUrl);
+public sealed record PublicProduct(string Key, string ProductId, string Name, string? AppUrl, string? SiteUrl)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PublicMarketplace? Marketplace { get; init; }
+}
+
+/// <summary>What people sell in a product, for the names of what somebody bought and the way back to it.</summary>
+/// <param name="SellAt">The product's page to sell something, while creators can.</param>
+public sealed record PublicMarketplace(string? SellAt, IReadOnlyList<PublicItem> Items);
+
+/// <param name="Page">The product's page of one, with <c>{id}</c> where its ID goes.</param>
+public sealed record PublicItem(string Type, string Name, string? Page);

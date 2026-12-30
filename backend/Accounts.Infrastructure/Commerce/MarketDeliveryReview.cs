@@ -6,7 +6,7 @@ namespace Accounts.Infrastructure.Commerce;
 public sealed partial class MarketStore
 {
     /// <summary>
-    /// Holds a payment whose title is gone for good, for an operator to refund or continue. That it is off sale alone is no evidence.
+    /// Holds a payment for something that is gone for good, for an operator to refund or continue. That it is off sale alone is no evidence.
     /// </summary>
     internal async Task ReviewLoss(string actor, WorkItem item, string evidence, MarketplaceStripe stripe, CancellationToken ct)
     {

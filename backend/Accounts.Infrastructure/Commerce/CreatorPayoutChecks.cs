@@ -5,7 +5,7 @@ using Accounts.Infrastructure.Stripe;
 namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>
-/// Read-only payout checks for creator offers and seller guidance. A page can request many titles from the same creator at
+/// Read-only payout checks for creator offers and seller guidance. A page can request many prices from the same creator at
 /// once, so ongoing reads are shared. An offer that is only shown may rely on an answer of the last minute: without that, every
 /// page view would ask Stripe twice. The seller's own status and checkout always ask Stripe.
 /// </summary>

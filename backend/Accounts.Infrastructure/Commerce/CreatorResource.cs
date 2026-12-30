@@ -5,6 +5,7 @@ using Accounts.Application.Commerce;
 using Accounts.Application.Common;
 using Accounts.Domain.Entitlements;
 using Accounts.Infrastructure.Persistence;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -12,7 +13,7 @@ namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>Who may sell and gets paid, what is on sale and at which price, and the terms for all of it.</summary>
 public sealed class CreatorResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
-    IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices, CreatorPayoutChecks payouts)
+    IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices, CreatorPayoutChecks payouts, ProductCatalog catalog)
     : ReviewedResource(db, administration, clock, Definition)
 {
     internal static AdminAction Response(string id, string label, string? kind = null) =>
@@ -156,8 +157,8 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" when eligible => ["restore"],
                 _ => []
             };
-            var type = char.ToUpperInvariant(l.Artifact[0]) + l.Artifact[1..];
-            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),l.Kind == "tip" ? "Tips for a " + l.Artifact : type,l.Label,l.State switch
+            var type = ItemOf(l)?.Name ?? l.Artifact;
+            rows.Add(Row("offer-"+l.Id,CatalogProposal.Digest(l),l.Kind == "tip" ? "Tips: " + type : type,l.Label,l.State switch
                 {
                     "pending" => eligible ? Waiting : l.Enrolling ? "Waiting for the seller to set up their payouts" : NotReady,
                     "active" => eligible ? OnSale : "Approved, but not on sale. " + NotReady,
@@ -199,18 +200,12 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
 
     private sealed record Payee(string Owner, string Stripe);
 
-    /// <summary>Where the reviewer sees the title: once the creator has published it, with what is free of it.</summary>
-    private string? Page(Listing listing)
-    {
-        var path = listing.Artifact switch
-        {
-            "game" => "games", "story" => "stories", "track" => "music", "image" => "graphics", "poem" => "poetry", _ => null
-        };
-        return path != null && listing.Resource.StartsWith("title-",StringComparison.Ordinal) &&
-            Guid.TryParseExact(listing.Resource.AsSpan(6),"N",out var title) &&
-            AppOptions.Link(app.Value.ProductLinks.GetValueOrDefault(listing.Product)?.AppUrl) is { } origin
-            ? new Uri(new Uri(origin),$"/{path}/{title:D}").AbsoluteUri : null;
-    }
+    private MarketplaceItem? ItemOf(Listing listing) => catalog.FindProduct(listing.Product)?.Marketplace?.Find(listing.Artifact);
+
+    /// <summary>Where the reviewer sees the work: once the creator has published it, with what is free of it.</summary>
+    private string? Page(Listing listing) =>
+        AppOptions.Link(app.Value.ProductLinks.GetValueOrDefault(listing.Product)?.AppUrl) is { } origin
+            ? ItemOf(listing)?.PageOf(listing.Resource,new Uri(origin))?.AbsoluteUri : null;
 
     private CreatorPolicy Edit(CreatorPolicy policy, string action, string? value)
     {
@@ -327,7 +322,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "return" => what + (listing.Kind == "tip" ? " need changes" : " needs changes before it can be sold"),
                 _ => what + (listing.Kind == "tip" ? " are paused" : " was taken off sale")
             },state != "active" ? request.Value : listing.Kind == "tip" ? "People can leave one as soon as your payouts are set up." :
-                "People can buy it as soon as your payouts are set up. If this was a new release of a title you already sell, publish that release in your studio first.",
+                "People can buy it as soon as your payouts are set up. If this was a new version of something you already sell, publish that version first.",
                 "Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         if (affected != 1) throw Stale();

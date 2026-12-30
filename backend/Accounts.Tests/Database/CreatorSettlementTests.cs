@@ -3,6 +3,7 @@ using System.Text.Json;
 using Accounts.Application.Administration;
 using Accounts.Application.Commerce;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Xunit;
 
 namespace Accounts.Tests.Database;
@@ -86,7 +87,7 @@ public partial class PostgresMarketplaceTests
         Assert.Single(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
     }
 
-    private static async Task<(TestUser Seller, TestUser Buyer, QuoteRequest Request)> PayCreator(
+    private static async Task<(TestUser Seller, TestUser Buyer, CommerceQuoteRequest Request)> PayCreator(
         BillingSetup setup, MarketplaceStub stub, HttpClient client)
     {
         var seller = new TestUser(setup.Factory,"Applicant");
@@ -94,7 +95,7 @@ public partial class PostgresMarketplaceTests
         var work = await PublishWork(setup,client,Work(await seller.PersonalIdAsync(),seller.Sub));
         var buyer = new TestUser(setup.Factory,"Reader");
         await buyer.MeAsync();
-        var request = new QuoteRequest(work.Product,work.Resource,work.Version,buyer.Sub);
+        var request = new CommerceQuoteRequest(work.Product,work.Resource,work.Version,buyer.Sub);
         var price = (await client.PostJsonAsync(Quote,request,HttpStatusCode.OK)).GetProperty("offers").EnumerateArray().Single();
         await buyer.Client.PostJsonAsync(Market+"/checkout",new
         {

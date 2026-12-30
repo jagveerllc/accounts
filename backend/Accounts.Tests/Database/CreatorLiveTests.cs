@@ -7,6 +7,7 @@ using Accounts.Application.Email;
 using Accounts.Infrastructure.Persistence;
 using Accounts.StripeBootstrap;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -81,7 +82,7 @@ public partial class PostgresMarketplaceTests
         Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/statement")).EnumerateArray());
 
         // The product shows the seller what this title earned: totals, for the period and altogether.
-        var ask = new SalesRequest("ayrport", request.Resource, seller.Sub, await seller.PersonalIdAsync(), 7);
+        var ask = new CommerceSalesRequest("ayrport", request.Resource, seller.Sub, await seller.PersonalIdAsync(), 7);
         async Task Sold(int count, int returned, int share, int recent)
         {
             var sales = (await client.PostJsonAsync("/v1/commerce/sales", ask, HttpStatusCode.OK)).GetProperty("sales").EnumerateArray().Single();

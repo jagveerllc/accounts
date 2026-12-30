@@ -75,7 +75,7 @@ Who may do what follows saas-design.md 12.4. People who aren't members of a work
 
 | Method and path | Who | Result |
 |---|---|---|
-| `GET /api/config` | anyone | What the account center needs to start, in the shape every app has: `app` (`name`, `version`), `signIn` (`authority`, `clientId`), `account` (this service's own address), `customization` (the installation's name, links, branding and navigation, [configuration.md](configuration.md#your-installation)), `bugReports` (people can report a bug) and `settings`: `products` (`key`, `productId`, `name`, `appUrl`, `siteUrl`; both addresses from `App:ProductLinks`, or null), `returnUrlOrigins`, and what is on: `billing`, `marketplace`, `connectors`, `linkedAccounts`, `devCredit`. |
+| `GET /api/config` | anyone | What the account center needs to start, in the shape every app has: `app` (`name`, `version`), `signIn` (`authority`, `clientId`), `account` (this service's own address), `customization` (the installation's name, links, branding and navigation, [configuration.md](configuration.md#your-installation)), `bugReports` (people can report a bug) and `settings`: `products` (`key`, `productId`, `name`, `appUrl`, `siteUrl`; both addresses from `App:ProductLinks`, or null; with the marketplace on also `marketplace`, where the product's descriptor has it: `items` with their `type`, `name` and `page`, and `sellAt` while creators can sell in it), `returnUrlOrigins`, and what is on: `billing`, `marketplace`, `connectors`, `linkedAccounts`, `devCredit`. |
 | `GET /api/me` | signed in | The account (`id`, `sub`, `email`, `emailVerified`, `name`, `username`), its `handle` (null until they have chosen one), its `workspaces`, `operator` (one of `Operator:Subjects`) and `appAccess` (the person has something to do on the App access page: an app isn't listed or open to everyone, or they are one of its operators). |
 | `GET /api/me/apps` | signed in | `{instances: [{id, productId, name, appUrl, allowedReturnOrigin}]}`: the apps the person can use, unlisted ones included, for the Apps menu and the way back. |
 | `GET /api/me/instance-access`, `POST /api/me/instance-requests` | signed in | The person's roles in each app, and asking for access to one ([instances.md](instances.md#who-gets-in)). |
@@ -240,7 +240,7 @@ Apps can link to `/`, `/plans`, `/billing`, `/usage`, `/members` or `/teams/new`
   the selected workspace. `/profile` is what everyone sees of them, and `/account/connections` the assistants they connected.
 - `/marketplace` lists what the person bought from creators, and `/marketplace/selling` is a seller's page
   (`?view=sales|payouts|account|tax|application`). `/marketplace?view=…` leads there too. With `resource` or `offer`,
-  `/marketplace` offers that one title and nothing else ([creator listings](creator-listings.md)).
+  `/marketplace` offers that one thing and nothing else ([creator listings](creator-listings.md)).
 - `/welcome?product=&return=` is where a person chooses their handle. An app sends someone there who wants to publish, follow
   or comment and has none yet. "Continue" leads back to `return`, if its origin is allowed. With a handle, the page only
   says which one it is. Someone who opens the account center itself without a handle is sent there too, from every page
@@ -359,7 +359,7 @@ Products ask `POST /v1/commerce/access` `{accountSub, product, resource}` with t
 `POST /v1/commerce/purchases` `{accountSub, product}` answers `{resources: [...]}`: every resource of the product that `access` grants the person
 now, for a list of what they bought. The latest purchase comes first, and there are at most 500. It doesn't open a checkout either.
 
-`POST /v1/commerce/sales` `{accountSub, workspaceId, product, resource, days}` answers what a creator sold of one title and the tips
+`POST /v1/commerce/sales` `{accountSub, workspaceId, product, resource, days}` answers what a creator sold of one work and the tips
 for it, for the product to show next to its statistics: `{sales: [{kind, currency, period, allTime}]}`, both `{count, returned, net,
 share}`. `count` is payments and `returned` how many of them went back, wholly or in part. `net` is before tax and `share` what the
 creator gets, both as in the statement above. `period` is the last `days` UTC days, 1 to 366 (30 without it). It never says who bought or

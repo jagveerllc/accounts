@@ -188,6 +188,9 @@ public sealed class MarketplaceOptionsValidator(IOptions<BillingOptions> billing
         var failures = options.Problems().ToList();
         if (options.CreatorMarketplace && options.CreatorProducts.Any(p => !catalog.Products.ContainsKey(p)))
             failures.Add("The creator marketplace must use installed product instances.");
+        failures.AddRange(options.CreatorMarketplace ? options.CreatorProducts
+            .Where(p => catalog.Products.TryGetValue(p, out var product) && product.Marketplace == null)
+            .Select(p => $"Marketplace:CreatorProducts has {p}, whose product descriptor doesn't say what people can sell in it (marketplace.items).") : []);
         if (!billing.Value.Enabled)
             failures.Add("Marketplace:Enabled needs Billing:Provider=stripe.");
         if (catalog.InstallationId != null && catalog.InstallationId != options.InstallationId)

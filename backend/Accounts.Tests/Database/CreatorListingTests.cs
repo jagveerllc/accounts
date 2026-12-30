@@ -9,6 +9,7 @@ using Accounts.Domain.Entitlements;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Infrastructure.Persistence;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Accounts.Tests.Database;
@@ -17,9 +18,11 @@ public partial class PostgresMarketplaceTests
 {
     private const string Listings = "/v1/commerce/listings";
     private const string Quote = "/v1/commerce/quote";
-    private static ListingRequest Work(string workspace, string subject, string kind = "sale", string type = "story") =>
-        new("ayrport", $"title-{Guid.NewGuid():N}", kind, subject, workspace, Guid.NewGuid().ToString(),
-            "offer", "A winter tale", type, 2000, PolicyRevision: 1);
+    private static CommerceListingRequest Work(string workspace, string subject, string kind = "sale", string type = "story") =>
+        new($"title-{Guid.NewGuid():N}", kind, subject, workspace, Guid.NewGuid().ToString())
+        {
+            Product = "ayrport", Action = "offer", Label = "A winter tale", ArtifactType = type, Amount = 2000, PolicyRevision = 1
+        };
 
     [PostgresFact]
     public async Task CreatorListing_withdrawal_blocks_an_inflight_offer_and_keeps_what_a_review_approved()
@@ -31,10 +34,10 @@ public partial class PostgresMarketplaceTests
         var seller = new TestUser(setup.Factory, "Applicant");
         await CreatorTest.Enroll(setup, seller);
         var work = Work(await seller.PersonalIdAsync(), seller.Sub) with { Rating = "general" };
-        async Task Offer(ListingRequest offer, int revision, string state) => Assert.Equal(state,
+        async Task Offer(CommerceListingRequest offer, int revision, string state) => Assert.Equal(state,
             (await client.PostJsonAsync(Listings, offer with { Revision = revision }, HttpStatusCode.OK)).Str("state"));
         async Task Withdraw(Guid receipt) => await client.PostJsonAsync(Listings + "/withdraw",
-            new WithdrawalRequest(work.Product, work.Resource, work.Version, receipt), HttpStatusCode.OK);
+            new CommerceWithdrawal(work.Product, work.Resource, work.Version, receipt), HttpStatusCode.OK);
 
         // Taken back before a review, it leaves the queue and needs one when it returns.
         await Offer(work, 0, "pending");
@@ -94,7 +97,7 @@ public partial class PostgresMarketplaceTests
         await Step("attention");
     }
 
-    private static async Task<ListingRequest> PublishWork(BillingSetup setup, HttpClient client, ListingRequest work)
+    private static async Task<CommerceListingRequest> PublishWork(BillingSetup setup, HttpClient client, CommerceListingRequest work)
     {
         var submitted = await client.PostJsonAsync(Listings, work, HttpStatusCode.OK);
         Assert.Equal("pending", submitted.Str("state"));
@@ -169,8 +172,8 @@ public partial class PostgresMarketplaceTests
         var live = await PublishWork(setup, service, work);
         var buyer = new TestUser(setup.Factory, "Reader");
         await buyer.MeAsync();
-        var request = new QuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
-        async Task<JsonElement> Read(QuoteRequest body) => await service.PostJsonAsync(Quote, body, HttpStatusCode.OK);
+        var request = new CommerceQuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
+        async Task<JsonElement> Read(CommerceQuoteRequest body) => await service.PostJsonAsync(Quote, body, HttpStatusCode.OK);
         object Body(JsonElement price) => new
         {
             offer = price.Str("id"), revision = price.GetProperty("revision").GetInt32(),
@@ -244,7 +247,7 @@ public partial class PostgresMarketplaceTests
         Assert.Empty(owned.GetProperty("offers").EnumerateArray());
         await service.PostJsonAsync(Listings, live with { Revision = 3, Amount = 2000 }, HttpStatusCode.OK);
         await service.PostJsonAsync(Listings, change with { Revision = 4, Amount = 2700 }, HttpStatusCode.OK);
-        var withdrawal = new WithdrawalRequest(request.Product, request.Resource, request.Version, Guid.NewGuid());
+        var withdrawal = new CommerceWithdrawal(request.Product, request.Resource, request.Version, Guid.NewGuid());
         await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
         await service.PostJsonAsync(Listings + "/withdraw", withdrawal, HttpStatusCode.OK);
         Assert.Equal(6, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
@@ -289,7 +292,7 @@ public partial class PostgresMarketplaceTests
         var tip = await PublishWork(setup, service, Work(await creator.PersonalIdAsync(), creator.Sub, "tip", "track"));
         var buyer = new TestUser(setup.Factory, "Listener");
         await buyer.MeAsync();
-        var request = new QuoteRequest(tip.Product, tip.Resource, tip.Version, buyer.Sub);
+        var request = new CommerceQuoteRequest(tip.Product, tip.Resource, tip.Version, buyer.Sub);
         var price = (await service.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray().Single();
         Assert.Equal("tip", price.Str("kind"));
         await buyer.Client.PostJsonAsync(Market + "/checkout", new
@@ -344,9 +347,9 @@ public partial class PostgresMarketplaceTests
         return true;
     });
 
-    private static async Task<object> SelectCreatorOffer(HttpClient service, ListingRequest work, TestUser buyer, Guid attempt)
+    private static async Task<object> SelectCreatorOffer(HttpClient service, CommerceListingRequest work, TestUser buyer, Guid attempt)
     {
-        var request = new QuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
+        var request = new CommerceQuoteRequest(work.Product, work.Resource, work.Version, buyer.Sub);
         var quote = await service.PostJsonAsync(Quote, request, HttpStatusCode.OK);
         var price = Assert.Single(quote.GetProperty("offers").EnumerateArray());
         return new
@@ -371,7 +374,7 @@ public partial class PostgresMarketplaceTests
         var personal = await buyer.PersonalIdAsync();
         var sellerId = await creator.AccountIdAsync();
         var buyerId = await buyer.AccountIdAsync();
-        var request = new QuoteRequest(live.Product, live.Resource, live.Version, buyer.Sub);
+        var request = new CommerceQuoteRequest(live.Product, live.Resource, live.Version, buyer.Sub);
         var checkout = await SelectCreatorOffer(service, live, buyer, stub.Order);
         int revision = 0;
         Task Limit(string account, string workspace, string? role = null) => setup.Factory.WithScopeAsync(async sp =>

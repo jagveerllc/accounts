@@ -2,6 +2,7 @@ using System.Net;
 using Accounts.Application.Commerce;
 using Accounts.Infrastructure.Commerce;
 using Accounts.Tests.TestSupport;
+using Jagveer.Platform.Contracts.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -105,7 +106,7 @@ public partial class PostgresMarketplaceTests
         await PublishWork(setup,client,work with { Kind = "tip" });
         var buyer = new TestUser(setup.Factory,"Reader");
         await buyer.MeAsync();
-        var request = new QuoteRequest(sale.Product,sale.Resource,sale.Version,buyer.Sub);
+        var request = new CommerceQuoteRequest(sale.Product,sale.Resource,sale.Version,buyer.Sub);
         stub.EnabledForPayouts = false;
         Assert.Equal("needs-attention",(await seller.Client.GetJsonAsync(Market)).Str("payoutStatus"));
         foreach (var title in new[] { request, request with { AccountSub=null } })
