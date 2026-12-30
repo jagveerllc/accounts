@@ -24,8 +24,8 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
     private const string ToDecide = "records";
     private const string All = "payments";
 
-    private static AdminAction Message(string id, string label, string detail, string? kind = null) => new(id, label, detail,
-        RequiresReason: false, Fields: [new("message", "Message to the buyer", "textarea", true, 500)], Kind: kind);
+    private static AdminAction Message(string id, string label, string detail) => new(id, label, detail,
+        RequiresReason: false, Fields: [new("message", "Message to the buyer", "textarea", true, 500)]);
 
     public static AdminResource Definition { get; } = InOnePlace(Define("marketplace", AdminGroups.Creators, "Payments and refunds",
         "Test mode: no real money moves. Search by order, payment, person or title.",
@@ -33,7 +33,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
             new("happened", "What happened"), new("details", "Details")],
         [new(ToDecide, "To decide", Queue: true), new(All, "All payments")],
         new("refund", "Refund the buyer", "They get back everything that is left of the payment, and lose access to the title.", RequiresReason: false),
-        Message("resolve", "Decline the refund", "They get your message by email. The payment continues as usual.", "reject"),
+        Message("resolve", "Decline the refund", "They get your message by email. The payment continues as usual."),
         new("release", "Let the payment continue", "It is no longer on hold, and the seller gets their share as usual.", RequiresReason: false),
         Message("close", "Answer the buyer", "They get your answer by email. If they disagree, they can ask once more."),
         Message("reply", "Send an update first", "They get your message by email. The answer is due 48 hours from now."),
