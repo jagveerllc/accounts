@@ -10,6 +10,8 @@ GitHub Release). The annotated tag's message is the release's summary below.
   own, with what waits for approval and what was decided beside it. Approvals, and what takes something away from people, are apart from the
   other actions. This needs Administration 0.2.0: update it first, then pin the new manifest. Requests that still wait then have to be made again.
 - **Waiting for approval** lists every open request with the current state of its record, without a search for the exact ID.
+- The footer's links end with Terms, Privacy, Support, Preferences and the source code. Preferences was called Analytics preferences. The shared
+  packages are 0.1.8.
 
 ## 0.37.0 (2026-12-29)
 
