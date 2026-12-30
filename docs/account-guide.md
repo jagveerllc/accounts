@@ -93,14 +93,18 @@ The **Usage** page shows what was used, by app, person and day. Members see thei
 
 ## Buy and sell in the Marketplace
 
-If your installation offers **Marketplace**, purchases there are separate from the workspace plan. Look under
-**Purchases** to check a purchase or request a refund where available. To stop a recurring purchase, choose
-**Manage memberships**, find the membership, choose **Cancel at period end** and confirm.
-Use **Recent purchases** to return to the list of purchases.
+If your installation offers **Marketplace**, purchases there are separate from the workspace plan. **Buy** in an app opens the
+title's price here, and **Continue to checkout** leads to Stripe, which adds the tax and shows the total. A price is good for 15
+minutes. After that, go back to the title and choose **Buy** again.
+
+**Purchases** lists everything you paid for. There you open a title again, choose **Request a refund** or **Get help**, and find the
+order number and the terms under **Receipt and terms**. If you pay for something every month or year, it is on top under
+**Memberships**. Choose **Cancel membership** to end it. You keep it for the time you have paid for.
 
 Where creators can sell their own work, apply under **Apply to sell**. A short list on top shows how far you are. Once you are approved, **Payouts** has Stripe's form for the
-details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there,
-your sales by month under **Sales**, your details at Stripe under **Account details** and your 1099 forms under **Tax forms**.
+details it needs to pay you, and nobody can buy your titles before that is finished. After that you find your payouts there.
+**Sales** shows what you earn from each sale and when it is ready to be paid, and your sales by month. Your details at Stripe are
+under **Account details** and your 1099 forms under **Tax forms**.
 
 ## Choose your email
 

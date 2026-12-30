@@ -214,7 +214,9 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
         {
             ["mode"] = offer.Recurring ? "subscription" : "payment",
             ["success_url"] = terms.ReturnBase + "?order=" + reference,
-            ["cancel_url"] = terms.ReturnBase,
+            // Back to the page with this offer, not to a list of purchases.
+            ["cancel_url"] = terms.ReturnBase + $"?product={Uri.EscapeDataString(offer.Product)}&resource={Uri.EscapeDataString(offer.Resource)}" +
+                (terms.Creator is { } title ? "&artifact=" + Uri.EscapeDataString(title.ArtifactType) : ""),
             ["line_items[0][price_data][currency]"] = offer.Currency,
             ["line_items[0][price_data][unit_amount]"] = offer.Amount.ToString(CultureInfo.InvariantCulture),
             ["line_items[0][price_data][product_data][name]"] = offer.Label,

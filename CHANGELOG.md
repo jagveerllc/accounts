@@ -4,6 +4,22 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.40.0 (2026-12-30)
+
+- **The Marketplace page is simpler for buyers.** There is one list of purchases in place of recent ones, all of them and memberships. Memberships,
+  with their cancel button, are shown only to somebody who has one. Each purchase says in plain words what it is, whether it can be opened and until
+  when a full refund is possible. The order number and the terms are under **Receipt and terms**.
+- **Buying shows only the title that was chosen**, with a way back to it. Who owns it already reads that, and a price that is no longer current leads
+  back to the title. After paying, the page shows that purchase alone, with the button that opens it.
+- **Request a refund** asks once before it sends the request.
+- **Sellers see what they earn from each sale**, what was taken off and when it is ready to be paid. Sections that are empty or said the same twice are gone,
+  and somebody who never applied to sell has no **Payouts** tab.
+- Fixed: stepping back on Stripe's page led to the list of purchases instead of the title. Checkouts that nobody paid for appeared among the purchases
+  and, for the seller, among the sales. A cancelled membership looked as if it still renewed after the page was loaded again. The date for a full
+  refund stayed after it had passed. An expired price left the page empty until somebody chose Refresh.
+- The pages of `GET /api/marketplace` are `purchases`, `memberships` and `sales` in place of `orders`. `GET /api/marketplace/purchases` replaces
+  `/library` and `/memberships`, and `GET /api/marketplace/orders/{id}` reads one order of the buyer. Only the account center uses them.
+
 ## 0.39.0 (2026-12-30)
 
 - **The Marketplace page has tabs**: Purchases, Sales, Payouts, Account details, Tax forms and Application. Stripe's views stood below each other and

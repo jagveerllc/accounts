@@ -16,7 +16,7 @@ public partial class PostgresMarketplaceTests
         using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
         var (seller, buyer, _) = await PayCreator(setup, stub, client);
         async Task<JsonElement> Receipt() =>
-            (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single();
+            (await buyer.Client.GetJsonAsync(Market + "/purchases")).EnumerateArray().Single();
         Assert.Equal("available", (await Receipt()).Str("refund_status"));
         stub.DisputeStatus = "lost";
         await Changed(setup);
@@ -25,7 +25,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(JsonValueKind.Null, receipt.GetProperty("refund_requested_at").ValueKind);
         Assert.False(receipt.TryGetProperty("disputed", out _));
         await buyer.Client.PostJsonAsync($"{Market}/orders/{stub.Order}/refund-request", null, HttpStatusCode.NotFound);
-        var statement = (await seller.Client.GetJsonAsync(Market)).GetProperty("orders").EnumerateArray().Single();
+        var statement = (await seller.Client.GetJsonAsync(Market)).GetProperty("sales").EnumerateArray().Single();
         Assert.Equal(JsonValueKind.Null, statement.GetProperty("refund_status").ValueKind);
         Assert.Equal(JsonValueKind.Null, statement.GetProperty("refund_guaranteed").ValueKind);
     }

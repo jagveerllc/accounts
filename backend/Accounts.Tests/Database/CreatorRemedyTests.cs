@@ -32,9 +32,9 @@ public partial class PostgresMarketplaceTests
         await service.ManifestAsync("sub-operator");
         async Task<AdminPage> Cases(string actor) => await service.ListAsync(actor, "remedies", stub.Order.ToString());
         async Task<JsonElement> Receipt() =>
-            (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single().GetProperty("support");
+            (await buyer.Client.GetJsonAsync(Market + "/purchases")).EnumerateArray().Single().GetProperty("support");
         async Task<JsonElement> Statement() =>
-            (await seller.Client.GetJsonAsync(Market)).GetProperty("orders").EnumerateArray().Single();
+            (await seller.Client.GetJsonAsync(Market)).GetProperty("sales").EnumerateArray().Single();
 
         async Task Decide(string proposer, string reviewer, string action, string answer)
         {

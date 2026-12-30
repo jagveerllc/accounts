@@ -31,58 +31,52 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
     @let issue = item.support;
     @let action = formAction();
     @if (issue) {
-      <section class="mt-3 space-y-2 border-t border-line pt-3 text-sm" aria-label="Order support">
-        <h4 class="font-medium">
-          {{ issue.reason === 'delivery' ? 'Access issue' : 'Order support' }}
-        </h4>
+      <div class="mt-1 basis-full space-y-2 border-t border-line pt-3 text-sm">
         <p>
           @switch (issue.status) {
             @case ('open') {
-              Your request is under review.
+              You asked us for help. We are looking at it.
             }
             @case ('escalated') {
-              Your request has been escalated for further review.
+              You asked us for help. We are looking into it further.
             }
             @case ('resolved') {
-              Your request is resolved. You can appeal this decision once.
+              We answered your request. If you disagree, you can ask once for a second look.
             }
             @case ('appealed') {
-              Your appeal is under review.
+              We are taking a second look.
             }
             @case ('final') {
-              The support decision is final. For a new problem, contact
+              This answer is final. If something new comes up, write to
               @if (support) {
-                <a class="link" [href]="support" rel="noreferrer">operator support</a>
+                <a class="link" [href]="support" rel="noreferrer">Support</a>
               } @else {
-                operator support
+                the people who run this service
               }
-              with your order ID.
+              with the order number.
             }
           }
+          @if (issue.due_at) {
+            You hear from us by {{ date(issue.due_at, 'dateTime') }}.
+          }
         </p>
-        @if (issue.due_at) {
-          <p class="hint">Response due {{ date(issue.due_at, 'dateTime') }}</p>
-        }
         @if (issue.response) {
-          <p class="font-medium">Latest response</p>
-          <p>{{ issue.response }}</p>
+          <blockquote class="border-l-2 border-line pl-3">{{ issue.response }}</blockquote>
         }
-      </section>
+      </div>
     }
     @if (action) {
       @let title =
         action === 'appeal'
-          ? 'Appeal decision'
+          ? 'Ask for a second look'
           : action === 'details'
-            ? 'Add details'
-            : 'Get order help';
+            ? 'Add something'
+            : 'Get help';
       @if (editing()) {
-        <fieldset class="mt-3 grid min-w-0 gap-3 text-sm" [disabled]="busy()">
+        <fieldset class="mt-3 grid min-w-0 basis-full gap-3 text-sm" [disabled]="busy()">
           <legend class="mb-2 font-medium">{{ title }}</legend>
           @if (action === 'details') {
-            <p class="hint">
-              You can add details once. The original response deadline stays the same.
-            </p>
+            <p class="hint">You can do this once. It doesn’t change when you hear from us.</p>
           } @else if (action === 'new' && item.kind !== 'tip') {
             <label>
               What do you need help with?
@@ -91,40 +85,33 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
                 class="select mt-1"
                 (change)="delivery.set(topic.value === 'delivery')"
               >
-                <option value="purchase">Purchase or payment</option>
-                <option value="delivery">Missing access or delivery</option>
+                <option value="purchase">The payment</option>
+                <option value="delivery">I can’t open what I bought</option>
               </select>
             </label>
           }
           <label>
-            {{
-              action === 'appeal' ? 'Why should we review this decision again?' : 'What happened?'
-            }}
-            <input
+            {{ action === 'appeal' ? 'Why should we look at it again?' : 'What happened?' }}
+            <textarea
               #note
-              type="text"
-              class="input mt-1 w-full"
-              autocomplete="off"
+              class="textarea mt-1 w-full"
+              rows="3"
               required
               minlength="10"
               maxlength="500"
-              (input)="message.set(note.value)"
+              (input)="write(note.value)"
               [attr.aria-describedby]="'support-hint-' + item.id"
-            />
+            ></textarea>
           </label>
           <p class="hint" [id]="'support-hint-' + item.id">
-            Use 10–500 characters of plain text. Leave out passwords and payment details. Request
-            refunds separately.
+            Up to 500 characters. Leave out passwords and card numbers.
+            @if (action === 'new') {
+              To get your money back, choose <strong>Request a refund</strong> instead.
+            }
           </p>
           <div class="page-actions">
             <button class="btn btn-primary" type="button" [disabled]="!valid()" (click)="submit()">
-              {{
-                action === 'appeal'
-                  ? 'Submit appeal'
-                  : action === 'details'
-                    ? 'Send details'
-                    : 'Send request'
-              }}
+              {{ action === 'new' ? 'Send request' : 'Send' }}
             </button>
             <button class="btn btn-secondary" type="button" (click)="editing.set(false)">
               Cancel
@@ -132,7 +119,7 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
           </div>
         </fieldset>
       } @else {
-        <button class="btn btn-secondary mt-3" type="button" [disabled]="busy()" (click)="start()">
+        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="start()">
           {{ title }}
         </button>
       }
@@ -152,7 +139,7 @@ export class OrderSupport {
   readonly message = signal('');
   readonly valid = computed(() => {
     const text = this.message();
-    return text.trim().length >= 10 && text.length <= 500 && !/\p{Cc}/u.test(text);
+    return text.length >= 10 && text.length <= 500;
   });
 
   start(): void {
@@ -161,13 +148,18 @@ export class OrderSupport {
     this.editing.set(true);
   }
 
+  /** The server keeps a message as one line without control characters. */
+  write(text: string): void {
+    this.message.set(text.replace(/\p{Cc}+/gu, ' ').trim());
+  }
+
   submit(): void {
     const order = this.order();
     const action = this.formAction();
     if (!action || !this.editing() || this.busy() || !this.valid()) return;
     this.send.emit({
       reason: action === 'new' ? (this.delivery() ? 'delivery' : 'purchase') : action,
-      message: this.message().trim(),
+      message: this.message(),
       revision: order.support?.revision ?? 0,
     });
   }

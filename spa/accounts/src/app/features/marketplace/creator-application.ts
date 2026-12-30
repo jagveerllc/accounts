@@ -74,7 +74,6 @@ export function canApply(program: CreatorProgram): boolean {
               <a
                 class="btn btn-primary"
                 routerLink="/marketplace"
-                queryParamsHandling="merge"
                 [queryParams]="{ view: 'payouts' }"
                 >Set up your payouts</a
               >

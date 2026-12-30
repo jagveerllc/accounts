@@ -98,6 +98,8 @@ export interface MarketplaceOrder {
   buyer: boolean;
   closed: boolean;
   recurring: boolean;
+  /** A membership that the buyer has cancelled. It runs until `valid_until`. */
+  ending?: boolean | null;
   receipt?: string;
   paid_at?: string;
   entitled: boolean | null;
@@ -134,7 +136,12 @@ export interface MarketplaceStore {
   creator: boolean;
   payoutStatus?: 'not-started' | 'needs-attention' | 'ready' | 'unavailable' | 'suspended' | null;
   offers: MarketplaceOffer[];
-  orders: MarketplaceOrder[];
+  /** What the person paid for, newest first. {@link MarketplaceApi.purchases} has the ones after these. */
+  purchases: MarketplaceOrder[];
+  /** What they pay for again and again: one entry each, with its latest payment. */
+  memberships: MarketplaceOrder[];
+  /** What others paid them for. */
+  sales: MarketplaceOrder[];
   publishableKey: string;
   refundDays: number;
   acceptOrders: boolean;
@@ -191,6 +198,8 @@ export interface MarketplaceReview {
 }
 
 const base = '/api/marketplace';
+/** How many purchases the server answers with at once. A shorter page is the last one. */
+export const PURCHASES_PAGE = 50;
 const operator = `${base}/operator`;
 
 /** Creator sales (docs/marketplace.md). Every page that calls this shows its errors itself. */
@@ -207,19 +216,17 @@ export class MarketplaceApi {
     return this.post(base + '/apply', application);
   }
 
-  library(after?: string): Observable<MarketplaceOrder[]> {
-    return this.http.get<MarketplaceOrder[]>(base + '/library', {
+  /** The purchases after the one with this receipt, {@link PURCHASES_PAGE} at a time. */
+  purchases(after: string): Observable<MarketplaceOrder[]> {
+    return this.http.get<MarketplaceOrder[]>(`${base}/purchases`, {
       ...this.silent,
-      params: after ? { after, includeTips: true } : { includeTips: true },
+      params: { after },
     });
   }
 
-  /** The buyer's open memberships, 100 at a time; `after` is the last order of the page before. */
-  memberships(after?: string): Observable<MarketplaceOrder[]> {
-    return this.http.get<MarketplaceOrder[]>(`${base}/memberships`, {
-      ...this.silent,
-      params: after ? { after } : {},
-    });
+  /** One order of the buyer with its payments, newest first. It has a row without one while it isn't paid. */
+  order(id: string): Observable<MarketplaceOrder[]> {
+    return this.http.get<MarketplaceOrder[]>(`${base}/orders/${enc(id)}`, this.silent);
   }
 
   checkout(attempt: string, offer: MarketplaceOffer): Observable<{ url: string }> {

@@ -30,7 +30,7 @@ public partial class PostgresMarketplaceTests
         Assert.False((await admin.Client.GetJsonAsync(Market)).GetProperty("admin").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.GetAsync(Market + "/operator")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.PostAsJsonAsync(Held + "/refund", new { })).StatusCode);
-        Assert.True((await buyer.Client.GetJsonAsync(Market)).GetProperty("orders").GetArrayLength() > 0);
+        Assert.True((await buyer.Client.GetJsonAsync(Market)).GetProperty("purchases").GetArrayLength() > 0);
         var provider = new ProviderRequests(setup.Factory);
         Assert.Contains("Payments and refunds", await provider.ManifestAsync(admin.Sub));
         var payment = (await provider.ListAsync(admin.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "payment");

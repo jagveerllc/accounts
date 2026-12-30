@@ -1,5 +1,6 @@
 using AccessRequest = Jagveer.Platform.Contracts.Accounts.CommerceAccessRequest;
 using CommerceOffer = Jagveer.Platform.Contracts.Accounts.CommerceOffer;
+using OrderList = Accounts.Infrastructure.Commerce.MarketStore.OrderList;
 using Accounts.Api.Auth;
 using Accounts.Application.Abstractions;
 using Accounts.Application.Administration;
@@ -76,15 +77,18 @@ public static class MarketplaceEndpoints
                         kv.Key, kv.Value.Label, kv.Value.Product, kv.Value.Resource, kv.Value.Kind,
                         kv.Value.Amount, kv.Value.Currency, kv.Value.Revision, o.Fee(kv.Value).Fee(kv.Value.Amount)))
                     .Concat(creatorOffers.Where(q => allowed == null || allowed.Contains(q.Price.Product)).Select(q => q.Price)),
-                orders = await store.History(http.AccountId(),false,ct)
+                purchases = await store.OrdersAsync(http.AccountId(), OrderList.Purchases, ct),
+                memberships = await store.OrdersAsync(http.AccountId(), OrderList.Memberships, ct),
+                sales = await store.OrdersAsync(http.AccountId(), OrderList.Sales, ct)
             });
         });
 
-        signed.MapGet("/library", async (Guid? after, bool? includeTips, HttpContext http, MarketStore store, CancellationToken ct) =>
-            Results.Ok(await store.History(http.AccountId(), false, ct, libraryOnly: true, after: after, includeTips: includeTips == true)));
+        signed.MapGet("/purchases", async (string? after, HttpContext http, MarketStore store, CancellationToken ct) =>
+            Results.Ok(await store.OrdersAsync(http.AccountId(), OrderList.Purchases, ct, after: after)));
 
-        signed.MapGet("/memberships", async (Guid? after, HttpContext http, MarketStore store, CancellationToken ct) =>
-            Results.Ok(await store.History(http.AccountId(), false, ct, membershipsOnly: true, after: after)));
+        signed.MapGet("/orders/{id:guid}", async (Guid id, HttpContext http, MarketStore store, CancellationToken ct) =>
+            await store.OrdersAsync(http.AccountId(), OrderList.Order, ct, order: id) is var payments && payments.GetArrayLength() == 0
+                ? Results.NotFound() : Results.Ok(payments));
 
         signed.MapGet("/statement", async (HttpContext http, MarketStore store, CancellationToken ct) =>
             Results.Ok(await store.StatementAsync(http.AccountId(), ct)));
@@ -140,6 +144,7 @@ public static class MarketplaceEndpoints
             if (order?.Subscription == null || order.Closed || order.Buyer != http.AccountId()) return Results.NotFound();
             await stripe.VerifyPlatform(ct);
             await stripe.Cancel(order.Subscription,ct);
+            await store.MembershipEndsAsync(order.Buyer,id,ct);
             return Results.Ok(new { cancelAtPeriodEnd = true });
         });
         if (!delegated) MapOperator(signed.MapGroup("/operator").AddEndpointFilter(OperatorOnly));
@@ -183,7 +188,7 @@ public static class MarketplaceEndpoints
     {
         admin.MapGet("", async (HttpContext http, MarketStore store, CancellationToken ct) => Results.Ok(new
         {
-            orders = await store.History(http.AccountId(), true, ct),
+            orders = await store.OrdersAsync(http.AccountId(), OrderList.Everyone, ct),
             requests = await store.Audit(ct),
             queue = await store.Queue(ct)
         }));

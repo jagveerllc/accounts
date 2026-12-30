@@ -185,7 +185,7 @@ public sealed class MarketplaceResource(AccountsDbContext db, IOptions<Administr
         var rows = queue.Select(item => QueueRow(item, aborted.GetValueOrDefault(Id(item)))).ToList();
         foreach (var kind in new[] { "Order", "Operator audit" })
         {
-            var history = kind == "Order" ? await store.History("", true, ct) : await store.Audit(ct);
+            var history = kind == "Order" ? await store.OrdersAsync("", MarketStore.OrderList.Everyone, ct) : await store.Audit(ct);
             foreach (var item in history.EnumerateArray())
             {
                 var key = kind == "Order" ? item.GetProperty("id").ToString() : item.GetProperty("reference").ToString();

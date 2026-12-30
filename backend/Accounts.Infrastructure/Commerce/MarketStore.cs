@@ -249,18 +249,43 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             """,ct,subject,product,resource) is true;
     }
 
-    public async Task<JsonElement> History(string account, bool admin, CancellationToken ct,
-        bool membershipsOnly = false, Guid? after = null, bool libraryOnly = false, bool includeTips = false)
+    /// <summary>Which orders to read: everybody's for an operator, what a person sold, or what they bought.</summary>
+    public enum OrderList { Everyone, Sales, Purchases, Memberships, Order }
+
+    /// <param name="after">Purchases: the receipt that the page before ended with.</param>
+    /// <param name="order">Order: the one to read, paid or not.</param>
+    public async Task<JsonElement> OrdersAsync(string account, OrderList list, CancellationToken ct,
+        string? after = null, Guid? order = null)
     {
-        // One row per open buyer subscription so renewals and unrelated sales can
-        // never push the cancellation control out of reach. Page by immutable order ID.
-        // Keep the null receipt if invoice reconciliation trails the subscription mapping.
-        var data = await Query("""
+        // A row is a payment. An order without one is somebody who left Stripe's page: only that buyer and an operator see it.
+        var (rows, key) = list switch
+        {
+            OrderList.Everyone => ("true ORDER BY o.created_at DESC,p.paid_at DESC LIMIT 100", (object?[])[]),
+            OrderList.Sales => ("o.seller=$1 AND p.charge IS NOT NULL ORDER BY p.paid_at DESC,p.charge DESC LIMIT 100", []),
+            OrderList.Purchases => ("""
+                o.buyer=$1 AND p.charge IS NOT NULL AND ($3::text IS NULL OR (p.paid_at,p.charge)<(
+                  SELECT last.paid_at,last.charge FROM market_payments last JOIN market_orders mine ON mine.id=last.order_id
+                  WHERE mine.buyer=$1 AND encode(sha256(convert_to(last.charge,'UTF8')),'hex')=$3))
+                ORDER BY p.paid_at DESC,p.charge DESC LIMIT 50
+                """, [after]),
+            // One row for each, however many renewals and other purchases there are, so that it can always be cancelled.
+            // It has no payment while the first invoice is still being confirmed.
+            OrderList.Memberships => ("""
+                o.buyer=$1 AND NOT o.closed AND o.subscription IS NOT NULL AND p.charge IS NOT DISTINCT FROM (
+                  SELECT latest.charge FROM market_payments latest WHERE latest.order_id=o.id
+                  ORDER BY latest.paid_at DESC,latest.charge DESC LIMIT 1)
+                ORDER BY o.created_at DESC LIMIT 100
+                """, []),
+            _ => ("o.buyer=$1 AND o.id=$3 ORDER BY p.paid_at DESC LIMIT 100", [order])
+        };
+        var data = await Query($"""
             SELECT coalesce(jsonb_agg(CASE WHEN $2 OR page.creator THEN to_jsonb(page)
               ELSE to_jsonb(page) - ARRAY['payable','transferred','release_at','review','disputed','pending'] END),
               '[]'::jsonb)::text FROM (
               SELECT o.id,o.product,o.resource,o.kind,o.offer,o.created_at,o.closed,o.buyer=$1 AS buyer,
                 o.seller=$1 AS creator,o.terms->'offer'->>'label' AS label, o.subscription IS NOT NULL AS recurring,
+                CASE WHEN o.subscription IS NOT NULL THEN EXISTS (SELECT FROM market_audit a
+                  WHERE a.reference=o.id::text AND a.action='cancel-membership') END AS ending,
                 p.currency,p.gross,p.tax,p.refunded,p.disputed,p.payable,p.transferred,p.release_at,p.review,
                 p.valid_until,p.entitled,p.pending,p.paid_at,
                 o.terms->'creator'->>'artifactType' AS artifact_type,o.terms->'creator'->>'version' AS version,
@@ -301,22 +326,17 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
               FROM market_orders o LEFT JOIN market_payments p ON p.order_id=o.id
               LEFT JOIN market_support_cases sc ON sc.order_id=o.id
               LEFT JOIN market_audit request ON request.reference=p.charge AND request.action='refund-request'
-              WHERE (o.seller=$1 OR o.buyer=$1 OR $2)
-                AND (NOT $5 OR (o.buyer=$1 AND (o.kind='sale' OR ($6 AND o.kind='tip' AND o.terms ? 'creator')) AND p.paid_at IS NOT NULL AND
-                    ($4::uuid IS NULL OR (p.paid_at,o.id)<(
-                       SELECT past.paid_at,prev.id FROM market_orders prev JOIN market_payments past ON past.order_id=prev.id
-                       WHERE prev.id=$4 AND prev.buyer=$1 AND (prev.kind='sale' OR ($6 AND prev.kind='tip' AND prev.terms ? 'creator')) ORDER BY past.paid_at DESC LIMIT 1))))
-                AND (NOT $3 OR (o.buyer=$1 AND NOT o.closed AND o.subscription IS NOT NULL
-                  AND ($4::uuid IS NULL OR o.id>$4) AND p.charge IS NOT DISTINCT FROM (
-                    SELECT latest.charge FROM market_payments latest WHERE latest.order_id=o.id
-                    ORDER BY latest.paid_at DESC,latest.charge DESC LIMIT 1)))
-              ORDER BY CASE WHEN $3 THEN o.id END,CASE WHEN $5 THEN p.paid_at END DESC,
-                CASE WHEN $5 THEN o.id END DESC,o.created_at DESC,p.paid_at DESC
-              LIMIT CASE WHEN $5 THEN 50 ELSE 100 END
+              WHERE {rows}
             ) page
-            """, ct, account, admin, membershipsOnly, after, libraryOnly, includeTips);
+            """, ct, [account, list == OrderList.Everyone, .. key]);
         return JsonSerializer.Deserialize<JsonElement>((string)data!);
     }
+
+    /// <summary>Remembers that the buyer ended a membership. Stripe keeps it running until the time they paid for is over.</summary>
+    public Task MembershipEndsAsync(string buyer, Guid order, CancellationToken ct) => Query("""
+        INSERT INTO market_audit(actor,action,reference) SELECT $1,'cancel-membership',$2
+        WHERE NOT EXISTS (SELECT FROM market_audit WHERE action='cancel-membership' AND reference=$2) RETURNING seq
+        """, ct, buyer, order.ToString());
 
     public async Task<bool> RefundRequest(string owner, Guid id, string? receipt, CancellationToken ct)
     {

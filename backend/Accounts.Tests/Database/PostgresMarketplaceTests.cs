@@ -544,7 +544,7 @@ public partial class PostgresMarketplaceTests
         var buyer = await Purchase(setup, stub);
         await Pay(setup, stub);
         var path = $"{Market}/orders/{stub.Order}";
-        var purchase = (await buyer.Client.GetJsonAsync(Market)).GetProperty("orders").EnumerateArray().Single();
+        var purchase = (await buyer.Client.GetJsonAsync(Market)).GetProperty("purchases").EnumerateArray().Single();
         foreach (var name in new[] { "payable", "transferred", "review", "pending", "release_at", "disputed" })
             purchase.TryGetProperty(name, out _).Should().BeFalse();
         await buyer.Client.PostJsonAsync(path + "/refund-request?receipt=unknown", null, HttpStatusCode.NotFound);
@@ -693,13 +693,13 @@ public partial class PostgresMarketplaceTests
         };
         await using var setup = stub.Start(db);
         var buyer = await Purchase(setup, stub);
-        const string memberships = Market + "/memberships";
-        (await buyer.Client.GetJsonAsync(memberships)).GetArrayLength().Should().Be(0);
+        async Task<System.Text.Json.JsonElement> View() => await buyer.Client.GetJsonAsync(Market);
+        (await View()).GetProperty("memberships").GetArrayLength().Should().Be(0);
         await Assert.ThrowsAsync<InvalidDataException>(() => Pay(setup, stub));
         (await db.ScalarAsync("SELECT count(*) FROM market_orders WHERE subscription='sub_story'")).Should().Be(1);
         (await db.ScalarAsync("SELECT count(*) FROM market_payments")).Should().Be(0);
 
-        var order = (await buyer.Client.GetJsonAsync(memberships)).EnumerateArray().Single();
+        var order = (await View()).GetProperty("memberships").EnumerateArray().Single();
         order.GetProperty("id").GetGuid().Should().Be(stub.Order);
         order.GetProperty("gross").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
         (await Granted(setup)).Should().BeFalse();
@@ -708,6 +708,11 @@ public partial class PostgresMarketplaceTests
         await buyer.Client.PostJsonAsync(path + "/cancel", null, HttpStatusCode.OK);
         stub.Calls.Single(c => c.Path == "/v1/subscriptions/sub_story" && c.Body.Length > 0)
             .Field("cancel_at_period_end").Should().Be("true");
+        // It stays until its time is over, and says that it ends. A second click changes nothing.
+        order.GetProperty("ending").GetBoolean().Should().BeFalse();
+        await buyer.Client.PostJsonAsync(path + "/cancel", null, HttpStatusCode.OK);
+        (await View()).GetProperty("memberships").EnumerateArray().Single().GetProperty("ending").GetBoolean().Should().BeTrue();
+        (await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='cancel-membership'")).Should().Be(1);
     }
 
     [PostgresFact]
@@ -719,19 +724,36 @@ public partial class PostgresMarketplaceTests
         var buyer = await Purchase(setup, stub);
         await Pay(setup, stub);
         await db.ScalarAsync("""
-            INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
-            SELECT gen_random_uuid(),buyer,seller,product,resource,'tip',offer,terms
-            FROM market_orders CROSS JOIN generate_series(1,100)
+            WITH tips AS (
+              INSERT INTO market_orders(id,buyer,seller,product,resource,kind,offer,terms)
+              SELECT gen_random_uuid(),buyer,seller,product,resource,'tip',offer,terms
+              FROM market_orders CROSS JOIN generate_series(1,120) RETURNING id)
+            INSERT INTO market_payments(charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,release_at,review,entitled)
+              SELECT 'ch_tip_'||row_number() OVER (),tips.id,currency,gross,tax,0,0,payable,now()+interval '1 day',
+                     now()+interval '2 months',false,false
+              FROM market_payments CROSS JOIN (SELECT id FROM tips ORDER BY id LIMIT 100) tips;
             """);
-        var recent = (await buyer.Client.GetJsonAsync(Market)).GetProperty("orders");
-        recent.GetArrayLength().Should().Be(100);
-        recent.EnumerateArray().Should().NotContain(r => r.GetProperty("id").GetGuid() == stub.Order);
-        const string memberships = Market + "/memberships";
-        var page = await buyer.Client.GetJsonAsync(memberships);
-        page.EnumerateArray().Single().GetProperty("id").GetGuid().Should().Be(stub.Order);
-        (await buyer.Client.GetJsonAsync(memberships + "?after=" + stub.Order)).GetArrayLength().Should().Be(0);
+        // The first 100 tips were paid, all in the same second. The others were left at Stripe's page and are no purchase or sale.
+        var page = await buyer.Client.GetJsonAsync(Market);
+        page.GetProperty("memberships").EnumerateArray().Single().GetProperty("id").GetGuid().Should().Be(stub.Order);
+        page.GetProperty("sales").GetArrayLength().Should().Be(0);
+        var seen = new List<string>();
+        for (var rows = page.GetProperty("purchases"); rows.GetArrayLength() > 0;
+             rows = await buyer.Client.GetJsonAsync(Market + "/purchases?after=" + seen[^1]))
+            seen.AddRange(rows.EnumerateArray().Select(r => r.Str("receipt")));
+        seen.Should().HaveCount(101).And.OnlyHaveUniqueItems();
         foreach (var name in new[] { "Creator", "Operator", "Other" })
-            (await new TestUser(setup.Factory, name).Client.GetJsonAsync(memberships)).GetArrayLength().Should().Be(0);
+        {
+            var client = new TestUser(setup.Factory, name).Client;
+            var view = await client.GetJsonAsync(Market);
+            view.GetProperty("memberships").GetArrayLength().Should().Be(0);
+            view.GetProperty("purchases").GetArrayLength().Should().Be(0);
+            view.GetProperty("sales").GetArrayLength().Should().Be(name == "Creator" ? 100 : 0);
+            (await client.GetJsonAsync(Market + "/purchases?after=" + seen[0])).GetArrayLength().Should().Be(0);
+            (await client.GetAsync(Market + "/orders/" + stub.Order)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        (await buyer.Client.GetJsonAsync(Market + "/orders/" + stub.Order)).EnumerateArray().Single()
+            .Str("receipt").Should().Be(seen[^1]);
         await buyer.Client.PostJsonAsync(Market + "/orders/" + stub.Order + "/cancel", null, HttpStatusCode.OK);
     }
 

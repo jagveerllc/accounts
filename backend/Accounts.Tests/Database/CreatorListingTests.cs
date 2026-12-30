@@ -250,7 +250,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(6, await db.ScalarAsync("SELECT count(*) FROM market_revisions"));
         Assert.True((await Read(request with { Version = "replacement" })).GetProperty("granted").GetBoolean());
         Assert.True((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
-        var receipt = (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single();
+        var receipt = (await buyer.Client.GetJsonAsync(Market + "/purchases")).EnumerateArray().Single();
         Assert.Equal(2000, receipt.GetProperty("gross").GetInt64());
         Assert.Equal(14, receipt.GetProperty("refund_days").GetInt32());
         Assert.Equal(1, await db.ScalarAsync("""
@@ -260,8 +260,8 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(2, receipt.GetProperty("revision").GetInt32());
         Assert.Equal(work.Version, receipt.Str("version"));
         Assert.Equal(price.Str("termsVersion"), receipt.Str("terms_version"));
-        Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library?after=" + stub.Order)).EnumerateArray());
-        var statement = (await creator.Client.GetJsonAsync(Market)).GetProperty("orders").EnumerateArray().Single();
+        Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/purchases?after=" + receipt.Str("receipt"))).EnumerateArray());
+        var statement = (await creator.Client.GetJsonAsync(Market)).GetProperty("sales").EnumerateArray().Single();
         Assert.Equal(220, statement.GetProperty("platform_fee").GetInt64());
         Assert.Equal(JsonValueKind.Null, receipt.GetProperty("platform_fee").ValueKind);
         var sold = (await creator.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
@@ -297,19 +297,20 @@ public partial class PostgresMarketplaceTests
             offer = price.Str("id"), revision = tip.Revision, termsVersion = price.Str("termsVersion"), adult = true, country = "US", attempt = stub.Order
         }, HttpStatusCode.OK);
         await Pay(setup, stub);
-        Assert.Contains("tip", Assert.Single(stub.Calls, c => c.Path == "/v1/checkout/sessions")
-            .Field("line_items[0][price_data][product_data][description]"));
+        var session = Assert.Single(stub.Calls, c => c.Path == "/v1/checkout/sessions");
+        Assert.Contains("tip", session.Field("line_items[0][price_data][product_data][description]"));
+        // Whoever steps back on Stripe's page is at the same title again.
+        Assert.EndsWith($"/marketplace?product={tip.Product}&resource={tip.Resource}&artifact=track", session.Field("cancel_url"));
         Assert.False((await service.PostJsonAsync(Access, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
-        Assert.Empty((await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray());
         var path = $"{Market}/orders/{stub.Order}/support";
         const string message = "I need help with this payment.";
         await buyer.Client.PostJsonAsync(path, new { reason = "delivery", message }, HttpStatusCode.NotFound);
         await buyer.Client.PostJsonAsync(path, new { reason = "purchase", message = "short" }, HttpStatusCode.BadRequest);
         await buyer.Client.PostJsonAsync(path, new { reason = "purchase", message }, HttpStatusCode.Accepted);
-        const string history = Market + "/library?includeTips=true";
+        const string history = Market + "/purchases";
         var receipt = (await buyer.Client.GetJsonAsync(history)).EnumerateArray().Single();
         Assert.Equal("purchase", receipt.GetProperty("support").Str("reason"));
-        Assert.Empty((await buyer.Client.GetJsonAsync(history + "&after=" + stub.Order)).EnumerateArray());
+        Assert.Empty((await buyer.Client.GetJsonAsync(history + "?after=" + receipt.Str("receipt"))).EnumerateArray());
         var buyerData = (await buyer.Client.GetJsonAsync("/api/account/export")).GetProperty("marketplace");
         var report = buyerData.GetProperty("support").EnumerateArray().Single();
         Assert.Equal(message, report.Str("message"));

@@ -79,7 +79,7 @@ With `Stripe:AutomaticTax` on, Stripe adds sales tax to the price wherever the o
 
 - Accounts sends Stripe's product code with each title (games, written works, music, pictures), so the rate fits the work. A tip buys nothing and isn't taxed.
 - Set the head office and a registration for each state in Stripe Tax before turning the setting on. Without a registration Stripe calculates nothing. Register with the state first.
-- Accounts keeps the state where tax was collected with the payment. Creators see their sales by month and state under **Sell**, as some states require of a marketplace.
+- Accounts keeps the state where tax was collected with the payment. Creators see their sales by month and state under **Sales**, as some states require of a marketplace.
 - Stripe sends each buyer a receipt with the tax on it.
 
 Stripe's reports have the amounts for each return. Filing stays with the operator, or with a filing service that Stripe offers. List what has to be filed under `Marketplace:TaxTasks`:

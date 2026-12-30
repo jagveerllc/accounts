@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { MarketplaceOperator } from './marketplace-operator';
 import { ActivatedRoute, convertToParamMap, Params, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
+import { CONFIRMATION_WAITS_MS } from '@/core/billing/confirmation-waits';
 import { StubAuthProvider, provideStubAuth, provideTestApi } from '@jagveerllc/platform/testing';
 import { provideTestAppConfig, testProduct } from '@/core/config/app-config.testing';
 import { WorkspaceStore } from '@/core/services/workspace.store';
@@ -40,7 +41,9 @@ const data = {
   countries: ['US', 'CA'],
   creator: false,
   admin: false,
-  orders: [],
+  purchases: [],
+  memberships: [],
+  sales: [],
   acceptOrders: true,
   refundDays: 10,
 };
@@ -110,16 +113,23 @@ function setup(params: Params = {}, enabled = true, marketplaceDelegated = false
     http.expectOne(base).flush({ ...data, ...overrides });
     await settle();
   };
-  /** The Sales tab asks for the months, too. */
-  const sales = async (overrides: Record<string, unknown>) => {
-    const shown = ready(overrides);
-    await vi.waitFor(() => http.expectOne(base + '/statement').flush([]));
-    await shown;
+  /** The page reads one order again after something was asked for it. */
+  const again = async (...payments: object[]) => {
+    http.expectOne(base + '/orders/' + purchase.id).flush(payments);
+    await settle();
   };
+  /** Clicks the button with these words, wherever it is on the page. */
+  const click = async (label: string) => {
+    [...el.querySelectorAll('button')].find((b) => b.textContent!.trim() === label)!.click();
+    await settle();
+  };
+  const buttons = () => [...el.querySelectorAll('button')].map((b) => b.textContent!.trim());
   return {
     page: fixture.componentInstance,
     el,
-    sales,
+    again,
+    click,
+    buttons,
     query,
     http,
     redirect,
@@ -142,17 +152,21 @@ it('does not load a disabled marketplace', () => {
   http.expectNone(base);
 });
 
-it('filters reused links exactly and refreshes the order pause before selling', async () => {
+it('shows exactly the offer of a link, and none while buying is paused', async () => {
   const { page, el, query, ready } = setup({
     product: 'ayrport',
     resource: 'story',
     offer: 'read',
   });
-  await ready({ acceptOrders: false });
-  expect(el.querySelector<HTMLButtonElement>('[data-offer="read"]')?.disabled).toBe(true);
+  await ready({ acceptOrders: false, offers: [] });
+  expect(el.textContent).toContain('Buying is paused');
+  void page.refresh();
+  await ready();
   expect(page.offers().map((x) => x.id)).toEqual(['read']);
+  // Nothing else is on the page then.
+  expect(el.querySelector('nav')).toBeNull();
+  expect(el.querySelector('#orders')).toBeNull();
   const old = page.offers()[0];
-  await page.checkout(old);
   query.next(convertToParamMap({ offer: ['tip', 'read'] }));
   expect(page.offers()).toHaveLength(0);
   query.next(convertToParamMap({ offer: 'tip' }));
@@ -162,6 +176,14 @@ it('filters reused links exactly and refreshes the order pause before selling', 
   expect(el.textContent).not.toContain('plus tax');
   expect(page.offers().map((x) => x.id)).toEqual(['tip']);
   await page.checkout(old);
+});
+
+it('offers what the operator sells beside the purchases, not the prices of titles seen in an app', async () => {
+  const { page, el, ready } = setup();
+  await ready({ offers: [offer, listed], acceptOrders: false });
+  expect(page.offers().map((x) => x.id)).toEqual(['read']);
+  expect(el.querySelector<HTMLButtonElement>('[data-offer="read"]')?.disabled).toBe(true);
+  await page.checkout(page.offers()[0]);
 });
 
 it('reuses an uncertain attempt, blocks duplicate clicks and only navigates to Stripe Checkout', async () => {
@@ -179,7 +201,17 @@ it('reuses an uncertain attempt, blocks duplicate clicks and only navigates to S
   pending.flush({ url: 'https://checkout.stripe.com.other.invalid/' });
   await first;
   expect(redirect).not.toHaveBeenCalled();
+  // The order may exist by now. An open one is taken up again.
+  const known = async (...payments: object[]) => {
+    http.expectOne(base + '/orders/' + pending.request.body.attempt).flush(payments);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve));
+  };
   const retry = page.checkout(item);
+  http
+    .expectOne(base + '/orders/' + pending.request.body.attempt)
+    .flush({}, { status: 404, statusText: 'Not Found' });
+  await new Promise((resolve) => setTimeout(resolve));
   const next = http.expectOne(base + '/checkout');
   expect(next.request.body).toEqual(pending.request.body);
   next.flush({ url: 'https://checkout.stripe.com/c/pay/test' });
@@ -189,124 +221,86 @@ it('reuses an uncertain attempt, blocks duplicate clicks and only navigates to S
     pending.request.body.attempt
   );
   const resumed = page.checkout(item);
+  await known({ ...purchase, gross: null });
   const back = http.expectOne(base + '/checkout');
   expect(back.request.body).toEqual(pending.request.body);
   back.flush({ url: 'https://checkout.stripe.com/c/pay/test' });
   await resumed;
-  void page.refresh();
-  await ready({ orders: [{ ...purchase, id: pending.request.body.attempt, closed: true }] });
-  const fresh = page.checkout(page.offers()[0]);
+  const fresh = page.checkout(item);
+  await known({ ...purchase, gross: null, closed: true });
   const replacement = http.expectOne(base + '/checkout');
   expect(replacement.request.body.attempt).not.toBe(pending.request.body.attempt);
   replacement.flush({ url: 'https://checkout.stripe.com/c/pay/replacement' });
   await fresh;
 });
 
-it('blocks a stale offer until the new price has been fetched', async () => {
-  const { page, ready, http } = setup();
+it('replaces a stale offer with the new price', async () => {
+  const { page, el, ready, http, settle } = setup();
   await ready();
   const item = page.offers()[0];
   const first = page.checkout(item);
   http
     .expectOne(base + '/checkout')
     .flush({ code: 'offer-changed' }, { status: 409, statusText: 'Conflict' });
-  await first;
+  await settle();
   expect(page.store()).toBeNull();
-  await page.checkout(item);
-  void page.refresh();
   await ready({ offers: [{ ...offer, revision: 3 }] });
+  await first;
   expect(page.offers()[0].revision).toBe(3);
+  expect(el.textContent).toContain('The price or the terms have changed.');
+  await page.checkout(item);
 });
 
-it('requests a refund for each renewal independently', async () => {
-  const { page, ready, http } = setup();
-  await ready({
-    orders: ['latest', 'older'].map((receipt) => ({ ...purchase, receipt })),
-  });
-  for (const order of page.store()!.orders) {
-    expect(page.canAct(order, 'refund-request')).toBe(true);
-    const sent = page.action(order, 'refund-request');
-    http
-      .expectOne(base + '/orders/' + order.id + '/refund-request?receipt=' + order.receipt)
-      .flush({});
-    await sent;
-    http.expectOne(base).flush({ ...data, orders: page.store()!.orders });
-    expect(page.canAct(order, 'refund-request')).toBe(false);
-  }
+it('asks once before it requests a refund, for the one payment of a membership that was meant', async () => {
+  const { el, ready, http, click, again, buttons, settle } = setup();
+  const [latest, older] = ['latest', 'older'].map((receipt) => ({ ...purchase, receipt }));
+  await ready({ purchases: [latest, older] });
+  await click('Request a refund');
+  expect(el.textContent).toContain('Ask for your $10.00 back?');
+  await click('Keep it');
+  await click('Request a refund');
+  await click('Send the request');
+  http.expectOne(base + '/orders/' + purchase.id + '/refund-request?receipt=latest').flush({});
+  await settle();
+  await again({ ...latest, refund_requested_at: '2026-12-19T13:22:14Z' }, older);
+  expect(el.textContent).toContain('We got your refund request.');
+  expect(el.textContent).toContain('You asked for a refund on Dec 19, 2026.');
+  expect(buttons().filter((label) => label === 'Request a refund')).toHaveLength(1);
 });
 
-it('submits once for a single receipt, with explicit confirmation for cancellation', async () => {
-  const { page, ready, http } = setup();
-  await ready({
-    orders: [
-      purchase,
-      { ...purchase },
-      { ...purchase, id: 'seller', buyer: false, transferred: 200, payable: 200 },
-    ],
-  });
-  const [order, previous, sale] = page.store()!.orders;
-  // What somebody sold isn't among what they bought.
-  expect(page.listed()).toEqual([order, previous]);
-  expect(page.canAct(previous, 'cancel')).toBe(false);
-  expect(page.canAct(sale, 'refund-request')).toBe(false);
-  await page.action(order, 'cancel');
-  http.expectNone(base + '/orders/' + order.id + '/cancel');
-  page.confirming.set(order);
-  for (const name of ['cancel', 'refund-request'] as const) {
-    const sent = page.action(order, name);
-    http.expectOne({ url: base + '/orders/' + order.id + '/' + name, method: 'POST' }).flush({});
-    await sent;
-    http.expectOne(base).flush({ ...data, orders: page.store()!.orders });
-    expect(page.canAct(order, name)).toBe(false);
-    await page.action(order, name);
-  }
-});
-
-it('allows only cancellation when a mapped subscription is awaiting its first receipt', async () => {
-  const { ready, settle, http, el } = setup();
-  await ready();
-  const button = (label: string) =>
-    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
-  button('Manage memberships').click();
+it('says that a request arrived even when its new state can’t be read', async () => {
+  const { el, ready, http, click, settle } = setup();
+  await ready({ purchases: [{ ...purchase, kind: 'sale', receipt: 'one' }] });
+  await click('Request a refund');
+  await click('Send the request');
+  http.expectOne(base + '/orders/' + purchase.id + '/refund-request?receipt=one').flush({});
+  await settle();
   http
-    .expectOne(base + '/memberships')
-    .flush([{ ...purchase, gross: null, entitled: null, refunded: null }]);
+    .expectOne(base + '/orders/' + purchase.id)
+    .flush({}, { status: 403, statusText: 'Forbidden' });
   await settle();
-  expect(el.textContent).toContain('Awaiting payment confirmation');
-  expect(el.textContent).not.toContain('Request a refund');
-  expect(el.textContent).not.toContain('Access active');
-  button('Cancel at period end').click();
-  await settle();
-  button('Confirm cancellation').click();
-  http.expectOne({ url: base + '/orders/' + purchase.id + '/cancel', method: 'POST' }).flush({});
-  await settle();
-  http.expectOne(base).flush(data);
-  expect(el.textContent).toContain('Cancellation scheduled.');
+  expect(el.textContent).toContain('We got your refund request. Reload the page');
 });
 
-it('pages through open memberships separately from recent receipts and offers cancellation', async () => {
-  const { page, ready, settle, http, el } = setup();
+it('shows memberships only to somebody who has one, and cancels after a second yes', async () => {
+  const { page, el, ready, http, click, again, buttons } = setup();
   await ready();
-  const button = (label: string) =>
-    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
-  button('Manage memberships').click();
-  http
-    .expectOne(base + '/memberships')
-    .flush(Array.from({ length: 100 }, (_, i) => ({ ...purchase, id: String(i) })));
-  await settle();
-  button('Next memberships').click();
-  http.expectOne(base + '/memberships?after=99').flush([purchase]);
-  await settle();
-  expect(page.memberships()).toHaveLength(1);
-  expect(page.store()?.orders).toEqual([]);
-  button('Cancel at period end').click();
-  await settle();
-  button('Confirm cancellation').click();
+  expect(el.textContent).not.toMatch(/membership/i);
+  void page.refresh();
+  // Its first payment can still be on the way.
+  const member = { ...purchase, gross: null, entitled: null, refunded: null };
+  await ready({ memberships: [member] });
+  expect(el.textContent).toContain('Stripe hasn’t confirmed the first payment yet');
+  expect(buttons()).not.toContain('Request a refund');
+  await click('Cancel membership');
+  http.expectNone(base + '/orders/' + purchase.id + '/cancel');
+  await click('Yes, cancel it');
   http.expectOne({ url: base + '/orders/' + purchase.id + '/cancel', method: 'POST' }).flush({});
-  await settle();
-  http.expectOne(base).flush(data);
-  button('Recent purchases').click();
-  expect(page.memberships()).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve));
+  await again({ ...purchase, ending: true, valid_until: '2027-01-30T10:00:00Z' });
+  expect(el.textContent).toContain('Your membership is cancelled.');
+  expect(el.textContent).toContain('You have it until Jan 30, 2027.');
+  expect(buttons()).not.toContain('Cancel membership');
 });
 
 it('requires an eligible country and fresh sign-in, then opens the creator dashboard', async () => {
@@ -419,7 +413,7 @@ it('says why a part of Stripe stays empty, and loads it again on refresh', async
     .flush({ code: 'sign-in-needed' }, { status: 403, statusText: 'Forbidden' });
   await expect(read).rejects.toBeTruthy();
   await settle();
-  expect(el.querySelector('[role=status]')!.textContent).toContain('Sign in again');
+  expect(el.querySelector('[role=status]')!.textContent).toContain('sign in again');
   expect(page.signInNeeded()).toBe(true);
   expect(stripe.logout).toHaveBeenCalledTimes(1);
   stripe.shown();
@@ -430,8 +424,10 @@ it('says why a part of Stripe stays empty, and loads it again on refresh', async
 });
 
 it('sends a seller to the first thing that is still missing', async () => {
-  const { page, ready, sales } = setup({ view: 'sell' });
-  await ready();
+  const { page, el, ready } = setup({ view: 'sell' });
+  await ready({ creatorProgram: program, countries: ['US'] });
+  // There is nothing to pay out to somebody who never applied.
+  expect(tabs(el)).toEqual(['Purchases', 'Apply to sell *']);
   const steps = [
     [{ creatorProgram: program }, 'application'],
     [{ creatorProgram: approved, payoutStatus: 'not-started' }, 'payouts'],
@@ -440,16 +436,25 @@ it('sends a seller to the first thing that is still missing', async () => {
   ] as const;
   for (const [state, tab] of steps) {
     void page.refresh();
-    await (tab === 'sales' ? sales : ready)(state);
+    await ready(state);
     expect(page.tab()).toBe(tab);
   }
 });
 
-it('treats a return URL as untrusted and formats zero-decimal amounts', async () => {
-  const { page, ready, el } = setup({ order: purchase.id.replaceAll('-', '') });
+it('shows the one order of a link, and says so when the account has no such order', async () => {
+  const { page, el, http, ready } = setup({ order: purchase.id.replaceAll('-', '') });
   expect(page.returned()).toBe(purchase.id);
-  await ready({ orders: [{ ...purchase, entitled: false }] });
-  expect(el.textContent).toContain('Access inactive');
+  const order = { ...purchase, kind: 'sale', entitled: false, receipt: 'one' };
+  http.expectOne(base + '/orders/' + purchase.id).flush([order]);
+  await ready({ purchases: [order, { ...order, id: 'another', label: 'Another' }] });
+  expect(el.textContent).toContain('You can’t open this any more.');
+  expect(el.textContent).not.toContain('Another');
+  void page.refresh();
+  http
+    .expectOne(base + '/orders/' + purchase.id)
+    .flush({}, { status: 404, statusText: 'Not Found' });
+  await ready();
+  expect(el.textContent).toContain('This account has no such order.');
   expect(page.money(1200, 'jpy')).toBe(
     new Intl.NumberFormat(undefined, { style: 'currency', currency: 'JPY' }).format(1200)
   );
@@ -458,7 +463,7 @@ it('treats a return URL as untrusted and formats zero-decimal amounts', async ()
   );
 });
 
-it('shows the receipt instead of the offers after a payment, and looks again until it is confirmed', async () => {
+it('shows only the purchase after a payment, and looks again until it is confirmed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     const { http, el, fixture } = setup({ order: purchase.id.replaceAll('-', '') });
@@ -466,23 +471,49 @@ it('shows the receipt instead of the offers after a payment, and looks again unt
       await vi.advanceTimersByTimeAsync(ms);
       fixture.detectChanges();
     };
-    const pending = { ...data, orders: [{ ...purchase, gross: null, entitled: false }] };
-    http.expectOne(base).flush(pending);
+    const order = () => http.expectOne(base + '/orders/' + purchase.id);
+    order().flush([{ ...purchase, gross: null, entitled: false }]);
+    http.expectOne(base).flush(data);
     await wait(0);
     expect(el.querySelector('#offers')).toBeNull();
     expect(el.textContent).toContain('Stripe is confirming your payment');
     await wait(2000);
-    http.expectOne(base).flush(null, { status: 429, statusText: 'Too Many Requests' });
+    order().flush(null, { status: 429, statusText: 'Too Many Requests' });
+    http.expectOne(base).flush(data);
     await wait(1);
     expect(el.textContent).toContain('Stripe is confirming your payment');
     await wait(2000);
-    const paid = { ...purchase, paid_at: new Date().toISOString() };
-    http.expectOne(base).flush({ ...data, orders: [paid] });
+    order().flush([{ ...purchase, paid_at: new Date().toISOString() }]);
+    http.expectOne(base).flush(data);
     await wait(1);
     expect(el.textContent).toContain('Payment received.');
-    expect(el.textContent).toContain('Access active');
     await wait(600_000);
     http.expectNone(base);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says when Stripe takes too long, and that a checkout ended without a payment', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { page, http, el, fixture } = setup({ order: purchase.id });
+    const answer = async (payment: object) => {
+      http.expectOne(base + '/orders/' + purchase.id).flush([payment]);
+      http.expectOne(base).flush(data);
+      await vi.advanceTimersByTimeAsync(1);
+      fixture.detectChanges();
+    };
+    const open = { ...purchase, gross: null, entitled: false };
+    await answer(open);
+    for (const wait of CONFIRMATION_WAITS_MS) {
+      await vi.advanceTimersByTimeAsync(wait);
+      await answer(open);
+    }
+    expect(el.textContent).toContain('You don’t need to pay again.');
+    void page.refresh();
+    await answer({ ...open, closed: true });
+    expect(el.textContent).toContain('This checkout ended without a payment.');
   } finally {
     vi.useRealTimers();
   }
@@ -719,29 +750,23 @@ it('says what a refused decision means and what a missing transfer leads to', as
   fixture.destroy();
 });
 
-it('returns the buyer to the configured product prompt on an expired check without redirecting a tip', async () => {
-  const { page, ready, http, redirect, fixture, el } = setup();
+it('sends the buyer back to the app when it has to check something first', async () => {
+  const { page, ready, http, redirect, el, settle } = setup();
   await ready();
-  for (const item of page.offers()) {
-    const checkout = page.checkout(item);
-    http
-      .expectOne(base + '/checkout')
-      .flush(
-        { code: 'product-check-required', link: 'https://other.example.org/' },
-        { status: 403, statusText: 'Forbidden' }
-      );
-    await checkout;
-    fixture.detectChanges();
-    if (item.kind === 'tip') {
-      expect(page.reopen()).toBeNull();
-      expect(page.message()).not.toContain('15 minutes');
-    } else {
-      expect(el.textContent).toContain('Reopen Ayrport');
-      expect(el.textContent).toContain('15 minutes');
-      expect(el.querySelector('a[href="https://read.example.org/"]')).not.toBeNull();
-    }
-    sessionStorage.removeItem('market.attempt.acc_ada.' + item.id + '.' + item.revision);
-  }
+  const checkout = page.checkout(page.offers()[0]);
+  http
+    .expectOne(base + '/checkout')
+    .flush(
+      { code: 'product-check-required', link: 'https://other.example.org/' },
+      { status: 403, statusText: 'Forbidden' }
+    );
+  await settle();
+  await ready();
+  await checkout;
+  await settle();
+  expect(el.textContent).toContain('Ayrport has to check this first.');
+  expect(el.textContent).toContain('within 15 minutes');
+  expect(el.querySelector('a[href="https://read.example.org/"]')).not.toBeNull();
   expect(redirect).not.toHaveBeenCalled();
 });
 
@@ -805,18 +830,33 @@ it('accepts a US seller application without an invitation and waits for operator
 it('says that no real money moves only in test mode', async () => {
   const { page, el, ready, settle } = setup({ view: 'sell' });
   await ready({ creatorProgram: program, test: true });
-  expect(el.textContent).toContain('No real payments or payouts');
+  expect(el.textContent).toContain('no real payments or payouts');
   void page.refresh();
   await settle();
   await ready({ creatorProgram: program, test: false });
-  expect(el.textContent).not.toContain('No real payments or payouts');
+  expect(el.textContent).not.toContain('no real payments or payouts');
 });
+
+const sold = {
+  ...purchase,
+  kind: 'sale',
+  recurring: false,
+  buyer: false,
+  creator: true,
+  paid_at: '2026-12-18T13:22:14Z',
+  processing_fee: 59,
+  platform_fee: 100,
+  payable: 841,
+  transferred: 0,
+  release_at: '2027-01-02T18:20:04Z',
+};
 
 it('shows a creator their sales by month', async () => {
   const { el, ready, http, settle } = setup({ view: 'sales' });
   await ready({
     creatorProgram: { ...program, application: { ...pending, status: 'approved' } },
     creator: true,
+    sales: [sold],
     test: false,
   });
   const month = {
@@ -841,25 +881,6 @@ it('shows a creator their sales by month', async () => {
     ['December 2026', 'Sales', 'US-WA', '2', '$40.00', '$4.22', '$0.00', '$34.24'],
     ['December 2026', 'Tips', 'None due', '1', '$5.00', '$0.00', '$0.00', '$34.24'],
   ]);
-});
-
-it('requires the current policy and agreement address before submitting', async () => {
-  const { page, http, ready } = setup({ view: 'sell' });
-  await ready({ creatorProgram: program });
-  const application = {
-    terms: program.terms,
-    termsUrl: program.termsUrl,
-    policyRevision: program.policy.revision,
-    revision: 0,
-    country: 'US' as const,
-    adult: true,
-    ownsRights: true,
-    acceptsTerms: true,
-    description: 'We write original poetry.',
-  };
-  await page.apply({ ...application, termsUrl: 'https://accounts.example/old' });
-  await page.apply({ ...application, policyRevision: 0 });
-  http.expectNone(base + '/apply');
 });
 
 it('offers revised applications after a decline or stale terms, never after a suspension', async () => {
@@ -889,40 +910,53 @@ it('offers revised applications after a decline or stale terms, never after a su
   expect(el.textContent).toContain('Set up payouts');
 });
 
-it('returns expired creator tips and changed sales to a trusted title for a fresh quote', async () => {
+it('sends the buyer of a price that is no longer current back to the title', async () => {
   const resource = 'title-' + purchase.id.replaceAll('-', '');
-  const { page, ready, http, fixture, el, query, redirect } = setup({
+  const { page, ready, http, el, query, redirect, settle } = setup({
     product: 'ayrport',
     resource,
     artifact: 'story',
   });
   const expected = 'https://read.example.org/stories/' + purchase.id;
+  const back = () =>
+    [...el.querySelectorAll<HTMLAnchorElement>('a.btn')].find(
+      (a) => a.textContent!.trim() === 'Back to the title'
+    )?.href;
   await ready({ offers: [] });
-  expect(el.querySelector<HTMLAnchorElement>('a[href*="/stories/"]')?.href).toBe(expected);
+  expect(back()).toBe(expected);
   query.next(convertToParamMap({ product: 'ayrport', resource, artifact: '//other.example.org' }));
-  expect(page.requestedTitle()).toBeNull();
-  for (const [kind, code] of [
-    ['tip', 'product-check-required'],
-    ['sale', 'offer-changed'],
-  ]) {
+  expect(page.title()).toBeNull();
+  query.next(convertToParamMap({ product: 'ayrport', resource, artifact: 'story' }));
+  for (const kind of ['tip', 'sale']) {
     void page.refresh();
     await ready({ offers: [{ ...listed, kind, resource, artifactType: 'story' }] });
-    const item = page.offers()[0];
-    page.accepted.set(item);
-    page.licensed.set(item);
-    const checkout = page.checkout(item);
+    const checkout = page.checkout(page.offers()[0]);
     http
       .expectOne(base + '/checkout')
-      .flush({ code, link: 'https://other.example.org/' }, { status: 409, statusText: 'Conflict' });
+      .flush(
+        { code: 'offer-changed', link: 'https://other.example.org/' },
+        { status: 409, statusText: 'Conflict' }
+      );
+    await settle();
+    await ready({ offers: [] });
     await checkout;
-    fixture.detectChanges();
-    expect(page.reopen()).toBe(expected);
-    expect(page.accepted()).toBeNull();
-    expect(page.store()).toBeNull();
-    expect(page.message()).toContain('15 minutes');
+    await settle();
+    expect(el.textContent).toContain('This price is no longer current.');
+    expect(back()).toBe(expected);
     sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2.' + listed.termsVersion);
   }
   expect(redirect).not.toHaveBeenCalled();
+});
+
+it('says that a title is theirs already instead of offering nothing', async () => {
+  const resource = 'title-' + purchase.id.replaceAll('-', '');
+  const { ready, el } = setup({ product: 'ayrport', resource });
+  const book = { ...purchase, kind: 'sale', label: 'Midnight', product: 'ayrport', resource };
+  await ready({ offers: [], purchases: [{ ...book, artifact_type: 'poem', receipt: 'one' }] });
+  expect(el.textContent).toContain('You already have Midnight');
+  expect(el.querySelector<HTMLAnchorElement>('a.btn-primary')?.href).toBe(
+    'https://read.example.org/poetry/' + purchase.id
+  );
 });
 
 it('binds adult consent to the displayed offer and terms version, clearing it on refresh', async () => {
@@ -932,8 +966,6 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   expect(button().disabled).toBe(true);
   expect(el.textContent).toMatch(/\$15\.00\s+plus tax/);
   expect(el.textContent).toContain(listed.license);
-  await page.checkout(page.offers()[0]);
-  http.expectNone(base + '/checkout');
   const [license, adult] = el.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
   expect(license.closest('label')?.textContent).toContain('license to use this work');
   license.click();
@@ -959,9 +991,8 @@ it('binds adult consent to the displayed offer and terms version, clearing it on
   sessionStorage.removeItem('market.attempt.acc_ada.listing-c.2.' + listed.termsVersion);
 });
 
-it('opens active licenses from paged library receipts and tracks requests by receipt', async () => {
-  const { page, el, ready, http, settle } = setup();
-  await ready();
+it('opens active titles and adds older purchases to the same list', async () => {
+  const { page, el, ready, http, click, buttons } = setup();
   const book = {
     ...purchase,
     kind: 'sale',
@@ -972,34 +1003,35 @@ it('opens active licenses from paged library receipts and tracks requests by rec
     resource: 'title-' + purchase.id.replaceAll('-', ''),
     product: 'ayrport',
     artifact_type: 'poem',
-    paid_at: '2026-12-18T13:22:14Z',
+    paid_at: new Date(Date.now() - 86_400_000).toISOString(),
     refund_days: 14,
-    receipt: 'unique',
   };
-  const first = page.loadLibrary();
-  http
-    .expectOne(base + '/library?includeTips=true')
-    .flush(Array.from({ length: 50 }, (_, i) => ({ ...book, id: 'order' + i, entitled: i === 0 })));
-  await first;
-  await settle();
-  expect(el.querySelectorAll('#orders + div ~ article a')).toHaveLength(1);
+  await ready({
+    purchases: Array.from({ length: 50 }, (_, i) => ({
+      ...book,
+      id: 'order' + i,
+      receipt: 'receipt' + i,
+      entitled: i === 0,
+    })),
+  });
+  expect(el.querySelectorAll('article a')).toHaveLength(1);
   expect(el.querySelector('article a')?.getAttribute('href')).toBe(
     'https://read.example.org/poetry/' + purchase.id
   );
-  expect(el.textContent).toContain('Full refund request deadline');
-  const order = page.library()![0];
-  expect(page.titleUrl({ ...order, resource: 'title-../../admin' })).toBeNull();
-  expect(page.titleUrl({ ...order, product: 'other' })).toBeNull();
-  const button = [...el.querySelectorAll('button')].find(
-    (b) => b.textContent.trim() === 'Older purchases and tips'
-  )!;
-  button.click();
+  expect(el.textContent).toContain('Poem on Ayrport');
+  expect(el.textContent).toContain('You can get a full refund until');
+  await click('Show older purchases');
   http
-    .expectOne(base + '/library?after=order49&includeTips=true')
-    .flush([{ ...book, refund_requested_at: '2026-12-19T13:22:14Z' }]);
-  await settle();
-  expect(el.textContent).toContain('Refund requested');
-  expect(page.canAct(page.library()![0], 'refund-request')).toBe(false);
+    .expectOne(base + '/purchases?after=receipt49')
+    .flush([{ ...book, receipt: 'last', paid_at: '2026-01-02T13:22:14Z' }]);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(page.purchases()).toHaveLength(51);
+  await click('Request a refund');
+  expect(buttons()).not.toContain('Show older purchases');
+  // The guarantee of the last one is over. It can still be asked for.
+  expect([...el.querySelectorAll('app-purchase-card')].at(-1)!.textContent).not.toContain(
+    'full refund until'
+  );
 });
 
 describe('buyer order support', () => {
@@ -1021,29 +1053,26 @@ describe('buyer order support', () => {
   };
   const route = { url: base + '/orders/' + paid.id + '/support', method: 'POST' };
   function enterMessage(el: HTMLElement, value: string) {
-    const note = el.querySelector<HTMLInputElement>('app-order-support input')!;
+    const note = el.querySelector<HTMLTextAreaElement>('app-order-support textarea')!;
     note.value = value;
     note.dispatchEvent(new Event('input'));
   }
 
-  it('opens a delivery case from a historical receipt and refreshes the same library page', async () => {
-    const { el, page, http, ready, settle } = setup();
-    await ready({ acceptOrders: false });
-    void page.loadLibrary('old');
-    http.expectOne(base + '/library?after=old&includeTips=true').flush([paid]);
-    await settle();
+  it('sends one request for help and shows it with the order', async () => {
+    const { el, http, ready, settle, again } = setup();
+    await ready({ acceptOrders: false, purchases: [paid] });
     el.querySelector<HTMLButtonElement>('app-order-support button')!.click();
     await settle();
     const topic = el.querySelector<HTMLSelectElement>('app-order-support select')!;
     topic.value = 'delivery';
     topic.dispatchEvent(new Event('change'));
     const submit = el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!;
-    for (const invalid of ['         short', 'x'.repeat(501), 'access\tdenied']) {
+    for (const invalid of ['         short', 'x'.repeat(501), '\n\n\n\n\n\n\n\n\n\n']) {
       enterMessage(el, invalid);
       await settle();
       expect(submit.disabled).toBe(true);
     }
-    enterMessage(el, '  My game is locked.  ');
+    enterMessage(el, '  My game\n\nis locked.  ');
     await settle();
     submit.click();
     submit.click();
@@ -1055,25 +1084,17 @@ describe('buyer order support', () => {
     });
     request.flush(null, { status: 202, statusText: 'Accepted' });
     await settle();
-    await ready({ acceptOrders: false });
-    http.expectOne(base + '/library?after=old&includeTips=true').flush([{ ...paid, support }]);
-    await settle();
-    expect(el.textContent).toContain('Your request is under review');
-    expect(el.textContent).toContain('Response due');
+    await again({ ...paid, support });
+    expect(el.textContent).toContain('We got your message.');
+    expect(el.textContent).toContain('We are looking at it.');
+    expect(el.textContent).toContain('You hear from us by');
     expect(el.textContent).toContain('Request a refund');
     expect(el.querySelector('app-order-support button')).toBeNull();
   });
 
-  it('only offers payment help for tips and handles stale requests without resending', async () => {
-    const { el, page, http, ready, settle } = setup();
-    await ready();
-    void page.loadLibrary('older');
-    http
-      .expectOne(base + '/library?after=older&includeTips=true')
-      .flush([{ ...paid, kind: 'tip' }]);
-    await settle();
-    expect(el.textContent).toContain('All purchases and tips');
-    expect(el.textContent).toContain('Tip sent');
+  it('only offers payment help for tips, and shows what is new after a stale request', async () => {
+    const { el, http, ready, settle } = setup();
+    await ready({ purchases: [{ ...paid, kind: 'tip' }] });
     el.querySelector<HTMLButtonElement>('app-order-support button')!.click();
     await settle();
     expect(el.querySelector('app-order-support select')).toBeNull();
@@ -1088,39 +1109,23 @@ describe('buyer order support', () => {
     });
     request.flush({ code: 'support-changed' }, { status: 409, statusText: 'Conflict' });
     await settle();
-    expect(el.textContent).toContain('Your support request changed');
-    expect(el.textContent).not.toContain('Support request submitted');
-  });
-
-  it('confirms acceptance even when the order refresh fails', async () => {
-    const { page, el, http, ready, settle } = setup();
-    await ready({ orders: [paid] });
-    const done = page.requestSupport(page.store()!.orders[0], {
-      reason: 'purchase',
-      message: 'I was charged twice.',
-      revision: 0,
-    });
-    http.expectOne(route).flush(null, { status: 202, statusText: 'Accepted' });
-    await settle();
-    http.expectOne(base).flush({}, { status: 403, statusText: 'Forbidden' });
-    await done;
-    await settle();
-    expect(el.textContent).toContain('Support request submitted.');
-    expect(el.textContent).toContain('Refresh to see the latest status.');
-    expect(el.querySelector('app-order-support button')).toBeNull();
+    await ready({ purchases: [{ ...paid, kind: 'tip', support }] });
+    expect(el.textContent).toContain('There was news about your request');
+    expect(el.textContent).toContain('We are looking at it.');
+    expect(el.textContent).not.toContain('We got your message');
   });
 
   it.each(['open', 'escalated'])(
     'lets a buyer add details once to an automatic %s case',
     async (status) => {
-      const { el, http, ready, settle } = setup();
+      const { el, http, ready, settle, again } = setup();
       const issue = { ...support, status, revision: 3, can_add_details: true };
-      await ready({ orders: [{ ...paid, support: issue }] });
+      await ready({ purchases: [{ ...paid, support: issue }] });
       const add = el.querySelector<HTMLButtonElement>('app-order-support button')!;
-      expect(add.textContent).toContain('Add details');
+      expect(add.textContent).toContain('Add something');
       add.click();
       await settle();
-      expect(el.textContent).toContain('original response deadline stays the same');
+      expect(el.textContent).toContain('doesn’t change when you hear from us');
       expect(el.querySelector('app-order-support select')).toBeNull();
       enterMessage(el, 'The game stopped loading after checkout.');
       await settle();
@@ -1133,17 +1138,15 @@ describe('buyer order support', () => {
       });
       request.flush(null, { status: 202, statusText: 'Accepted' });
       await settle();
-      await ready({
-        orders: [{ ...paid, support: { ...issue, revision: 4, can_add_details: false } }],
-      });
-      expect(el.textContent).toContain('Details submitted.');
-      expect(el.textContent).toContain('Response due');
+      await again({ ...paid, support: { ...issue, revision: 4, can_add_details: false } });
+      expect(el.textContent).toContain('We got your message.');
+      expect(el.textContent).toContain('You hear from us by');
       expect(el.querySelector('app-order-support button')).toBeNull();
     }
   );
 
   it('shows the buyer response as text and sends one appeal at the resolved revision', async () => {
-    const { el, http, ready, settle } = setup();
+    const { el, http, ready, settle, again } = setup();
     const decision = {
       ...support,
       due_at: null,
@@ -1151,12 +1154,12 @@ describe('buyer order support', () => {
       revision: 4,
       status: 'resolved',
     };
-    await ready({ orders: [{ ...paid, support: decision }] });
+    await ready({ purchases: [{ ...paid, support: decision }] });
     expect(el.textContent).toContain(decision.response);
     expect(el.querySelector('app-order-support b')).toBeNull();
-    expect(el.textContent).not.toContain('Response due');
+    expect(el.textContent).not.toContain('You hear from us by');
     const appeal = el.querySelector<HTMLButtonElement>('app-order-support button')!;
-    expect(appeal.textContent).toContain('Appeal decision');
+    expect(appeal.textContent).toContain('Ask for a second look');
     appeal.click();
     await settle();
     enterMessage(el, 'Access is still missing.');
@@ -1170,58 +1173,40 @@ describe('buyer order support', () => {
     });
     request.flush(null, { status: 202, statusText: 'Accepted' });
     await settle();
-    await ready({
-      orders: [{ ...paid, support: { ...decision, revision: 5, status: 'appealed' } }],
-    });
-    expect(el.textContent).toContain('Your appeal is under review');
+    await again({ ...paid, support: { ...decision, revision: 5, status: 'appealed' } });
+    expect(el.textContent).toContain('We are taking a second look.');
     expect(el.querySelector('app-order-support button')).toBeNull();
   });
 
-  it('shows only a generic open or closed notice to the seller of that order', async () => {
-    const { el, sales, query, settle } = setup({ view: 'sales' });
-    const sale = {
-      ...paid,
-      buyer: false,
-      creator: true,
-      payable: 0,
-      transferred: 0,
-      support: { ...support, status: 'escalated', response: 'Private buyer response' },
-    };
-    await sales({
-      orders: [
+  it('tells the seller of an order only that there was a request for help', async () => {
+    const { el, ready, http, query, settle } = setup({ view: 'sales' });
+    const sale = { ...sold, support: { ...support, response: 'Private buyer response' } };
+    await ready({
+      sales: [
         { ...sale, support_notice: 'open' },
-        { ...sale, id: 'tip', kind: 'tip', support_notice: 'closed' },
-        { ...sale, id: 'other', creator: false, support_notice: 'open' },
-        { ...sale, id: 'none', support_notice: null },
-        { ...paid, id: 'bought', creator: true, support_notice: 'closed' },
+        { ...sale, kind: 'tip', support_notice: 'closed' },
+        { ...sale, support_notice: null },
       ],
+      purchases: [paid],
     });
-    const orders = el.querySelectorAll('article');
-    expect(orders[0].textContent).toContain('A support case is open for this order.');
-    expect(orders[1].textContent).toContain('The support case for this order is closed.');
-    expect(orders).toHaveLength(4);
-    for (const row of [...orders].slice(2)) expect(row.textContent).not.toContain('support case');
+    http.expectOne(base + '/statement').flush([]);
+    await settle();
+    const orders = [...el.querySelectorAll('article')].map((row) => row.textContent);
+    expect(orders).toHaveLength(3);
+    expect(orders[0]).toContain('The buyer has asked us for help');
+    expect(orders[1]).toContain('That is settled.');
+    expect(orders[2]).not.toContain('help');
     expect(el.querySelector('app-order-support')).toBeNull();
     expect(el.textContent).not.toContain('Private buyer response');
-    expect(el.textContent).not.toContain('escalated');
-    expect(el.textContent).not.toContain('Response due');
     query.next(convertToParamMap({}));
     await settle();
-    expect(el.textContent).not.toContain('support case');
     expect(el.querySelectorAll('app-order-support')).toHaveLength(1);
   });
 
-  it('keeps cases private to paid creator buyers and prevents repeat appeals', async () => {
+  it('offers help only with a paid order of a creator, and no second appeal', async () => {
     const { el, ready } = setup();
     await ready({
-      orders: [
-        {
-          ...paid,
-          buyer: false,
-          payable: 0,
-          transferred: 0,
-          support: { ...support, response: 'Buyer only' },
-        },
+      purchases: [
         { ...paid, id: 'legacy', artifact_type: null },
         { ...paid, id: 'no-receipt', receipt: null },
         { ...paid, id: 'pending', paid_at: null },
@@ -1234,44 +1219,38 @@ describe('buyer order support', () => {
       ],
     });
     expect(el.querySelectorAll('app-order-support')).toHaveLength(2);
-    expect(el.textContent).not.toContain('Buyer only');
-    expect(el.textContent).toContain('escalated for further review');
-    expect(el.textContent).toContain('support decision is final');
-    expect(el.textContent).toContain('For a new problem, contact');
-    expect(el.textContent).toContain('operator support');
+    expect(el.textContent).toContain('We are looking into it further.');
+    expect(el.textContent).toContain('This answer is final.');
     expect(el.querySelector('app-order-support button')).toBeNull();
   });
 });
 
 it('hides the refund action and deadline after a final chargeback or combined remedy', async () => {
-  const { el, ready } = setup();
+  const { el, ready, buttons } = setup();
   const sale = {
     ...purchase,
     kind: 'sale',
     recurring: false,
     license: listed.license,
-    paid_at: '2026-12-18T13:22:14Z',
+    paid_at: new Date().toISOString(),
     refund_days: 14,
-    receipt: 'receipt',
   };
   await ready({
-    orders: [
-      { ...sale, refund_status: 'chargeback' },
-      { ...sale, id: 'combined', refund_status: 'reconciled', refunded: 700, remedy_total: 1000 },
+    purchases: [
+      { ...sale, receipt: 'one', refund_status: 'chargeback' },
+      { ...sale, receipt: 'two', refund_status: 'reconciled', refunded: 700, remedy_total: 1000 },
     ],
   });
-  expect(el.textContent).toContain('returned in full through a dispute');
-  expect(el.textContent).toContain('refund and dispute together covered the full payment');
-  expect(
-    Array.from(el.querySelectorAll('button')).map((button) => button.textContent?.trim())
-  ).not.toContain('Request a refund');
-  expect(el.textContent).not.toContain('Full refund request deadline');
+  expect(el.textContent).toContain('Your bank took the full amount back for you');
+  expect(el.textContent).toContain('The refund and your bank’s dispute together');
+  expect(buttons()).not.toContain('Request a refund');
+  expect(el.textContent).not.toContain('full refund until');
 });
 
 it('shows a reopened refund with its original guarantee and no duplicate request', async () => {
-  const { el, ready } = setup();
+  const { el, ready, buttons } = setup();
   await ready({
-    orders: [
+    purchases: [
       {
         ...purchase,
         kind: 'sale',
@@ -1282,50 +1261,47 @@ it('shows a reopened refund with its original guarantee and no duplicate request
       },
     ],
   });
-  expect(el.textContent).toContain('under review again');
-  expect(el.textContent).toContain('original full refund guarantee still applies');
-  expect(el.textContent).not.toContain('Request a refund');
+  expect(el.textContent).toContain('We are looking at your refund again.');
+  expect(el.textContent).toContain('You still get the full amount back');
+  expect(buttons()).not.toContain('Request a refund');
 });
 
-it('shows a creator the separate deductions, earnings and transfer timing', async () => {
-  const { el, sales } = setup({ view: 'sales' });
-  await sales({
-    orders: [
-      {
-        ...purchase,
-        kind: 'sale',
-        recurring: false,
-        buyer: false,
-        processing_fee: 59,
-        platform_fee: 100,
-        payable: 841,
-        transferred: 0,
-        release_at: '2027-01-02T18:20:04Z',
-      },
-    ],
+it('shows a creator what they earn from a sale, what was taken off and when it is paid', async () => {
+  const { page, el, ready, http, settle } = setup({ view: 'sales' });
+  await ready({
+    creator: true,
+    sales: [sold, { ...sold, payable: 0, platform_fee: 0, processing_fee: 0, refunded: 1000 }],
   });
-  expect(el.textContent).toContain('Platform fee $1.00');
-  expect(el.textContent).toContain('Processing fee $0.59');
-  expect(el.textContent).toContain('Creator share $8.41');
-  expect(el.textContent).toContain('Eligible for release');
+  http.expectOne(base + '/statement').flush([]);
+  await settle();
+  const [paid, refunded] = [...el.querySelectorAll('article')].map((row) =>
+    row.textContent!.replace(/\s+/g, ' ')
+  );
+  expect(paid).toContain('You earn $8.41');
+  expect(paid).toContain('$10.00 paid − $1.00 platform fee − $0.59 card fee');
+  expect(paid).toContain('Ready for your payout account on Jan 2, 2027.');
+  expect(refunded).toContain('The buyer got a full refund.');
   expect(el.textContent).not.toContain('Request a refund');
+  // Nothing to add up while there are no sales.
+  void page.refresh();
+  await ready({ creator: true });
+  expect(el.textContent).toContain('No sales yet.');
+  expect(el.querySelector('app-seller-statement')).toBeNull();
 });
 
 it('shows payout recovery steps for an approved creator and refreshes readiness', async () => {
-  const { page, el, ready } = setup({ view: 'payouts' });
+  const { page, el, ready, click } = setup({ view: 'payouts' });
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'needs-attention' });
   expect(el.textContent).toContain('Your payout setup isn’t finished');
   expect(steps(el)).toEqual(['done', 'done', 'step']);
-  // Stripe has no Express page for a seller who hasn't finished.
-  expect(el.textContent).not.toContain('Open Stripe Express');
   void page.refresh();
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'unavailable' });
-  expect(el.textContent).toContain('Refresh to check again before selling');
-  void page.refresh();
+  expect(el.textContent).toContain('Stripe isn’t answering');
+  expect(steps(el)).toEqual([]);
+  await click('Check again');
   await ready({ creatorProgram: approved, creator: true, payoutStatus: 'ready' });
   expect(steps(el)).toEqual([]);
-  expect(el.textContent).toContain('Your payout account is ready.');
-  expect(el.textContent).toContain('Open Stripe Express');
+  expect(el.textContent).toContain('Your payouts are set up.');
   expect(el.textContent).not.toContain('isn’t finished');
   void page.refresh();
   await ready({

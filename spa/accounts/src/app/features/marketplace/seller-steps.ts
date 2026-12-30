@@ -45,6 +45,8 @@ export class SellerSteps {
     const { application, terms } = this.program();
     const payouts = this.payouts();
     if (application?.status === 'suspended' || payouts === 'suspended') return null;
+    // Stripe doesn't answer: the last step may be done already.
+    if (payouts === 'unavailable') return null;
     const current =
       !application || application.status === 'declined' || application.terms !== terms;
     const now = current ? 0 : application.status === 'pending' ? 1 : payouts === 'ready' ? 3 : 2;

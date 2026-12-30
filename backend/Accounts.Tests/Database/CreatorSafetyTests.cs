@@ -272,7 +272,7 @@ public partial class PostgresMarketplaceTests
         await db.ScalarAsync("UPDATE market_payments SET paid_at=now()-interval '15 days'");
         var path = $"{Market}/orders/{stub.Order}";
         await buyer.Client.PostJsonAsync(path + "/refund-request", null, HttpStatusCode.Accepted);
-        var support = (await buyer.Client.GetJsonAsync(Market + "/library")).EnumerateArray().Single().GetProperty("support");
+        var support = (await buyer.Client.GetJsonAsync(Market + "/purchases")).EnumerateArray().Single().GetProperty("support");
         await buyer.Client.PostJsonAsync(path + "/support", new
         {
             reason = "details", message = "My address is 1 Private Lane.", revision = support.GetProperty("revision").GetInt32()
