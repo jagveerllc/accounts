@@ -42,7 +42,7 @@ public partial class PostgresMarketplaceTests
         using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
         var (seller, _, request) = await PayCreator(setup, stub, client);
         var account = await seller.AccountIdAsync();
-        await CreatorTest.Review(setup, "withhold", account, "We are looking into a report about your work.", "balances");
+        await CreatorTest.Review(setup, "withhold", account, "We are looking into a report about your work.");
         await db.ScalarAsync("UPDATE market_payments SET payout_qualified_at=now()");
         await SettleNow(setup, db);
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/transfers");
@@ -50,11 +50,10 @@ public partial class PostgresMarketplaceTests
         Assert.Empty((await client.PostJsonAsync(Quote, request with { AccountSub = null }, HttpStatusCode.OK)).GetProperty("offers").EnumerateArray());
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
-        var row = Assert.Single((await service.ListAsync("sub-operator", "balances")).Items, i => i.Actions.Contains("payout"));
-        Assert.Equal("On hold", row.Values["state"]);
-        Assert.Equal("$17.12 not sent yet", row.Values["amount"]);
+        var row = Assert.Single((await service.ListAsync("sub-operator", "creators")).Items, i => i.Actions.Contains("payout"));
+        Assert.Equal(("Payouts on hold, can’t sell", "$17.12"), (row.Values["state"], row.Values["owed"]));
 
-        await CreatorTest.Review(setup, "payout", account, resource: "balances");
+        await CreatorTest.Review(setup, "payout", account);
         await SettleNow(setup, db);
         await Balanced(db, 1712);
         var told = (await Notices(setup)).Where(n => n.Account == account).Select(n => n.Content.Subject).ToList();
@@ -274,11 +273,8 @@ public partial class PostgresMarketplaceTests
         await db.ScalarAsync("UPDATE market_payments SET paid_at=now()-interval '15 days'");
         var path = $"{Market}/orders/{stub.Order}";
         await buyer.Client.PostJsonAsync(path + "/refund-request", null, HttpStatusCode.Accepted);
-        var support = (await buyer.Client.GetJsonAsync(Market + "/purchases")).EnumerateArray().Single().GetProperty("support");
-        await buyer.Client.PostJsonAsync(path + "/support", new
-        {
-            reason = "details", message = "My address is 1 Private Lane.", revision = support.GetProperty("revision").GetInt32()
-        }, HttpStatusCode.Accepted);
+        await buyer.Client.PostJsonAsync(path + "/support", new { reason = "purchase", message = "My address is 1 Private Lane.", revision = 0 },
+            HttpStatusCode.Accepted);
         Assert.True(await setup.Factory.WithScopeAsync(sp => sp.GetRequiredService<MarketStore>()
             .ResolveRefund("operator", "ch_story", "Outside the window", CancellationToken.None)));
         Assert.Equal("refund-decided", (await buyer.Client.PostJsonAsync(path + "/refund-request", null, HttpStatusCode.Conflict)).Code());

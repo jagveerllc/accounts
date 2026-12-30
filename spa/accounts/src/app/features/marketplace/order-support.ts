@@ -14,14 +14,11 @@ export function canViewSupport(order: MarketplaceOrder): boolean {
   );
 }
 
-export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'appeal' | null {
+export function supportAction(order: MarketplaceOrder): 'new' | 'appeal' | null {
   if (!canViewSupport(order)) return null;
   const issue = order.support;
   if (!issue) return 'new';
-  if (issue.status === 'resolved') return 'appeal';
-  if (issue.can_add_details && (issue.status === 'open' || issue.status === 'escalated'))
-    return 'details';
-  return null;
+  return issue.status === 'resolved' ? 'appeal' : null;
 }
 
 @Component({
@@ -55,7 +52,9 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
           }
         </p>
         @if (issue.response) {
-          <blockquote class="border-l-2 border-line pl-3">{{ issue.response }}</blockquote>
+          <blockquote class="border-l-2 border-line pl-3 whitespace-pre-line">
+            {{ issue.response }}
+          </blockquote>
         }
         @if (!action) {
           <p>
@@ -74,18 +73,11 @@ export function supportAction(order: MarketplaceOrder): 'new' | 'details' | 'app
       </div>
     }
     @if (action) {
-      @let title =
-        action === 'appeal'
-          ? 'Ask for a second look'
-          : action === 'details'
-            ? 'Add something'
-            : 'Get help';
+      @let title = action === 'appeal' ? 'Ask for a second look' : 'Get help';
       @if (editing()) {
         <fieldset class="mt-3 grid min-w-0 basis-full gap-3 text-sm" [disabled]="busy()">
           <legend class="mb-2 font-medium">{{ title }}</legend>
-          @if (action === 'details') {
-            <p class="hint">You can do this once. It doesn’t change when you hear from us.</p>
-          } @else if (action === 'new' && item.kind !== 'tip') {
+          @if (action === 'new' && item.kind !== 'tip') {
             <label>
               What do you need help with?
               <select

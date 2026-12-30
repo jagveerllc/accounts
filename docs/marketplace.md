@@ -74,28 +74,28 @@ Accounts stops settling a payment when it can't tell what is right, and shows it
 | `rounding` | What is left is less than the smallest unit of the settlement currency. |
 | `refused` | Stripe refused the transfer or a recovery, or an unconfirmed one turned out not to exist. The audit log has Stripe's reason. A share that your own Stripe balance didn't cover isn't held: it is tried again every three hours. |
 
-For a creator charge with a partial dispute, compare the final credits in Stripe with the support case.
-Keep the case on hold if evidence is incomplete. Never assume that two credits cover distinct amounts.
+For a creator charge with a partial dispute, compare the final credits in Stripe with what the buyer wrote.
+Keep the payment on hold if evidence is incomplete. Never assume that two credits cover distinct amounts.
 
-1. In Administration, choose **Reconcile buyer remedy**. Enter the total distinct credit in cents and a
-   protected case reference separated by a space. For a $20 sale with a $15 refund and $5 chargeback,
+1. In Administration, choose **Count a refund and a dispute once**. Enter the total distinct credit in cents and the
+   dispute's case ID or another private reference, separated by a space. For a $20 sale with a $15 refund and $5 chargeback,
    use `2000 case_42` only if the two credits are separate, or `1500 case_42` if the $5 is included in
-   the $15. Keep buyer information and evidence documents in the protected case.
-2. A second independent reviewer checks the evidence and approves. Accounts checks the provider records
+   the $15. Keep buyer information and evidence documents outside of it.
+2. With several operators, a second one checks the evidence and approves. Accounts checks the provider records
    again before updating the journal. This action sends no money. A guaranteed request stays on hold
    until all of the gross amount is covered. If any amount is still due, arrange the remaining remedy
    through the provider, inform the buyer and reconcile the updated amounts.
 3. Review changes to a previously reconciled payment. A new or changed refund or dispute invalidates
-   the prior decision. Check the request and settlement queue before closing the support case.
+   the prior decision, and the payment waits under **To decide** again.
 
 For other eligible held payments compare the totals with Stripe and use the appropriate action.
 
-- **Release** settles the payment at its current amounts. The next round sends the creator what is still due once the refund window has passed, or takes back what was sent too much. A remainder too small for Stripe is written off to the operator. If the amounts change later, the payment can be held again.
-- **Refund buyer** asks Stripe to return the remaining amount. If the answer is lost, check the charge in Stripe and retain the same payment revision for any retry. Once a refund clears, the buyer loses access and the next settlement reclaims the creator’s share. Cancel a membership separately in Stripe to stop renewals.
+- **Let the payment continue** settles the payment at its current amounts. The next round sends the creator what is still due once the refund window has passed, or takes back what was sent too much. A remainder too small for Stripe is written off to the operator. If the amounts change later, the payment can be held again.
+- **Refund the buyer** asks Stripe to return the remaining amount. If the answer is lost, check the charge in Stripe and retain the same payment revision for any retry. Once a refund clears, the buyer loses access and the next settlement reclaims the creator’s share. Cancel a membership separately in Stripe to stop renewals.
 
 The receipt shows a pending refund while confirmation is outstanding. Accounts emails the buyer once when Stripe verifies the full cash refund, including tax. Partial refunds, open disputes and combined credits do not qualify. If Stripe later reverses the refund, Accounts reopens review and queues a correction. Check the original filing date and the latest Stripe evidence before deciding again. Mail delivery retries independently. Never submit another refund to fix an email failure.
 
-Both need a reason, which goes into the audit log with your account. A decision applies to the amounts you saw. If the payment changed in the meantime, Accounts refuses it and you load the queue again.
+A reason, if you give one, goes into the payment's history with your account. A decision applies to the amounts you saw. If the payment changed in the meantime, Accounts refuses it and you load the queue again.
 
 Watch the outbox gauges `marketplace_events`, `marketplace_transfers` and `marketplace_reviews` and the worker `marketplace` in the [metrics](configuration.md#metrics). An alert on the age of the oldest review tells you that a decision is waiting.
 

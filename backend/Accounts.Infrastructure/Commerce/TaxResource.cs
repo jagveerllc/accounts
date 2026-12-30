@@ -11,17 +11,17 @@ namespace Accounts.Infrastructure.Commerce;
 
 /// <summary>
 /// The operator's returns and forms with their dates (<see cref="TaxTask"/>). It files nothing: Stripe or the authority does,
-/// and the operator records here that it is done. The record is the review history itself.
+/// and the operator records here that it is done. That decision is the record: what was filed says who recorded it and when.
 /// </summary>
 public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     IOptions<MarketplaceOptions> market) : ReviewedResource(db, administration, clock, Definition)
 {
-    public static AdminResource Definition { get; } = Define("taxes", AdminGroups.Creators, "Taxes to file",
+    public static AdminResource Definition { get; } = InOnePlace(Define("taxes", AdminGroups.Creators, "Taxes to file",
         "Returns and forms by due date. File sales tax with the totals of Stripe's tax report, which has the plans too, and 1099 forms under Connect in Stripe's Dashboard. Then record it here.",
         [new("target", "Task"), new("due", "Due"), new("state", "Status"), new("details", "Figures")],
         [new("open", "To file", Queue: true), new("later", "Not over yet"), new("filed", "Filed")],
         new AdminAction("done", "Record as filed", "Say what was filed for this period and where the confirmation is.", RequiresReason: false,
-            Fields: [new("reference", "Confirmation number", "text", true, 120)]));
+            Fields: [new("reference", "Confirmation number", "text", true, 120)])));
 
     protected override string ViewOf(AdminItem target) => target.Values["state"] switch { "Filed" => "filed", "Not over yet" => "later", _ => "open" };
 
@@ -45,10 +45,13 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
                 if (query.Length > 0 ? query != period.Id && query != task.Id : filed != null && ++shown > DoneShown) continue;
                 var ended = period.End <= today;
                 var state = filed != null ? "Filed" : !ended ? "Not over yet" : period.Due < today ? "Overdue" : "To file";
-                var details = await FiguresAsync(period, ct) + (filed == null ? "" : $" · Filed: {filed}");
+                var details = await FiguresAsync(period, ct) + (filed == null ? "" : $" · Filed: {filed.Value}");
+                (string, string)[] record = filed == null ? [] :
+                    [("operation", Label(filed.Action)), ("at", $"{filed.RecordedAt:O}"), ("actor", filed.ActorId), ("reason", filed.Reason)];
                 rows.Add((filed != null ? 2 : ended ? 0 : 1, period.Due, Row(period.Id,
-                    CatalogProposal.Digest(new { period.Id, task.Label, task.Region, period.Start, period.End, period.Due, filed }),
-                    "Task", $"{task.Label}, {period.Name}", state, details, ended && filed == null ? ["done"] : [], ("due", $"{period.Due:yyyy-MM-dd}")) with { ScopeId = period.Id }));
+                    CatalogProposal.Digest(new { period.Id, task.Label, task.Region, period.Start, period.End, period.Due, filed?.Value }),
+                    "Task", $"{task.Label}, {period.Name}", state, details, ended && filed == null ? ["done"] : [],
+                    [("due", $"{period.Due:yyyy-MM-dd}"), .. record]) with { ScopeId = period.Id }));
             }
         }
         // What is open first, the earliest due date on top; then what was filed, the newest on top.
@@ -56,9 +59,9 @@ public sealed class TaxResource(AccountsDbContext db, IOptions<AdministrationOpt
     }
 
     /// <summary>What was recorded for each period that is done.</summary>
-    internal static Task<Dictionary<string, string?>> DoneAsync(AccountsDbContext db, CancellationToken ct) =>
-        db.StaffDecisions.AsNoTracking().Where(d => d.Resource == "taxes" && d.Action == "done" && d.Stage == "approved")
-            .GroupBy(d => d.Target).Select(g => new { g.Key, Value = g.Max(d => d.Value) }).ToDictionaryAsync(d => d.Key, d => d.Value, ct);
+    private static async Task<Dictionary<string, StaffDecision>> DoneAsync(AccountsDbContext db, CancellationToken ct) =>
+        (await db.StaffDecisions.AsNoTracking().Where(d => d.Resource == "taxes" && d.Action == "done" && d.Stage == "approved")
+            .OrderBy(d => d.RecordedAt).ToListAsync(ct)).GroupBy(d => d.Target).ToDictionary(d => d.Key, d => d.Last());
 
     private async Task<string> FiguresAsync(TaxPeriod period, CancellationToken ct)
     {

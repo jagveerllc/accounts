@@ -48,8 +48,7 @@ public sealed class SendSupportNoticeCommandHandler(IAccountsDbContext db, AppEm
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     public Task<bool> Handle(SendSupportNoticeCommand request, CancellationToken cancellationToken) =>
-        // A decision that reached the app needs nobody.
-        request.Topic == "visibility" ? Task.FromResult(true) : db.RetryOnConflictAsync(async _ =>
+        db.RetryOnConflictAsync(async _ =>
         {
             db.ClearChanges();
             var staff = false;

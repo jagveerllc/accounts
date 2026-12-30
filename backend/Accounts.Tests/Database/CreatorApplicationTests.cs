@@ -77,7 +77,7 @@ public sealed class CreatorApplicationTests
         await using var db = TemporaryDatabase.Create();
         using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings() };
         await using var setup = stub.Start(db);
-        await CreatorTest.Review(setup,"commission","policy","850");
+        await CreatorTest.Review(setup,"terms","policy","commission=850");
         var first = new TestUser(setup.Factory,"operator");
         await first.Client.PostJsonAsync(Market+"/apply", CreatorTest.Application(), HttpStatusCode.Conflict);
         Assert.Equal(0,await db.ScalarAsync("SELECT count(*) FROM market_seller_consents"));
@@ -86,10 +86,11 @@ public sealed class CreatorApplicationTests
         var policy = (await service.ListAsync(first.Sub,"creators","policy")).Items.Single(i => i.Id=="policy");
         Assert.Equal(850,await db.ScalarAsync("SELECT basis_points FROM market_creator_policy"));
         foreach (var (field,value) in new[] { ("commission","10001"),("threshold","-1"),("hold","15"),
-            ("hold","7"),("window","20"),("minimum","20000"),("maximum","0") })
+            ("hold","7"),("window","20"),("minimum","20000"),("maximum","0"),("commission","") })
         {
-            var request = new AdminChange(policy.Id,policy.Revision,"Check limits",Guid.NewGuid(),new() { ["value"]=value });
-            Assert.Equal(HttpStatusCode.BadRequest,(await service.SendAsync(first.Sub,"creators."+field,request)).StatusCode);
+            var values = new[] { "commission","minimum","maximum","threshold","hold","window" }.ToDictionary(key => key,key => key == field ? value : "");
+            var request = new AdminChange(policy.Id,policy.Revision,"Check limits",Guid.NewGuid(),values);
+            Assert.Equal(HttpStatusCode.BadRequest,(await service.SendAsync(first.Sub,"creators.terms",request)).StatusCode);
         }
     }
 }

@@ -196,7 +196,7 @@ public partial class PostgresMarketplaceTests
         await db.ScalarAsync("UPDATE market_quotes SET expires_at=now()-interval '1 minute'");
         await buyer.Client.PostJsonAsync(Market + "/checkout", Body(latest), HttpStatusCode.Conflict);
         await Read(request);
-        await CreatorTest.Review(setup, "commission", "policy", "1100");
+        await CreatorTest.Review(setup, "terms", "policy", "commission=1100");
         Assert.Empty((await Read(request)).GetProperty("offers").EnumerateArray());
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_seller_consents"));
         var blockedListing = await service.PostJsonAsync(Listings+"/status",work,HttpStatusCode.OK);

@@ -104,7 +104,8 @@ public sealed record AdminAction(string Id, string Label, string Description, bo
         {
             if (!values.TryGetValue(field.Key, out var value) || value is null ||
                 field.Required && string.IsNullOrWhiteSpace(value) || value.Length > field.MaxLength ||
-                value != value.Trim() || value.Any(char.IsControl)) return false;
+                value != value.Trim() ||
+                value.Any(c => char.IsControl(c) && (c != '\n' || field.Type != "textarea"))) return false;
             if (field.Type == "datetime" && value.Length > 0 && !DateTimeOffset.TryParseExact(value,
                 ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"], CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out _)) return false;
@@ -162,7 +163,7 @@ public static class AdministrationManifest
     // What an operator opens most often stands first in its group.
     private static readonly string[] Places =
     [
-        "creators", "marketplace", "remedies", "balances", "taxes", "admissions", "members", "entitlements", "profiles", "invitations", "catalog"
+        "marketplace", "creators", "taxes", "admissions", "members", "entitlements", "profiles", "invitations", "catalog"
     ];
 
     /// <summary>Resources of one group stand together, as the console expects.</summary>

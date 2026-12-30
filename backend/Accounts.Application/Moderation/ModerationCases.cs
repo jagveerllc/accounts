@@ -156,7 +156,7 @@ public sealed class ModerationCaseHandlers(
     public async Task<CaseDto> Handle(DecideProfileCommand request, CancellationToken cancellationToken)
     {
         if (request.ReviewId is not { } review) operators.RequireOperator(request.Sub);
-        else if (!await db.StaffDecisions.AnyAsync(d => d.Previous == review && d.Stage == "approved" &&
+        else if (!await db.StaffDecisions.AnyAsync(d => (d.Id == review || d.Previous == review) && d.Stage == "approved" &&
                      d.Resource == "profiles" && d.Target == request.WorkspaceId && d.ActorId == request.AccountId &&
                      d.Action == (request.Hidden == true ? "hide" : "restore"), cancellationToken))
             throw DomainException.Forbidden("administration-denied", "A matching profile approval is required.");

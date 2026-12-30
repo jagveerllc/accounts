@@ -314,7 +314,6 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
                 p.remedy_total,
                 CASE WHEN o.buyer=$1 AND sc.order_id IS NOT NULL THEN jsonb_build_object(
                     'reason',sc.reason,'status',sc.status,'revision',sc.revision,'due_at',sc.due_at,
-                    'can_add_details',NOT sc.buyer_details AND sc.due_at IS NOT NULL AND sc.appealed_at IS NULL,
                     'response',sc.response) END AS support,
                 CASE WHEN o.seller=$1 AND sc.order_id IS NOT NULL THEN
                     CASE WHEN sc.due_at IS NULL THEN 'closed' ELSE 'open' END END AS support_notice,

@@ -15,16 +15,15 @@ internal static class CreatorTest
         static AdministrationGrant Support(string actor) => new()
         {
             Subject = "sub-" + actor,
-            Permissions = ["remedies.read","remedies.respond","remedies.resolve","remedies.approve","remedies.reject"]
+            Permissions = ["marketplace.read","marketplace.reply","marketplace.close","marketplace.approve","marketplace.reject"]
         };
         static AdministrationGrant Grant(string actor) => new()
         {
             Subject = "sub-" + actor,
             Permissions = ["creators.read","creators.admit","creators.decline","creators.suspend","creators.reinstate",
                 "creators.accept","creators.return","creators.restrict","creators.restore","creators.approve","creators.reject",
-                "creators.commission","creators.minimum","creators.maximum","creators.threshold","creators.hold","creators.window",
-                .. Support(actor).Permissions,
-                "balances.read","balances.withhold","balances.payout","balances.qualify","balances.absorb","balances.approve","marketplace.read","marketplace.approve","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
+                "creators.terms","creators.withhold","creators.payout",
+                .. Support(actor).Permissions,"marketplace.qualify","marketplace.absorb","marketplace.refund","marketplace.release","marketplace.resolve","marketplace.reconcile",
                 "marketplace.loss","taxes.read","taxes.done","taxes.approve"]
         };
         var settings = alone ? ProviderRequests.Settings(Grant("operator")) :
@@ -48,6 +47,7 @@ internal static class CreatorTest
         terms = "seller-v1", termsUrl = "https://example.org/seller-v1", policyRevision, revision
     };
 
+    /// <param name="value">The message to the seller. For the fees and limits what changes, such as <c>hold=14</c>.</param>
     public static async Task Review(BillingSetup setup, string action, string target, string? value = null, string resource = "creators")
     {
         var alone = setup.Factory.Services.GetRequiredService<IOptions<AdministrationOptions>>().Value.SoleOperator;
@@ -58,7 +58,8 @@ internal static class CreatorTest
         var row = (await service.ListAsync(first.Sub,resource,target)).Items.Single(i =>
             (i.Id == target || i.Values["details"].Contains(target)) && i.Actions.Contains(action));
         var proposed = new AdminChange(row.Id,row.Revision,"Staff note",Guid.NewGuid(),value == null ? null :
-            new() { [row.Id == "policy" ? "value" : "response"] = value });
+            action != "terms" ? new() { ["response"] = value } : new[] { "commission","minimum","maximum","threshold","hold","window" }
+                .ToDictionary(key => key,key => value.Split(' ').Select(v => v.Split('=')).SingleOrDefault(v => v[0] == key)?[1] ?? ""));
         (await service.SendAsync(first.Sub,resource+"."+action,proposed)).EnsureSuccessStatusCode();
         if (alone)
         {

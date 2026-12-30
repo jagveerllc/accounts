@@ -207,7 +207,9 @@ export class PurchaseCard {
             : 'You don’t need to ask again.')
         );
       case 'resolved':
-        return asked + 'We answered it. If something is new, write to us with the order number.';
+        return (
+          asked + 'We answered it by email. If something is new, write to us with the order number.'
+        );
     }
     const back = order.remedy_total ?? order.refunded;
     return back ? `You got ${formatMoney(back, order.currency)} back.` : asked.trim() || null;

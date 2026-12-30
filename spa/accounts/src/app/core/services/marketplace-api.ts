@@ -52,7 +52,7 @@ export interface MarketplaceOffer {
 }
 
 export interface OrderSupportRequest {
-  reason: 'delivery' | 'purchase' | 'appeal' | 'details';
+  reason: 'delivery' | 'purchase' | 'appeal';
   message: string;
   revision: number;
 }
@@ -62,7 +62,6 @@ export interface MarketplaceOrder {
   support_notice?: 'open' | 'closed' | null;
   support?: {
     status: 'open' | 'escalated' | 'resolved' | 'appealed' | 'final';
-    can_add_details?: boolean;
     revision: number;
     due_at: string | null;
     response: string | null;

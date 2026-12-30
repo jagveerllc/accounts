@@ -1,6 +1,9 @@
 namespace Accounts.Domain.Entitlements;
 
-/// <summary>Append-only review history for delegated identity and marketplace decisions.</summary>
+/// <summary>
+/// What an operator asked for or decided. A request that waited for a second person has a row of its own, which its decision names
+/// as <see cref="Previous"/>. Only the stage of a decision that went to a payment provider changes, when its answer is there.
+/// </summary>
 public sealed class StaffDecision
 {
     public Guid Id { get; init; }

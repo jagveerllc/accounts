@@ -33,22 +33,22 @@ public partial class PostgresMarketplaceTests
         Assert.True((await buyer.Client.GetJsonAsync(Market)).GetProperty("purchases").GetArrayLength() > 0);
         var provider = new ProviderRequests(setup.Factory);
         Assert.Contains("Payments and refunds", await provider.ManifestAsync(admin.Sub));
-        var payment = (await provider.ListAsync(admin.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "payment");
-        Assert.StartsWith("Story · gross 2000 cents · reason ", payment.Values["details"]);
+        var payment = (await provider.ListAsync(admin.Sub, "marketplace")).Items.Single(i => Kind(i) == "payment");
+        Assert.Equal(("Story", "$20.00", "On hold: bought twice"), (payment.Values["name"], payment.Values["amount"], payment.Values["state"]));
         var refund = new AdminChange(payment.Id, payment.Revision, "Duplicate", Guid.NewGuid());
         foreach (var actor in new[] { "sub-agent", "sub-creator" })
             Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(actor, "marketplace.refund", refund)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await provider.SendAsync(admin.Sub, "marketplace.refund", refund with { Revision = "stale" })).StatusCode);
         (await provider.SendAsync(admin.Sub, "marketplace.refund", refund)).EnsureSuccessStatusCode();
         Assert.True(await Granted(setup));
-        var review = (await provider.ListAsync(finance.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "Request");
+        var review = (await provider.ListAsync(finance.Sub, "marketplace")).Items.Single(i => Kind(i) == "request");
         Assert.Contains("approve", review.Actions);
         Assert.Contains("ch_story", review.Values["details"]);
         async Task<string[]> Kinds(string view) => (await provider.ListAsync(finance.Sub, "marketplace", view: view)).Items
-            .Select(i => i.Values["kind"]).Distinct().ToArray();
+            .Select(Kind).Distinct().ToArray();
         Assert.Equal(["payment"], await Kinds("records"));
-        Assert.Equal(["Request"], await Kinds("requests"));
-        Assert.Equal(["Order"], await Kinds("history"));
+        Assert.Equal(["request"], await Kinds("requests"));
+        Assert.Equal(["payment"], await Kinds("payments"));
         var approve = new AdminChange(review.Id, review.Revision, "Provider confirmed", Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync(admin.Sub, "marketplace.approve", approve)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await provider.SendAsync("sub-creator", "marketplace.approve", approve)).StatusCode);
@@ -58,9 +58,9 @@ public partial class PostgresMarketplaceTests
             INSERT INTO market_moves(id,charge,amount,review,retry_at)
             VALUES(gen_random_uuid(),'ch_story',1,true,now()+interval '1 hour')
             """);
-        var waiting = (await provider.ListAsync(finance.Sub, "marketplace")).Items;
-        Assert.Empty(waiting.Single(i => i.Values["kind"] == "payment").Actions);
-        Assert.DoesNotContain("approve", waiting.Single(i => i.Values["kind"] == "Request").Actions);
+        Assert.Empty(await Kinds("records"));
+        Assert.Empty((await provider.ListAsync(finance.Sub, "marketplace", view: "payments")).Items.Single().Actions);
+        Assert.DoesNotContain("approve", (await provider.ListAsync(finance.Sub, "marketplace", view: "requests")).Items.Single().Actions);
         Assert.Equal(HttpStatusCode.Conflict, (await provider.SendAsync(finance.Sub, "marketplace.approve", approve)).StatusCode);
         Assert.Equal(0, await db.ScalarAsync("""SELECT count(*) FROM "StaffDecisions" WHERE "Stage"='dispatch'"""));
         await db.ScalarAsync("DELETE FROM market_moves WHERE provider_id IS NULL");
@@ -70,7 +70,8 @@ public partial class PostgresMarketplaceTests
             approve with { RequestId = Guid.NewGuid() })).StatusCode);
         Assert.Single(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
         Assert.False(await Granted(setup));
-        Assert.Equal(3, await db.ScalarAsync("""SELECT count(*) FROM "StaffDecisions" WHERE "Resource"='marketplace'"""));
+        // The request, and the approval that ended as Stripe's answer.
+        Assert.Equal(2, await db.ScalarAsync("""SELECT count(*) FROM "StaffDecisions" WHERE "Resource"='marketplace'"""));
     }
 
     [PostgresFact]
@@ -101,18 +102,19 @@ public partial class PostgresMarketplaceTests
         var api = new ProviderRequests(setup.Factory);
         await api.ManifestAsync(clerk.Sub);
         static AdminChange Change(AdminItem item) => new(item.Id, item.Revision, "Reviewed", Guid.NewGuid());
-        var waiting = (await api.ListAsync(clerk.Sub, "marketplace")).Items;
-        var delayed = waiting.Single(i => i.Values["kind"] == "event");
+        var found = (await api.ListAsync(clerk.Sub, "marketplace", view: "payments")).Items;
+        var delayed = found.Single(i => Kind(i) == "event");
         Assert.Empty(delayed.Actions);
-        Assert.Empty(waiting.Single(i => i.Values["kind"] == "movement").Actions);
+        Assert.Empty(found.Single(i => Kind(i) == "payment").Actions);
+        Assert.Empty((await api.ListAsync(clerk.Sub, "marketplace", view: "records")).Items);
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(clerk.Sub, "marketplace.retry", Change(delayed))).StatusCode);
         await db.ScalarAsync("UPDATE market_inbox SET retry_at='2020-01-01 00:00:00+00'; UPDATE market_moves SET retry_at=now()");
         var ready = (await api.ListAsync(clerk.Sub, "marketplace")).Items;
-        Assert.Contains("check", ready.Single(i => i.Values["kind"] == "movement").Actions);
-        var retry = ready.Single(i => i.Values["kind"] == "event");
+        Assert.Contains("check", ready.Single(i => Kind(i) == "payment").Actions);
+        var retry = ready.Single(i => Kind(i) == "event");
         Assert.Contains("retry", retry.Actions);
         (await api.SendAsync(clerk.Sub, "marketplace.retry", Change(retry))).EnsureSuccessStatusCode();
-        var review = (await api.ListAsync(finance.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "Request");
+        var review = (await api.ListAsync(finance.Sub, "marketplace")).Items.Single(i => Kind(i) == "request");
         // Simulate the worker moving retry_at just as the authorization commits. No payment call ran.
         await db.ScalarAsync("""
             CREATE FUNCTION pause_event() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -130,10 +132,10 @@ public partial class PostgresMarketplaceTests
             DROP TRIGGER pause_event ON "StaffDecisions";
             UPDATE market_inbox SET retry_at='2020-01-01 00:00:00+00'
             """);
-        var renewed = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "event");
+        var renewed = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => Kind(i) == "event");
         Assert.NotEqual(retry.Revision, renewed.Revision);
         (await api.SendAsync(clerk.Sub, "marketplace.retry", Change(renewed))).EnsureSuccessStatusCode();
-        var accepted = (await api.ListAsync(finance.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "Request");
+        var accepted = (await api.ListAsync(finance.Sub, "marketplace")).Items.Single(i => Kind(i) == "request");
         (await api.SendAsync(finance.Sub, "marketplace.approve", Change(accepted))).EnsureSuccessStatusCode();
         Assert.Equal(0, await db.ScalarAsync("SELECT attempts FROM market_inbox WHERE event_id='evt_delay'"));
     }

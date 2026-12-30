@@ -209,7 +209,6 @@ public sealed class ProfileSupportTests
         Assert.Equal(HttpStatusCode.NotFound, await Send("urgent", staff, secret: OwnerKey));
         Assert.Equal(HttpStatusCode.BadRequest, await Send("urgent", [(reviewer.Sub, "everybody")]));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, await Send("urgent", [("nobody", "staff")]));
-        Assert.Equal(HttpStatusCode.NoContent, await Send("visibility", staff));
         Assert.Empty(await Queued());
 
         // Urgent ones each at once. The others at most once an hour, with none left out.

@@ -11,7 +11,8 @@ namespace Accounts.Application.Administration;
 
 /// <summary>
 /// Two-person authorization bound to live grants and the exact target state. With <see cref="AdministrationOptions.SoleOperator"/>
-/// there is nobody to wait for: one person's decision is request and approval at once, also about what is their own.
+/// there is nobody to wait for: one person's decision applies at once, also about what is their own. The journal has one row for
+/// what somebody decided, and one more for a request that waited for a second person.
 /// </summary>
 public abstract class ReviewedResource(IAccountsDbContext db, IOptions<AdministrationOptions> settings,
     TimeProvider time, AdminResource description) : IAdministrationResource
@@ -19,11 +20,15 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
     public AdminResource Description => SoleOperator ? description.ForOneOperator() : description;
     protected IAccountsDbContext Database => db;
     protected DateTime Now => time.GetUtcNow().UtcDateTime;
-    protected virtual bool External => false;
+    /// <summary>Whether an action asks a payment provider. Then its decision is saved first and applied after, never in one transaction.</summary>
+    protected virtual bool Sends(string action) => false;
     protected bool SoleOperator => settings.Value.SoleOperator;
     /// <summary>Who may have no part in the target. A sole operator has nobody to leave it to.</summary>
     protected string[] MustBeIndependent(params string[] staff) => SoleOperator ? [] : staff;
-    protected virtual bool RequiresIndependentReader => false;
+    /// <summary>Whether its records have correspondence or notes in them, which nobody with a part in the matter may read.</summary>
+    protected virtual bool Private => false;
+    /// <summary>What somebody with a part in the matter sees of a record.</summary>
+    protected virtual AdminItem ForParties(AdminItem row) => row with { Actions = [] };
     protected virtual bool CanPropose(AdministrationGrant grant) => true;
 
     /// <summary>Only known rejections before dispatch. Do not use for unknown provider outcomes.</summary>
@@ -55,6 +60,10 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 new("reject", "Reject", "End this request without applying it.", Kind: "reject")],
             group, [.. records, new(Requests, "Waiting for a second person", Queue: true), new(Past, "History")]);
 
+    /// <summary>Without a list of decisions beside the records: each record says itself what was decided about it.</summary>
+    protected static AdminResource InOnePlace(AdminResource resource) =>
+        resource with { Views = resource.Views!.Where(v => v.Id != Past).ToArray() };
+
     protected static readonly AdminColumn[] Plain = [new("target", "Reference"), new("kind", "Type"), new("state", "Status"), new("details", "Details")];
 
     protected static string Usd(long cents) => (cents / 100m).ToString("$#,##0.00", CultureInfo.InvariantCulture);
@@ -79,12 +88,11 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         Values = Description.Columns.ToDictionary(c => c.Key, c => item.Values.GetValueOrDefault(c.Key, ""))
     };
 
-    private string Label(string action) => Description.Actions.FirstOrDefault(a => a.Id == action)?.Label ?? action;
+    protected string Label(string action) => Description.Actions.FirstOrDefault(a => a.Id == action)?.Label ?? action;
 
     protected abstract Task<List<AdminItem>> TargetsAsync(string query, CancellationToken ct);
-    // A precise lookup may span far more records than the ordinary work queue. Page it
-    // at the source while retaining the same authorization, conflict and replay checks.
-    protected virtual Task<List<AdminItem>?> RecordPageAsync(string query, int offset, int take, CancellationToken ct) =>
+    /// <summary>A view with more records than one read of all of them can hold: a part of it, or null for the others.</summary>
+    protected virtual Task<List<AdminItem>?> PageAsync(string view, string query, int offset, int take, CancellationToken ct) =>
         Task.FromResult<List<AdminItem>?>(null);
     protected abstract Task<AdminItem> VerifyAsync(string target, string action, string? value,
         string[] staffIds, CancellationToken ct);
@@ -108,6 +116,15 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         CatalogProposal.Digest(new { grants = grant.ResourceGrantsDigest ?? throw Denied(), Description.Id,
             actorId, action, requestId, target, revision, reason, value });
 
+    // The one field of an action is the value itself. Of several, those that were filled in: "commission=1500 hold=14".
+    private string? Value(string action, AdminChange change) => change.Values switch
+    {
+        null => null,
+        { Count: 1 } one => one.Values.Single(),
+        var several => string.Join(' ', Description.Actions.Single(a => a.Id == action).Fields!
+            .Where(f => several[f.Key] != "").Select(f => $"{f.Key}={several[f.Key]}"))
+    };
+
     private bool CurrentProposal(AdministrationGrant grant, StaffDecision proposal) =>
         proposal.Fingerprint == ProposalFingerprint(grant, proposal.ActorId, proposal.Action, proposal.Id,
             proposal.Target, proposal.Revision, proposal.Reason, proposal.Value);
@@ -121,9 +138,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         if (cursor != null && (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out offset) ||
             offset > 1_000_000)) throw Invalid();
         const int size = 20;
-        var records = view is null or "records" ? await RecordPageAsync(query, offset, size + 1, ct) : null;
+        var records = view == null ? null : await PageAsync(view, query, offset, size + 1, ct);
         var targets = records ?? await TargetsAsync(query, ct);
-        if (records != null) view = "records";
         var skip = records == null ? offset : 0;
         var rows = new List<Func<Task<AdminItem>>>();
         var ids = targets.Select(t => t.Id).ToArray();
@@ -136,13 +152,13 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 (await TargetsAsync(entry.Target, ct)).FirstOrDefault(t => t.Id == entry.Target)))));
         }
         // The same decision is never sent twice (ExecuteAsync), so it isn't offered either while its answer is missing.
-        var sent = !External ? [] : (await History.Where(d => d.Stage == "dispatch" && ids.Contains(d.Target))
+        var sent = !Description.Actions.Any(a => Sends(a.Id)) ? [] : (await History.Where(d => d.Stage == "dispatch" && ids.Contains(d.Target))
             .Select(d => new { d.Target, d.Revision }).ToListAsync(ct)).Select(d => (d.Target, d.Revision)).ToHashSet();
-        rows.AddRange(targets.Where(t => view == null || ViewOf(t) == view).Select(t => (Func<Task<AdminItem>>)(() =>
+        rows.AddRange(targets.Where(t => view == null || records != null || ViewOf(t) == view).Select(t => (Func<Task<AdminItem>>)(() =>
             Task.FromResult(sent.Contains((t.Id, t.Revision))
                 ? t with { Actions = [], Values = new(t.Values) { ["state"] = "Sent to Stripe, no answer yet" } }
                 : t with { Actions = CanPropose(grant) ? t.Actions.Where(a => Can(grant, a)).ToArray() : [] }))));
-        if (view is null or Past)
+        if (view is null or Past && Description.Views!.Any(v => v.Id == Past))
         {
             var audit = await History.Where(d => d.Stage != "requested" && (query == "" || d.Target == query || ids.Contains(d.Target)))
                 .OrderByDescending(d => d.RecordedAt).ThenBy(d => d.Id).Take(100).ToListAsync(ct);
@@ -155,12 +171,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         foreach (var read in rows.Skip(skip).Take(size))
         {
             var row = await read();
-            if ((RequiresIndependentReader || row.Actions.Length > 0) && !await MayReviewAsync(row.ScopeId, actor, ct))
-            {
-                // Private correspondence and staff notes must also be hidden on reviews and audit rows.
-                if (!RequiresIndependentReader) page.Add(row with { Actions = [] });
-            }
-            else page.Add(row);
+            page.Add((Private || row.Actions.Length > 0) && !await MayReviewAsync(row.ScopeId, actor, ct) ? ForParties(row) : row);
         }
         await AddAsync(page, ct);
         return new(page.Select(Complete).ToArray(), skip + size < rows.Count
@@ -203,7 +214,7 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
         var outcome = await db.RetryTransactionAsync(async (_, token) =>
         {
             var actor = await ActorIdAsync(grant, token);
-            var value = change.Values?.Values.SingleOrDefault();
+            var value = Value(action, change);
             var fingerprint = action is "approve" or "reject"
                 ? CatalogProposal.Digest(new { grant.Subject, Description.Id, action, change })
                 : ProposalFingerprint(grant, actor, action, change.RequestId, change.ItemId, change.Revision, change.Reason, value);
@@ -213,15 +224,11 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 if (replay.Fingerprint != fingerprint || replay.Resource != Description.Id || replay.ActorId != actor)
                     throw Stale();
                 if (action == "approve" && !Can(grant, replay.Action)) throw Denied();
-                // What one operator asked for was decided with it.
-                if (SoleOperator) replay = await History.SingleOrDefaultAsync(d => d.Previous == replay.Id, token) ?? throw Stale();
-                if (replay.Stage == "dispatch" && !await History.AnyAsync(d =>
-                        d.Previous == replay.Id && d.Stage == "confirmed", token)) throw Stale();
+                // It has no answer yet, or changed nothing.
+                if (replay.Stage is "dispatch" or "aborted") throw Stale();
                 return (Decision: replay, Dispatch: false);
             }
 
-            var approved = External ? "dispatch" : "approved";
-            var stage = "requested";
             var target = change.ItemId;
             var revision = change.Revision;
             var operation = action;
@@ -232,9 +239,10 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 source = await History.SingleOrDefaultAsync(d => d.Id == id && d.Stage == "requested", token) ?? throw Stale();
                 if (source.Fingerprint != change.Revision || await History.AnyAsync(d => d.Previous == source.Id, token))
                     throw Stale();
-                stage = action == "reject" ? "rejected" : approved;
                 (operation, target, revision, value) = (source.Action, source.Target, source.Revision, source.Value);
             }
+            var stage = action == "reject" ? "rejected" : source == null && !SoleOperator ? "requested" :
+                Sends(operation) ? "dispatch" : "approved";
             var scope = source?.ScopeId;
             if (stage == "rejected")
             {
@@ -251,12 +259,12 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                     if (author == null || settings.Value.For(author) is not { } prior || !Can(prior, operation) || !CanPropose(prior))
                         throw Denied();
                 }
-                if (!External) await db.LockProfilesAsync(token);
+                if (!Sends(operation)) await db.LockProfilesAsync(token);
                 var item = await VerifyAsync(target, operation, value, MustBeIndependent(source == null ? [actor] : [actor, source.ActorId]), token);
                 if (item.Id != target || item.Revision != revision || !item.Actions.Contains(operation) ||
                     source != null && item.ScopeId != source.ScopeId) throw Stale();
                 scope = item.ScopeId;
-                if (External && (source != null || SoleOperator) && await History.AnyAsync(e => e.Stage == "dispatch" &&
+                if (stage == "dispatch" && await History.AnyAsync(e => (e.Stage == "dispatch" || e.Stage == "confirmed") &&
                     e.Target == target && e.Revision == revision, token)) throw Stale();
             }
 
@@ -267,20 +275,8 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
                 Reason = change.Reason, Fingerprint = fingerprint, RecordedAt = Now
             };
             db.StaffDecisions.Add(entry);
-            if (SoleOperator)
-            {
-                // The journal keeps both steps, so that everything after it reads the same with one operator and with two.
-                (source, stage) = (entry, approved);
-                entry = new StaffDecision
-                {
-                    Id = Guid.NewGuid(), Previous = source.Id, Resource = source.Resource, ActorId = actor, Action = operation,
-                    Stage = stage, Target = target, ScopeId = scope, Revision = revision, Value = value,
-                    Reason = source.Reason, Fingerprint = fingerprint, RecordedAt = source.RecordedAt
-                };
-                db.StaffDecisions.Add(entry);
-            }
             await db.SaveChangesAsync(token);
-            if (stage == "approved") await ApplyAsync(source!, actor, token);
+            if (stage == "approved") await ApplyAsync(source ?? entry, actor, token);
             return (Decision: entry, Dispatch: stage == "dispatch");
         }, ct);
         var saved = outcome.Decision;
@@ -296,15 +292,9 @@ public abstract class ReviewedResource(IAccountsDbContext db, IOptions<Administr
             {
                 failure = ex.Failure;
             }
-            db.StaffDecisions.Add(new StaffDecision
-            {
-                Id = Guid.NewGuid(), Previous = saved.Id, Resource = saved.Resource, ActorId = saved.ActorId,
-                Action = saved.Action, Stage = failure == null ? "confirmed" : "aborted",
-                Target = saved.Target, ScopeId = saved.ScopeId, Revision = saved.Revision,
-                Reason = failure == null ? "Provider operation confirmed" : "Rejected before dispatch",
-                Fingerprint = saved.Fingerprint, RecordedAt = Now
-            });
-            await db.SaveChangesAsync(ct);
+            var answer = failure == null ? "confirmed" : "aborted";
+            await db.StaffDecisions.Where(d => d.Id == saved.Id && d.Stage == "dispatch")
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.Stage, answer), ct);
             if (failure != null) throw failure;
         }
         return new(change.RequestId, "applied", saved.Stage switch

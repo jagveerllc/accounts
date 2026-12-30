@@ -285,9 +285,9 @@ public sealed partial class MarketStore : IMarketEventRouter
         await using var cmd = Sql(db,"""
             INSERT INTO market_payments AS p
             (charge,order_id,currency,gross,tax,refunded,disputed,payable,paid_at,valid_until,release_at,review,entitled,
-                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since,remedy_evidence,tax_region)
+                pending,balance_id,balance_currency,balance_amount,processing_fee,exchange_rate,observed_at,invoice,review_since,remedy_evidence,tax_region,dispute_due)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12,$13,$14,$15,$16,$17,$18,$19::numeric,$20,$21::text,
-                CASE WHEN $12 THEN now() END,$24::text,$25::text)
+                CASE WHEN $12 THEN now() END,$24::text,$25::text,$26::timestamptz)
             ON CONFLICT(charge) DO UPDATE SET refunded=excluded.refunded,disputed=excluded.disputed,payable=excluded.payable,
               -- An operator's release stands while the refunded and disputed amounts it was made for do.
               remedy_total=$23::bigint,remedy_evidence=excluded.remedy_evidence,
@@ -308,7 +308,7 @@ public sealed partial class MarketStore : IMarketEventRouter
                 AND p.disputed=excluded.disputed AND p.payable=excluded.payable THEN p.revision ELSE p.revision+1 END,
               entitled=excluded.entitled,pending=excluded.pending,refund_uncertain=p.refund_uncertain AND excluded.pending,
               checked_at=now(),observed_at=excluded.observed_at,invoice=coalesce(p.invoice,excluded.invoice),
-              tax_region=coalesce(p.tax_region,excluded.tax_region)
+              tax_region=coalesce(p.tax_region,excluded.tax_region),dispute_due=excluded.dispute_due
             WHERE p.order_id=excluded.order_id AND p.observed_at<=excluded.observed_at
               AND p.balance_id=excluded.balance_id AND p.balance_amount=excluded.balance_amount
               AND p.balance_currency=excluded.balance_currency AND p.gross=excluded.gross
@@ -317,7 +317,7 @@ public sealed partial class MarketStore : IMarketEventRouter
             """,c.Id,order.Id,c.Currency,c.Amount,c.Tax,c.Refund,c.Disputed,a.Creator,paidAt,c.End,
             paidAt.AddDays(terms.Creator?.Policy.HoldDays ?? terms.RefundDays),review,grant,c.Pending,c.BalanceId,c.BalanceCurrency,
             c.BalanceAmount,c.ProcessingFee,c.ExchangeRate,c.ObservedAt,c.Invoice,terms.Creator != null,remedy,terms.Creator == null ? null : c.RemedyEvidence,
-            c.TaxRegion);
+            c.TaxRegion,c.DisputeDue);
         int rev;
         string? notice;
         await using (var saved = await cmd.ExecuteReaderAsync(ct))

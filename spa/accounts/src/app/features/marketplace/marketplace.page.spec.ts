@@ -944,36 +944,6 @@ describe('buyer order support', () => {
     expect(el.textContent).not.toContain('We got your message');
   });
 
-  it.each(['open', 'escalated'])(
-    'lets a buyer add details once to an automatic %s case',
-    async (status) => {
-      const { el, http, ready, settle, again } = setup();
-      const issue = { ...support, status, revision: 3, can_add_details: true };
-      await ready({ purchases: [{ ...paid, support: issue }] });
-      const add = el.querySelector<HTMLButtonElement>('app-order-support button')!;
-      expect(add.textContent).toContain('Add something');
-      add.click();
-      await settle();
-      expect(el.textContent).toContain('doesn’t change when you hear from us');
-      expect(el.querySelector('app-order-support select')).toBeNull();
-      enterMessage(el, 'The game stopped loading after checkout.');
-      await settle();
-      el.querySelector<HTMLButtonElement>('app-order-support .btn-primary')!.click();
-      const request = http.expectOne(route);
-      expect(request.request.body).toEqual({
-        reason: 'details',
-        message: 'The game stopped loading after checkout.',
-        revision: 3,
-      });
-      request.flush(null, { status: 202, statusText: 'Accepted' });
-      await settle();
-      await again({ ...paid, support: { ...issue, revision: 4, can_add_details: false } });
-      expect(el.textContent).toContain('We got your message.');
-      expect(el.textContent).toContain('You hear from us by');
-      expect(el.querySelector('app-order-support button')).toBeNull();
-    }
-  );
-
   it('shows the buyer response as text and sends one appeal at the resolved revision', async () => {
     const { el, http, ready, settle, again } = setup();
     const decision = {
@@ -1043,7 +1013,7 @@ describe('buyer order support', () => {
         {
           ...paid,
           id: 'final',
-          support: { ...support, status: 'final', due_at: null, can_add_details: true },
+          support: { ...support, status: 'final', due_at: null },
         },
       ],
     });

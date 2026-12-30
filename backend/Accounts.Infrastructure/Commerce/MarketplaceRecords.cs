@@ -41,22 +41,16 @@ public sealed class MarketplaceRecords(AccountsDbContext db, IOptions<Marketplac
 
     public async Task<MarketplaceWaiting?> WaitingAsync(CancellationToken cancellationToken) =>
         options.Value is not { Enabled: true, CreatorMarketplace: true } || !db.Database.IsNpgsql() ? null :
-        await db.Database.SqlQuery<MarketplaceWaiting>($"""
+        await db.Database.SqlQueryRaw<MarketplaceWaiting>($"""
+            WITH {MarketStore.WorkSql}
             SELECT (SELECT count(*)::int FROM market_seller_applications a JOIN "Accounts" u ON u."Id"=a.account_id AND u."DeletedAt" IS NULL
                 WHERE a.status='pending') AS "Applications",
               (SELECT count(*)::int FROM market_listings l JOIN "Accounts" u ON u."Id"=l.owner_id AND u."DeletedAt" IS NULL
                 WHERE l.state='pending') AS "Listings",
-              (SELECT count(*)::int FROM market_support_cases WHERE due_at IS NOT NULL) AS "Cases",
-              (SELECT count(*)::int FROM market_payments WHERE review) AS "Payments",
-              ((SELECT count(*) FROM market_moves WHERE review AND provider_id IS NULL)
-                +(SELECT count(*) FROM market_inbox WHERE processed_at IS NULL AND attempts>=20)
-                +(SELECT count(*) FROM market_orders WHERE NOT closed AND session_id IS NULL AND created_at<=now()-interval '20 hours')
-                +(SELECT count(*) FROM market_sellers WHERE stripe_id IS NULL AND created_at<=now()-interval '20 hours'))::int AS "Unsettled",
+              (count(*) FILTER (WHERE kind='payment'))::int AS "Payments",(count(*) FILTER (WHERE kind<>'payment'))::int AS "Unsettled",
               (SELECT count(*)::int FROM market_payments WHERE balance_short AND payable>transferred+written_off) AS "Short",
-              (SELECT min(due_at) FROM market_support_cases WHERE due_at IS NOT NULL) AS "CaseDue",
-              -- A case nobody has answered yet, or a payment that an event put on hold.
-              greatest((SELECT max(updated_at) FROM market_support_cases WHERE due_at IS NOT NULL AND (owner_id IS NULL OR status<>'escalated')),
-                (SELECT max(review_since) FROM market_payments WHERE review)) AS "LastUrgent"
+              min(due) AS "Due",(SELECT max(came_at) FROM payments WHERE waits) AS "LastUrgent"
+            FROM work WHERE waits
             """).SingleAsync(cancellationToken);
 
     public IAsyncEnumerable<MarketplaceOrderRecord> OrdersAsync(string accountId) =>

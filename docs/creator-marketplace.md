@@ -33,11 +33,11 @@ The product controls free previews and discovery. A signed-in buyer obtains a sh
 
 All policy changes, including fee, hold and threshold updates, pause new quotes until affected sellers have explicitly accepted the new policy and their applications have been approved again. Reviewers should give sellers notice before scheduling a change. The agreement history preserves every accepted policy. Existing licenses and paid orders retain their original terms. Check the pending enrollment status in Administration for a submission made before the seller started payout onboarding.
 
-Accounts locks the displayed agreement address and policy revision when recording seller acceptance. A stale form requires a fresh review. The checkout snapshot protects a buyer's original terms when a reviewer changes future policy. A buyer request alone does not confirm a refund. Review provider outcomes and journal postings before closing a case. A confirmed full refund revokes the paid grant and reverses the seller share, commission and processing cost recovery. The operator bears unrecovered costs. Reconcile against [the statement](../deploy/marketplace-statement.sql), provider balances and payouts. If a seller requests closure with less than the threshold, stop new sales and wait for holds to mature. Use [Creator closing balances](administration.md#creator-applications-listings-and-policy) to have two staff members approve individual remaining shares. This waives the minimum balance only. Account deletion waits for open orders and unresolved seller balances. Bank payment still follows Stripe's schedule.
+Accounts locks the displayed agreement address and policy revision when recording seller acceptance. A stale form requires a fresh review. The checkout snapshot protects a buyer's original terms when a reviewer changes future policy. A buyer request alone does not confirm a refund. Review provider outcomes and journal postings before you answer. A confirmed full refund revokes the paid grant and reverses the seller share, commission and processing cost recovery. The operator bears unrecovered costs. Reconcile against [the statement](../deploy/marketplace-statement.sql), provider balances and payouts. If a seller requests closure with less than the threshold, stop new sales and wait for holds to mature. Then each remaining share waits in Administration, where **Pay out the last share** waives the minimum balance only. Account deletion waits for open orders and unresolved seller balances. Bank payment still follows Stripe's schedule.
 
 For creator purchases the guarantee and hold start when Accounts first verifies a successful payment. A provider reversal reopens an outstanding request at its original filing time. The receipt shows the restored guarantee. Check provider evidence before proposing another payment. Unsettled requests remain on hold.
 
-For overlapping remedies use **Payments and refunds** to record the verified total in cents and a restricted case reference. A separate finance reviewer must approve. If a guaranteed request still has a shortfall, escalate it with the provider and retain the hold. The statement shows an upper bound for the remaining buyer payment until overlap is resolved. A write-off of a creator recovery does not satisfy a buyer request.
+For overlapping remedies use **Payments and refunds** to record the verified total in cents and a restricted case reference. If a guaranteed request still has a shortfall, escalate it with the provider and retain the hold. The statement shows an upper bound for the remaining buyer payment until overlap is resolved. A write-off of a creator recovery does not satisfy a buyer request.
 
 A confirmed full chargeback satisfies a buyer's refund request and must not prompt another refund. A pending dispute keeps the payment on hold. Reconcile partial chargebacks and overlapping refunds with Stripe and document the buyer's remaining remedy. The service blocks additional automatic refunds on disputed creator payments.
 
@@ -45,19 +45,16 @@ To pause new purchases, disable `AcceptOrders` while keeping the service, signed
 
 ## Help with an order
 
-Buyers can open **Purchases and tips** in Accounts to request help or read a reply on a paid creator
-order. The buyer must use the separate refund control to preserve the time of a refund request.
-A refund request, dispute or recovery hold can open or escalate a case automatically. Buyers can add
-details to an automatic case once without changing its deadline. A case that a refund request opened
-closes by itself once the payment is refunded in full, unless somebody has written in it. Seller receipts show only whether
-the case is open or closed. These are in-app notices. The buyer’s data export includes the history
-of messages and decisions, excluding private staff notes.
+Buyers ask for help with a paid creator order under **Purchases** in Accounts, and read the answer there and in an email. A refund has
+its own button, which keeps the time of the request. A refund request, a dispute or a hold opens nothing by itself: it is a fact about
+the payment, and only a question of the buyer is a question. When an order is refunded in full, an open question about it ends with
+the refund. Sellers see only whether there is an open question. The buyer's data export has their messages and the answers, without
+private notes.
 
-The [operator queue](administration.md#creator-order-support) uses a 48-hour response target for the
-pilot. Buyers can appeal a resolved decision once. Two other reviewers handle that appeal. Contact
-the installation operator for a new issue after a final decision. Keep the creator extension enabled
-while buyers can still appeal, even after open cases have been resolved. The startup guard blocks
-retirement or shutdown with an active case. Pausing orders preserves support and payment review.
+[Operators](administration.md#payments-and-what-buyers-ask) have 48 hours to answer. A buyer can disagree with an answer once. With
+several operators, others then decide. For something new after the final answer they write to the installation's Support. Keep the
+creator extension enabled while buyers can still disagree. The startup guard blocks retirement or shutdown with an open question.
+Pausing orders keeps questions and payment review going.
 
 ## Interrupted checkout
 
@@ -99,7 +96,7 @@ Stripe prepares the 1099 forms from what each creator was paid and the tax detai
 
 ## Emails
 
-Accounts emails creators when their application, a listing or their account is decided, and buyers when Stripe confirms a full refund or an order case is answered. If Stripe later reverses the refund, Accounts reopens review and queues one correction. Operators get one email a day while something waits in Administration, and another within the hour after a new order case or a payment that needs a decision. It goes to everyone in `Administration:Grants` who may read that queue, with a link to `ProfileSupport:ConsoleOrigin`.
+Accounts emails creators when their application, a listing or their account is decided, and buyers when Stripe confirms a full refund or a question about an order is answered. If Stripe later reverses the refund, Accounts reopens review and queues one correction. Operators get one email a day while something waits in Administration, and another within the hour after a new question or a payment that needs a decision. It goes to everyone in `Administration:Grants` who may read that queue, with a link to `ProfileSupport:ConsoleOrigin`.
 
 ## Go live
 

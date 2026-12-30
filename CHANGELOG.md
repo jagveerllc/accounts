@@ -4,6 +4,21 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.44.0 (2026-12-30)
+
+What operators decide in Administration is simpler: one entry for each payment, one record for each decision, one place to find it.
+
+- **Payments and refunds has one entry for each payment.** It says what was paid and returned, what the buyer wrote, the seller's share, and what happened with the
+  reasons that were given. **To decide** lists what somebody can act on now, **All payments** the rest. "Buyers who need help" and "Creator balances" are gone:
+  what a buyer asks is answered on the payment, and the share of a seller who left is paid out or booked as a loss there.
+- **A refund doesn't open a help case any more.** Only a buyer who writes has one.
+- **A bank's dispute waits for the operator only while Stripe takes an answer to it**, with that date. Before, it stood there until the bank had decided.
+- **Hold payouts** and **Resume payouts** are actions of a seller, whose entry shows what wasn't paid out yet. All fees and limits change in one form.
+- With one operator, a decision is one row in the database instead of up to three. A tax return that was filed says who recorded it, without a second list.
+- **For the settings of Administration**: the permissions `remedies.*` and `balances.*` are gone. New are `marketplace.reply`, `.close`, `.qualify` and `.absorb`, and
+  `creators.withhold`, `.payout` and `.terms` in place of the six permissions for single fees and limits. The manifest has another hash.
+- The migration `OneRecordPerPayment` adds a column and removes the trigger that opened those cases. 0.43.0 also runs with it.
+
 ## 0.43.0 (2026-12-30)
 
 - **The navigation has everything.** The menu beside each page lists the workspace's pages, then the person's with their profile, then **Marketplace** with
@@ -21,6 +36,9 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - Without a last-used workspace, the account center opens the Personal one instead of asking.
 - What an operator decides about payments is at `/marketplace/review`. `GET /api/marketplace` no longer says `admin`.
 - `Navigation:LandingPage` can be `plans`.
+- **A buyer gets an email when Stripe confirms a full refund**, and one correction if Stripe takes it back.
+- **A purchase whose title is gone for good is reviewed**: the operator holds its payment, then refunds it or lets it continue (`marketplace.loss`).
+- `Marketplace:ExpectedCreatorPolicy` pins the published terms for sellers: Accounts takes no new sale on others.
 - Upgraded: the shared packages 0.1.9.
 
 ## 0.42.0 (2026-12-30)

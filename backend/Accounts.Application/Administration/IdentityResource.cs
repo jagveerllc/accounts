@@ -86,7 +86,7 @@ public sealed class IdentityResource(IAccountsDbContext db, IOptions<Administrat
         if (!query.StartsWith("release-", StringComparison.Ordinal) ||
             !Guid.TryParseExact(query[8..], "N", out var id) || query != $"release-{id:N}") return null;
         var record = await Database.StaffDecisions.AsNoTracking().SingleOrDefaultAsync(d =>
-            d.Resource == "profiles" && d.Action == "reclaim" && d.Stage == "approved" && d.Previous == id, ct);
+            d.Resource == "profiles" && d.Action == "reclaim" && d.Stage == "approved" && (d.Id == id || d.Previous == id), ct);
         if (record == null || record.RecordedAt.Add(TakenHandle.ChangeInterval) > Now) return null;
         var profile = record.Target;
         var name = await Database.Handles.AsNoTracking().Where(h => h.ReclaimedBy == id && h.ProfileId == null)

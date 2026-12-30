@@ -64,7 +64,7 @@ sha256sum accounts-manifest.json
 
 The manifest also arranges the pages in Administration, which grants nothing. The resources stand under **Creators**, **People and access**
 and **Plans and prices**. Those whose changes are reviewed have tabs: their records, **Waiting for a second person** with every request that is
-still open, and **History**. A change that you request waits there until it is approved or rejected, for at most 24 hours. If the record
+still open, and **History**. **Payments and refunds** has no history of its own: each payment shows what happened to it. A change that you request waits there until it is approved or rejected, for at most 24 hours. If the record
 changes in the meantime, the request can only be rejected: request the change again. An installation with [one operator](#one-operator)
 has no such requests.
 
@@ -450,7 +450,7 @@ removed profile text or pictures.
 An installation that one person runs has nobody to approve their requests. Set `Administration:SoleOperator` there, with exactly
 one entry in `Administration:Grants`. What that person decides is done at once: people, sellers and listings, payments, order cases
 and their appeals, also where it is about themselves or their own work. Everything is still checked again at that moment, and the
-journal has both the request and its approval, under their name. Only a new price catalog keeps its steps.
+journal has one entry for each decision, under their name. Only a new price catalog keeps its steps.
 
 The manifest then has no **Waiting for a second person** and no `approve` and `reject` of these reviews. So add the word `one-operator`
 to the modules when you generate it, for example `scripts/catalog-review manifest accounts access,marketplace,creators,one-operator`. The
@@ -474,28 +474,23 @@ when a cached response still claims operator access.
 
 ### Permanent loss of a paid title
 
-In **Payments and refunds → To decide**, paste the product ID, a space and the permanent title resource,
+In **Payments and refunds → All payments**, search for the product ID, a space and the permanent title resource,
 for example `ayrport title-0123456789abcdef0123456789abcdef`. Use the 32 lower-case UUID digits without
 hyphens. Check the private Ayrport retirement list once for historical retirements and include separately
 confirmed permanent legal removals by ID. Check every page across releases. Repeat the lookup after pending
-captures settle and at the next payout review. Keep statements, evidence and buyer correspondence private.
+captures settle and at the next payout review.
 
 Confirm the loss across releases, stop sales and rule out temporary restrictions, renamed titles and playable
-replacements. A paused listing alone proves nothing. Check the amount still exposed, earlier decisions and
-the support status. A refund and dispute can overlap. Use the existing reconciliation process before counting
-any additional credit. Use the order ID in **Buyers who need help** to review correspondence under its separate
-permissions. A buyer can send new facts to Support from the order even after their one appeal.
+replacements. A paused listing alone proves nothing. Each payment shows what is left of it, earlier decisions and what the
+buyer wrote. A refund and a dispute can overlap: [count them once](marketplace.md#decide-held-payments) before you give anything
+more back. A buyer can still write to Support after the one time they disagreed with an answer.
 
-Grant `marketplace.loss` explicitly to finance in both services and include `loss` in the live approval where
-applicable. Re-pin the reviewed manifest. **Review permanent loss** requires a private reason and a fresh,
-opaque evidence reference such as `retired-case42` or `legal-case43`. The action checks the charge with Stripe,
-holds the payment for a new decision and reopens an existing closed case without resetting an appeal.
-After a partial refund, only the verified remainder can be returned. If a payment is already held,
-the title search opens its existing payment review. Recheck any changed or pending balances before acting.
-The lookup itself has no side effects. No new case or refund is created. Check the payment again and make
-the separate refund or release decision in the payment queue. For a two-person review, clear the search
-in **Waiting for a second person** to see pending proposals. Resolve delivery holds before rolling back
-the delivery review migration.
+Grant `marketplace.loss` explicitly in both services and include `loss` in the live approval where
+applicable. Re-pin the reviewed manifest. **Hold it because the title is gone** requires a private reason and a fresh,
+opaque evidence reference such as `retired-case42` or `legal-case43`. The action checks the charge with Stripe and
+holds the payment, which then waits under **To decide** for a refund or its release. It writes nothing to the buyer.
+After a partial refund, only the verified remainder can be returned. Recheck any changed or pending balances before acting.
+Resolve these holds before rolling back the delivery review migration.
 
 ### Creator applications, listings and policy
 
@@ -506,45 +501,52 @@ For the [creator extension](creator-marketplace.md), enable both `Administration
 | View applications and listings | `creators.read` |
 | Decide applications or suspend and restore sellers | `creators.admit`, `creators.decline`, `creators.suspend`, `creators.reinstate` |
 | Decide offers or stop and restore listings | `creators.accept`, `creators.return`, `creators.restrict`, `creators.restore` |
-| Change future terms | `creators.commission` (basis points), `creators.minimum`, `creators.maximum`, `creators.threshold` (cents), `creators.hold`, `creators.window` (days) |
+| Hold and resume the payouts of a seller | `creators.withhold`, `creators.payout` |
+| Change future terms: commission in basis points, the lowest and highest price and the payout threshold in cents, hold and refund period in days | `creators.terms` |
 | Confirm or reject a proposal | `creators.approve`, `creators.reject` |
 
 Grant read and the specific action to each operator. Give the independent reviewer approval rights. Operators cannot approve their own proposals or act on their own seller records, unless the installation has [one operator](#one-operator). Search by account ID, listing ID or resource for a specific case. What waits for a decision is under **To review**, with the title, its price, its seller and a link to its page. The defaults are under **Fees and limits**. A listing goes on sale as soon as it is approved or restored, without another step of the seller. Nobody can buy it before Stripe has everything it needs for the seller’s payouts: its status says so, and a decision never waits for that. Use the response field for a message to the seller and keep internal evidence in the staff reason. Recheck stale proposals against the current revision. Payment decisions use the separate `marketplace` permissions below.
 
-The same module exposes **Payouts to sellers** as a separate resource, with `balances.read` and, for the independent reviewer, `balances.approve` or `balances.reject`.
-
-It lists each seller with a Stripe account and what they are still owed. **Hold payouts** (`balances.withhold`) stops every transfer to that seller, takes their offers off sale and tells them why. **Resume payouts** (`balances.payout`) ends that. Suspending a seller in the creators resource only stops new sales: someone who leaves in good standing still gets what they earned. So hold the payouts as well when you doubt the sales themselves. Money that was already transferred is in the seller's own Stripe balance: pause their payouts in Stripe's Dashboard too.
-
-For a closing seller with less than the threshold, use `balances.qualify`. Verify the closure request and pause all listings or suspend the seller first. Search for the seller account ID or order UUID. Each approval waives only the threshold on one mature unpaid share. The worker still verifies the account, provider state, disputes, refund holds and transfer settings. The buyer, seller and members of the seller workspace cannot participate in the decision.
-
-A later refund or chargeback can reverse a transfer after account deletion. The worker checks the original Stripe transfer against the stored operation, destination, currency and amount. It cannot issue a new payout through this recovery path. For a refused reversal, retry recovery through the payment review queue if appropriate. If recovery is exhausted after closure, two independent staff with `balances.absorb` can book the exact unpaid recovery as an operator loss. The second reviewer also needs `balances.approve`. Include the protected case and provider evidence references in each reason. This action moves no funds. It requires a first-attempt `balance_insufficient` refusal and no unconfirmed movement, open refund request or pending provider decision. Reconcile other refusals or mismatched transfers with the provider first. A later provider correction can unwind the loss in the journal. While the seller still sells, a refused recovery is tried again by itself as soon as they get a share that covers it.
+Each seller's entry under **Sellers** also shows what they weren't paid out yet. **Hold payouts** (`creators.withhold`) stops every transfer to that seller, takes their offers off sale and tells them why. **Resume payouts** (`creators.payout`) ends that. Suspending a seller only stops new sales: someone who leaves in good standing still gets what they earned. So hold the payouts as well when you doubt the sales themselves. Money that was already transferred is in the seller's own Stripe balance: pause their payouts in Stripe's Dashboard too.
 
 ### Taxes to file
 
 The `creators` module also publishes **Taxes to file** with the permissions `taxes.read`, `taxes.done`, `taxes.approve` and
 `taxes.reject`. It lists what is configured as `Marketplace:TaxTasks`: each period that is over and not filed, first the one that is
-due first, then the current period and what was filed. A sales tax return shows the creators' sales in that state before tax, the tax
+due first, then the current period, and what was filed with who recorded it. A sales tax return shows the creators' sales in that state before tax, the tax
 collected and what was refunded. The return also covers your own plans, so take the totals from Stripe's tax report. A yearly form
 shows how many creators were paid, and how many of them passed the federal limits. Stripe's list also knows the states' limits.
 
 Nothing is filed from here. File the return with the state and the forms in Stripe's Dashboard, then choose **Record as filed** with
 the confirmation number. Operators are emailed from 14 days before a due date until it is recorded.
 
-### Buyers who need help
+### Payments and what buyers ask
 
-The `creators` module also publishes **Buyers who need help**. Refresh the manifest pin and explicitly grant
-`remedies.read` and the applicable action, `remedies.respond` for a progress update or `remedies.resolve`
-for a decision. The second person needs the same permissions and `remedies.approve`. A reviewer can
-decline a proposal with `remedies.reject`. Prepare four eligible people for a full case and appeal. The
-original decision makers cannot read or act on the appeal, unless the installation has [one operator](#one-operator). The buyer, seller and current members of
-the seller workspace are excluded throughout, except where there is only one operator.
+**Payments and refunds** has one entry for each payment. It holds everything about it: the title, how much was paid and returned, a
+refund request, what the buyer wrote, the seller's share, and what happened so far with the reasons that operators gave. A refund,
+an answer or a hold never makes a second entry.
 
-Check the queue by deadline each shift. Search an order UUID to see its current case and decision records.
-Use the staff reason for the private evidence reference and the response field for the buyer. Keep personal
-and payment details out of messages. An approved update assigns the proposer as owner, escalates the case
-and sets the next 48-hour response target. Coordinate payment issues in the finance queue. A support
-decision cannot grant access, initiate a payment or clear a hold. Confirm delivery and any refund outcome
-before resolving. Run the [pilot checks](creator-marketplace-pilot.md) to find overdue cases.
+**To decide** lists what an operator can act on now, what is due first on top: a refund that somebody asked for, a buyer who needs help
+or disagrees with an answer, a payment on hold, a dispute that Stripe still takes an answer to, the last share of a seller who
+stopped, and a transfer, checkout or message that Stripe never confirmed. The count in the console is of these entries. A payment
+leaves the list as soon as there is nothing left to do, for example when a refund was sent. **All payments** has every payment
+since the start, also to find one by its order, charge, person or title.
+
+| Action | Permission | What it does |
+| --- | --- | --- |
+| Refund the buyer | `marketplace.refund` | Returns what is left of the payment. It also ends the buyer's question, if there is one. |
+| Decline the refund | `marketplace.resolve` | Emails your message to the buyer, and the payment continues. Not for a refund that was asked for in time. |
+| Let the payment continue | `marketplace.release` | Ends a hold. |
+| Answer the buyer | `marketplace.close` | Emails your answer and ends the question. The buyer can disagree once. |
+| Send an update first | `marketplace.reply` | Emails your message. The answer is due 48 hours later. |
+| Pay out the last share | `marketplace.qualify` | For a seller who stopped, with less than the payout threshold left. The usual checks of the seller's account and of disputes still apply. |
+| Book the share as a loss | `marketplace.absorb` | For a share that Stripe couldn't take back from a seller whose account is gone. It moves no money, and a later correction of Stripe takes the loss back. |
+
+A question is due within 48 hours, and so is a refund request. An answer never gives access, moves money or ends a hold: decide about
+the payment first. Keep personal and payment details out of messages, and private facts in the reason. With two operators, the
+buyer, the seller and the members of the seller's workspace have no part in a decision, and whoever gave an answer can't decide
+again when the buyer disagrees. While a seller still sells, a refused recovery is tried again by itself as soon as they get a share
+that covers it.
 
 ### Live marketplace
 
@@ -556,7 +558,8 @@ Record that decision in your change-control system. `ApprovalId` references that
 Accounts verifies the configuration and separate grants, not the record in an external system.
 
 For example, to permit only closing existing refund requests after separate verification, use the
-following server configuration with your approved IDs. A closure makes no refund. Keep all other
+following server configuration with your approved IDs. A closure makes no refund. Answers to buyers, a last share and a booked
+loss need no entry in `Actions`: they send Stripe nothing that wasn't settled before. Keep all other
 required provider settings, including the signing key, and grant the corresponding permissions in
 Administration. Never copy production credentials into the manifest tool or test environment.
 
@@ -601,11 +604,9 @@ Choose a unique approval reference for each release and finish or reject outstan
 
 ### Review workflow
 
-Grant `marketplace.read` only to finance staff. It includes the same recent orders, audit and queue as the
-previous finance view, including charge references. Grant only the required operations from
-`marketplace.refund`, `marketplace.release`, `marketplace.resolve`, `marketplace.retry`,
-`marketplace.recover`, `marketplace.check` and `marketplace.confirm`.
-The latter recovery and verification forms accept a provider reference. Transfer amounts and destinations
+Grant `marketplace.read` only to finance staff: it shows every payment with its buyer and seller. Grant only the required
+operations from [the table above](#payments-and-what-buyers-ask), `marketplace.retry`, `marketplace.recover`, `marketplace.check`
+and `marketplace.confirm`. The last two and `recover` accept a provider reference. Transfer amounts and destinations
 come from the original order and provider. For creator sales, grant `marketplace.reconcile`
 to both reviewers who can [verify a partial chargeback and refund](marketplace.md#decide-held-payments).
 This action records a reviewed total and supporting reference. It never sends a refund. Approval requires a second person with the same operation

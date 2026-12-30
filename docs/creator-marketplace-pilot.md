@@ -13,7 +13,7 @@ bank details. Never attach a live key, account, webhook destination or database 
    gateway tests. Confirm the database tests actually ran. Run `node --test scripts/marketplace.test.mjs`
    to check the configuration rules. Verify a mismatched platform or installation fails closed.
 3. Generate and pin the [review manifest](administration.md#creator-applications-listings-and-policy)
-   for the deployed modules. Check creators, balances, marketplace and remedies against the reviewed
+   for the deployed modules. Check creators, marketplace and taxes against the reviewed
    permissions in **both** services. Prepare two independent staff pairs for the appeal test, or one [sole operator](administration.md#one-operator). A mismatched pin, missing
    grant, revoked reviewer, conflicted reviewer and self-approval must each prevent the affected action.
    Check legacy operator routes are disabled. Log approval and rejection references.
@@ -43,17 +43,16 @@ provider confirmation. Never modify the payment ledger to manufacture a pass.
 
 ## Exercise support and settlement
 
-1. Open a delivery case from a paid receipt. Check another buyer cannot view or change it. In **Creator
-   order support** verify the 48-hour response target and send a reviewed update. Confirm a payment hold
-   blocks resolution. Verify the seller sees only an open or closed notice. On an automatic case,
-   add buyer details once and confirm the deadline stays fixed. Check the export includes the buyer's
-   conversation without internal notes. After the hold clears, close the case and check the buyer's
-   receipt. Appeal once.
-   The original decision makers must be excluded. Have the second pair issue a final decision. Confirm a
-   stale revision fails. Compare the ledger and grant before and after support actions. A support reply
+1. Ask for help from a paid receipt. Check another buyer cannot view or change it. In **Payments and
+   refunds** find the message with its payment, verify that it is due in 48 hours and send an update. Confirm a payment hold
+   blocks the answer. Verify the seller sees only an open or closed notice. Check the export includes the buyer's
+   conversation without internal notes. After the hold clears, answer and check the buyer's
+   receipt and email. Disagree once.
+   The original decision makers must be excluded. Have the second pair give the final answer. Confirm a
+   stale revision fails. Compare the ledger and grant before and after each answer. An answer
    cannot initiate a refund. Check the dedicated refund request separately.
 2. Request a refund inside the guarantee and another after it. Check the first verified payment starts
-   both windows. Verify the hold, automatic case, reviewed refund, provider confirmation and revocation
+   both windows. Verify the hold, the single entry for the payment, the reviewed refund, provider confirmation and revocation
    on every delivery path. Simulate a provider reversal and verify reopening at the original filing time.
    Check pending, won, lost and partial disputes. A full chargeback must prevent duplicate reimbursement.
 3. For a $20 order test a $15 refund with a $5 dispute both overlapping and separate. Follow
@@ -61,7 +60,7 @@ provider confirmation. Never modify the payment ledger to manufacture a pass.
    in the overlap case and a changed provider outcome invalidates the earlier decision.
 4. Enable `ReleaseTransfers` in the sandbox. Verify no early transfer, threshold grouping, settlement,
    failed bank payout, recovery after a late refund and reconciliation after a lost transfer response.
-   Test deletion with an open obligation, then [close a mature balance below threshold](administration.md#creator-applications-listings-and-policy).
+   Test deletion with an open obligation, then [close a mature balance below threshold](administration.md#payments-and-what-buyers-ask).
    After closure confirm reversal against the original transfer only. Exercise first-attempt insufficient
    balance and dual approval of a documented operator loss. An uncertain result must prevent a write-off.
    Confirm a subsequent provider correction reconciles the loss.
@@ -82,7 +81,7 @@ The [readiness report](../deploy/marketplace-readiness.sql) returns five sets in
 2. Match unpaid reservations to Stripe sessions. Escalate unknown sessions at 20 hours and verify expiry before releasing any reservation.
 3. Compare buyer requests, pending remedies and overlap with provider evidence. The remaining upper bound is **never** a refund instruction.
 4. Match holds and unconfirmed moves to the recovery queue. Verify movement IDs in the private statement before retrying.
-5. Assign overdue support to the duty operator immediately. Escalate to finance if payment evidence is missing.
+5. Answer overdue questions immediately.
 
 Finance compares the [statement](../deploy/marketplace-statement.sql) with Stripe exports by charge,
 movement and currency. Require balanced journals, exact gross, tax, actual processing fees, commission,
@@ -91,7 +90,7 @@ Investigate every variance, including a missing provider transaction on either s
 
 Test [metrics](configuration.md#metrics) by stopping the isolated worker, delaying a signed event and
 holding a review. Confirm notifications for missing telemetry, worker success older than 15 minutes,
-exhausted events or transfers and reviews older than 24 hours. Schedule the overdue-case check separately.
+exhausted events or transfers and reviews older than 24 hours. Schedule the check of overdue questions separately.
 Record notification, acknowledgement and clearance after restart and queue drain.
 
 ## Stop, restore and sign off
@@ -99,7 +98,7 @@ Record notification, acknowledgement and clearance after restart and queue drain
 Pause orders on any failed safety check. Pause transfers on settlement uncertainty and track recoveries
 manually while paused. Keep signed events, reconciliation, access checks and support running. Restore backups
 into an isolated network with dispatch and outbound calls blocked. Verify installation binding, order and
-case history, resource protections, consent, file versions and journal totals. Reconcile the gap against
+message history, resource protections, consent, file versions and journal totals. Reconcile the gap against
 provider exports before resuming a single authoritative deployment. Never roll back to code that lacks
 paid-access checks or discard historical records to bypass a migration guard.
 

@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Accounts.Infrastructure.Commerce;
 
-/// <summary>Who may sell, what is on sale and at which price, and the terms for all of it.</summary>
+/// <summary>Who may sell and gets paid, what is on sale and at which price, and the terms for all of it.</summary>
 public sealed class CreatorResource(AccountsDbContext db, IOptions<AdministrationOptions> administration, TimeProvider clock,
     IOptions<MarketplaceOptions> market, IOptions<AppOptions> app, MarketplaceNotices notices, CreatorPayoutChecks payouts)
     : ReviewedResource(db, administration, clock, Definition)
@@ -19,27 +19,25 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         new(id,label,"They get your message by email. The reason stays here.",RequiresReason: false,
             Fields: [new("response","Message to seller","text",true,240)], Kind: kind);
 
-    private static AdminAction Number(string id, string label, string units) =>
-        new(id,label,"For future orders. Sellers accept the new terms before they sell again.",RequiresReason: false,
-            Fields: [new("value",units,"text",true,7)]);
+    private static AdminField Number(string id, string label) => new(id,label,"text",false,7);
 
     public static AdminResource Definition { get; } = Define("creators",AdminGroups.Creators,"Sellers and listings",
-        "Who may sell, what is for sale and at which price. Search by account, title reference or listing ID.",
-        [new("target","Name"), new("kind","Type"), new("price","Price"), new("seller","Seller"), new("state","Status"),
+        "Who may sell and gets paid, what is for sale and at which price. Search by account, title reference or listing ID.",
+        [new("target","Name"), new("kind","Type"), new("price","Price"), new("owed","Not paid out yet"), new("seller","Seller"), new("state","Status"),
             new("page","Page","link"), new("details","Details")],
         [new("review","To review",Queue: true), new("sellers","Sellers"), new("listings","Listings"), new("policy","Fees and limits")],
         new("admit","Approve seller","They can set up their payouts next, and offer their work for review.",RequiresReason: false,Kind: "approve"),
         Response("decline","Return application","reject"), Response("suspend","Suspend new sales","remove"),
-        new("reinstate","Reinstate seller","Restore eligibility after review of the prior suspension."),
+        new("reinstate","Reinstate seller","They can sell again."),
+        Response("withhold","Hold payouts","remove"),
+        new("payout","Resume payouts","They get their shares again as they become due, and can sell.",RequiresReason: false),
         new("accept","Approve listing","It goes on sale at once, at this price.",RequiresReason: false,Kind: "approve"),
         Response("return","Return listing","reject"), Response("restrict","Stop listing","remove"),
         new("restore","Restore listing","It goes on sale again, at its last price."),
-        Number("commission","Change commission","Basis points, 0 to 5000"),
-        Number("minimum","Change minimum price","US cents, 50 or higher"),
-        Number("maximum","Change maximum price","US cents, up to 999999"),
-        Number("threshold","Change payout threshold","US cents, 0 to 1000000"),
-        Number("hold","Change hold","Days before transfer, up to 90"),
-        Number("window","Change refund window","Days, no longer than the hold"));
+        new("terms","Change fees and limits","For future orders. Fill in what changes. Sellers accept the new terms before they sell again.",RequiresReason: false,
+            Fields: [Number("commission","Commission in basis points, 0 to 5000"), Number("minimum","Lowest price in US cents, 50 or more"),
+                Number("maximum","Highest price in US cents, up to 999999"), Number("threshold","Smallest payout in US cents, 0 to 1000000"),
+                Number("hold","Days before a share is sent, up to 90"), Number("window","Days to ask for a refund, no more than those before")]));
 
     private const string Waiting = "To review";
     private const string OnSale = "On sale";
@@ -49,7 +47,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
         target.Id == "policy" ? "policy" : target.Id.StartsWith("seller-",StringComparison.Ordinal) ? "sellers" : "listings";
 
     private sealed record Applicant(string Account, string? Handle, string Status, string Terms, string Url, string Description,
-        int Revision, DateTime Submitted, bool Verified, string? Reason);
+        int Revision, DateTime Submitted, bool Verified, string? Reason, bool Paid, bool Held, long Owed);
     private sealed record Listing(Guid Id, string Owner, string Workspace, string? Handle, string Product, string Resource, string Artifact,
         string Version, string Kind, int Revision, string State, string Label, long Amount, DateTime Updated, bool Enrolling, bool Eligible,
         string? Reason, string? Rating, long? Before);
@@ -85,7 +83,7 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             rows.Add(Row("policy",CatalogProposal.Digest(policy),"Terms","Fees and limits of future orders",state,
                 $"Commission {(policy.BasisPoints / 100m).ToString(CultureInfo.InvariantCulture)}% · Prices from {Usd(policy.MinimumCents)} to {Usd(policy.MaximumCents)} · " +
                 $"Payout from {Usd(policy.PayoutCents)} after {policy.HoldDays} days · Refund window {policy.RefundDays} days",
-                options.ExpectedCreatorPolicy == null ? ["commission","minimum","maximum","threshold","hold","window"] : []) with { ScopeId = "policy" });
+                options.ExpectedCreatorPolicy == null ? ["terms"] : []) with { ScopeId = "policy" });
         }
         var applications = await db.Database.SqlQuery<Applicant>($"""
             SELECT a.account_id AS "Account",(SELECT w."Slug" FROM "WorkspaceMembers" m JOIN "Workspaces" w ON w."Id"=m."WorkspaceId"
@@ -94,8 +92,12 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 WHERE c.account_id=a.account_id AND c.terms=a.terms AND c.terms_url=a.terms_url
                     AND c.policy->>'revision'=p.revision::text) THEN a.terms ELSE '' END AS "Terms",a.terms_url AS "Url",
                 a.description AS "Description",a.revision AS "Revision",a.submitted_at AS "Submitted",
-                u."EmailVerified" AS "Verified",a.reason AS "Reason"
+                u."EmailVerified" AS "Verified",a.reason AS "Reason",s.stripe_id IS NOT NULL AS "Paid",coalesce(s.suspended,false) AS "Held",coalesce((
+                    SELECT sum(p.payable-p.transferred-p.written_off) FROM market_orders o JOIN market_payments p ON p.order_id=o.id
+                    WHERE o.seller=a.account_id AND o.terms ? 'creator' AND p.currency='usd' AND NOT p.pending
+                      AND p.payable>p.transferred+p.written_off),0)::bigint AS "Owed"
             FROM market_seller_applications a JOIN "Accounts" u ON u."Id"=a.account_id AND u."DeletedAt" IS NULL
+            LEFT JOIN market_sellers s ON s.owner_id=a.account_id
             WHERE {query}='' OR a.account_id={query} OR 'seller-'||a.account_id={query}
             ORDER BY (a.status='pending') DESC,a.updated_at,a.account_id LIMIT 200
             """).ToListAsync(ct);
@@ -110,14 +112,17 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                 "suspended" => ["reinstate"],
                 _ => []
             };
-            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a),"Seller","@"+a.Handle,a.Status switch
+            // Apart from suspending sales: a seller who leaves in good standing still gets what they earned.
+            if (a.Paid) actions = [.. actions,a.Held ? "payout" : "withhold"];
+            rows.Add(Row("seller-"+a.Account,CatalogProposal.Digest(a with { Owed = 0 }),"Seller","@"+a.Handle,a.Status switch
                 {
+                    "approved" when a.Held => "Payouts on hold, can’t sell", "suspended" when a.Held => "Suspended, payouts on hold",
                     "pending" => current ? Waiting : "Waiting for the applicant: their email isn’t verified or the terms have changed",
                     "approved" => MaySell, "suspended" => "Suspended", _ => "Returned"
                 },
                 a.Description + (string.IsNullOrEmpty(a.Reason) ? "" : $"\nTold them: {a.Reason}") +
                 $"\nApplied {a.Submitted:O} as a US adult who owns the rights · Agreement {a.Terms} · {a.Account}",
-                actions) with { ScopeId = a.Account });
+                actions,("owed",a.Paid ? Usd(a.Owed) : "")) with { ScopeId = a.Account });
         }
         var listings = await db.Database.SqlQuery<Listing>($"""
             SELECT l.id AS "Id",l.owner_id AS "Owner",l.workspace_id AS "Workspace",
@@ -210,17 +215,21 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
     private CreatorPolicy Edit(CreatorPolicy policy, string action, string? value)
     {
         if (Settings.ExpectedCreatorPolicy != null) throw Denied();
-        if (!int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out var n)) throw Invalid();
-        var next = action switch
+        var next = policy;
+        foreach (var change in action == "terms" && value != null ? value.Split(' ',StringSplitOptions.RemoveEmptyEntries) : throw Invalid())
         {
-            "commission" => policy with { BasisPoints=n },
-            "minimum" => policy with { MinimumCents=n },
-            "maximum" => policy with { MaximumCents=n },
-            "threshold" => policy with { PayoutCents=n },
-            "hold" => policy with { HoldDays=n },
-            "window" => policy with { RefundDays=n },
-            _ => throw Invalid()
-        };
+            if (change.Split('=') is not [var field,var text] || !int.TryParse(text,NumberStyles.None,CultureInfo.InvariantCulture,out var n)) throw Invalid();
+            next = field switch
+            {
+                "commission" => next with { BasisPoints=n },
+                "minimum" => next with { MinimumCents=n },
+                "maximum" => next with { MaximumCents=n },
+                "threshold" => next with { PayoutCents=n },
+                "hold" => next with { HoldDays=n },
+                "window" => next with { RefundDays=n },
+                _ => throw Invalid()
+            };
+        }
         if (next == policy || next.BasisPoints is < 0 or > 5000 || next.MinimumCents < 50 ||
             next.MaximumCents > 999999 || next.MinimumCents > next.MaximumCents ||
             next.PayoutCents is < 0 or > 1000000 || next.RefundDays < 0 || next.HoldDays < next.RefundDays ||
@@ -237,8 +246,10 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
             Edit(await Policy(ct),action,value);
         }
         else if (target.StartsWith("seller-",StringComparison.Ordinal))
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM market_seller_applications WHERE account_id={target.Substring(7)} FOR UPDATE",ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM market_seller_applications WHERE account_id={target.Substring(7)} FOR UPDATE;
+                SELECT 1 FROM market_sellers WHERE owner_id={target.Substring(7)} FOR UPDATE
+                """,ct);
         else if (target.StartsWith("offer-",StringComparison.Ordinal) && Guid.TryParse(target.AsSpan(6),out var listing))
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM market_listings WHERE id={listing} FOR UPDATE",ct);
@@ -260,6 +271,18 @@ public sealed class CreatorResource(AccountsDbContext db, IOptions<Administratio
                   minimum_cents={p.MinimumCents},maximum_cents={p.MaximumCents},payout_cents={p.PayoutCents},
                   hold_days={p.HoldDays},refund_days={p.RefundDays} WHERE singleton AND revision={p.Revision}
                 """,ct);
+        }
+        else if (request.Action is "withhold" or "payout")
+        {
+            var held = request.Action == "withhold";
+            affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE market_sellers SET suspended={held} WHERE owner_id={request.ScopeId} AND suspended<>{held}
+                """,ct);
+            // A share that waited is looked at again within the hour.
+            if (affected == 1)
+                await notices.TellAsync(request.Id,request.ScopeId!,null,held ? "Your payouts are on hold" : "Your payouts continue",
+                    held ? request.Value + "\n\nWhat you earned stays recorded, and nothing new can be sold in the meantime." : null,
+                    "Open your seller settings",MarketplaceNotices.Selling,ct);
         }
         else if (request.Target.StartsWith("seller-",StringComparison.Ordinal))
         {

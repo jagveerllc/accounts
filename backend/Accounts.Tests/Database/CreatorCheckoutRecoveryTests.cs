@@ -23,7 +23,7 @@ public partial class PostgresMarketplaceTests
         await InspectCreatorOrders(setup);
         Assert.True(await Process(setup));
         Assert.False(stub.Expired);
-        await CreatorTest.Review(setup,"commission","policy","3000");
+        await CreatorTest.Review(setup,"terms","policy","commission=3000");
         await InspectCreatorOrders(setup);
         Assert.True(await Process(setup));
         Assert.True(stub.Expired);
@@ -54,7 +54,7 @@ public partial class PostgresMarketplaceTests
         await buyer.MeAsync();
         var checkout = await SelectCreatorOffer(client,work,buyer,stub.Order);
         await buyer.Client.PostJsonAsync(Market+"/checkout",checkout,HttpStatusCode.OK);
-        await CreatorTest.Review(setup,"commission","policy","3000");
+        await CreatorTest.Review(setup,"terms","policy","commission=3000");
         stub.PaidAtExpiry = true;
         await InspectCreatorOrders(setup);
         await Assert.ThrowsAsync<InvalidDataException>(() => Process(setup));

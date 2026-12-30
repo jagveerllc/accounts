@@ -1,4 +1,5 @@
 using System.Net;
+using Accounts.Application.Administration;
 using Accounts.Application.Billing;
 using Accounts.Application.Commerce;
 using Accounts.Api.Startup;
@@ -19,6 +20,10 @@ public partial class PostgresMarketplaceTests
 {
     private const string Market = "/api/marketplace";
     private const string Access = "/v1/commerce/access";
+
+    // What a row of the operators' payments is. The page itself doesn't say it.
+    private static string Kind(AdminItem item) =>
+        item.Values["operation"] != "" ? "request" : item.Values["amount"] != "" ? "payment" : "event";
 
     private static async Task<TestUser> Purchase(BillingSetup setup, MarketplaceStub stub)
     {

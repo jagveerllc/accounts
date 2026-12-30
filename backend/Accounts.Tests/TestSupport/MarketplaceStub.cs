@@ -60,6 +60,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
     public string DisputeCurrency { get; init; } = "usd";
     public long DisputeAmount { get; init; } = 2000;
     public string? DisputeStatus { get; set; }
+    public DateTimeOffset DisputeDue { get; init; } = new(2031, 2, 3, 0, 0, 0, TimeSpan.Zero);
     public long Refunded { get; set; }
     public string RefundStatus { get; set; } = "succeeded";
     public bool DropRefundResponse { get; set; }
@@ -253,6 +254,7 @@ internal sealed class MarketplaceStub : HttpMessageHandler
                     new
                     {
                         id = "dp_story", charge = "ch_story", status = DisputeStatus, amount = DisputeAmount, currency = DisputeCurrency,
+                        evidence_details = new { due_by = DisputeDue.ToUnixTimeSeconds() },
                         balance_transactions = new[]
                         {
                             new { id = "txn_debit", currency = "usd", amount = -2000, fee = 0 },

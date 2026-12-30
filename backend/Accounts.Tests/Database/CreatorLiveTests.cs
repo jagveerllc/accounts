@@ -110,10 +110,8 @@ public partial class PostgresMarketplaceTests
         Assert.Equal("2211", stub.Calls.Single(c => c is { Path: "/v1/refunds", Body.Length: > 0 }).Field("amount"));
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE refunded=2211 AND payable=0 AND NOT entitled"));
         Assert.False((await client.PostJsonAsync(Quote, request, HttpStatusCode.OK)).GetProperty("granted").GetBoolean());
-        // The refund answers the case that its request opened.
-        Assert.Equal(1, await db.ScalarAsync("""
-            SELECT count(*) FROM market_support_cases WHERE status='resolved' AND due_at IS NULL AND response='Your payment was refunded in full.'
-            """));
+        Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM market_support_cases"));
+        Assert.Empty((await service.ListAsync("sub-operator", "marketplace", view: "records")).Items);
         Assert.Equal(2211, (await seller.Client.GetJsonAsync(Market + "/statement")).EnumerateArray().Single().GetProperty("returned").GetInt32());
         await Sold(1, 1, 0, 1);
 
@@ -129,7 +127,7 @@ public partial class PostgresMarketplaceTests
     }
 
     [PostgresFact]
-    public async Task Operators_get_one_email_a_day_about_waiting_work_and_another_soon_after_a_new_case()
+    public async Task Operators_get_one_email_a_day_about_waiting_work_and_another_soon_after_a_question()
     {
         var settings = CreatorTest.Settings(alone: true);
         settings["Marketplace:TaxTasks:0:Id"] = "wa-sales-tax";
@@ -162,8 +160,8 @@ public partial class PostgresMarketplaceTests
         var id = await worker.AccountIdAsync();
         var told = (await Notices(setup)).Where(n => n.Account == id).Select(n => n.Content.Items!.Select(i => i.Title).ToArray()).ToList();
         Assert.Equal(["1 seller application"], told[0]);
-        Assert.Equal(["1 order case", "1 seller application"], told[1]);
-        Assert.Equal(["1 order case", "1 seller application", "Washington sales tax, October 2026"], told[2]);
+        Assert.Equal(["1 payment to decide or answer", "1 seller application"], told[1]);
+        Assert.Equal(["1 payment to decide or answer", "1 seller application", "Washington sales tax, October 2026"], told[2]);
     }
 
     [PostgresFact]
@@ -209,6 +207,10 @@ public partial class PostgresMarketplaceTests
         var filed = (await Rows()).Single(r => r.Id == december.Id);
         Assert.Equal("Filed", filed.Values["state"]);
         Assert.EndsWith("Filed: WA-4711", filed.Values["details"]);
+        Assert.Equal("Record as filed", filed.Values["operation"]);
+        Assert.NotEmpty(filed.Values["actor"]);
+        // It is in one place.
+        Assert.Equal(filed.Id, Assert.Single((await service.ListAsync("sub-operator", "taxes", view: "filed")).Items).Id);
         Assert.Empty(filed.Actions);
     }
 }

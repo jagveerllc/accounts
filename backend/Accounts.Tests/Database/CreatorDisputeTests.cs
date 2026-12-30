@@ -8,6 +8,34 @@ namespace Accounts.Tests.Database;
 public partial class PostgresMarketplaceTests
 {
     [PostgresFact]
+    public async Task A_dispute_waits_for_the_operator_only_while_Stripe_takes_an_answer()
+    {
+        await using var db = TemporaryDatabase.Create();
+        using var stub = new MarketplaceStub { ProviderSettings = CreatorTest.Settings(), Open = true };
+        await using var setup = stub.Start(db);
+        using var client = setup.Factory.ClientFor(TestTokens.Service("ayrport-service"));
+        await PayCreator(setup, stub, client);
+        var service = new ProviderRequests(setup.Factory);
+        await service.ManifestAsync("sub-operator");
+        async Task<AdminItem[]> ToDecide() => (await service.ListAsync("sub-operator", "marketplace", view: "records")).Items;
+        Assert.Empty(await ToDecide());
+
+        stub.DisputeStatus = "needs_response";
+        await Changed(setup);
+        var row = Assert.Single(await ToDecide());
+        Assert.StartsWith("2031-02-03T00:00:00", row.Values["due"]);
+        Assert.Contains("Answer in Stripe’s Dashboard", row.Values["details"] + row.Values["state"]);
+
+        // It has an answer: the bank decides now, and the payment says so.
+        stub.DisputeStatus = "under_review";
+        await Changed(setup);
+        Assert.Empty(await ToDecide());
+        var payment = Assert.Single((await service.ListAsync("sub-operator", "marketplace", view: "payments")).Items);
+        Assert.Equal((row.Id, ""), (payment.Id, payment.Values["due"]));
+        Assert.Contains("The buyer’s bank is deciding", payment.Values["details"] + payment.Values["state"]);
+    }
+
+    [PostgresFact]
     public async Task Creator_settlement_reconciles_overlap_with_evidence_and_reopens_after_reversal()
     {
         await using var db = TemporaryDatabase.Create();
@@ -26,8 +54,7 @@ public partial class PostgresMarketplaceTests
         async Task<AdminChange> Request(string evidence)
         {
             var page = await service.ListAsync("sub-operator", "marketplace");
-            Assert.Empty(page.Items.Single(i => i.Values["kind"] == "refund-request").Actions);
-            var row = page.Items.Single(i => i.Values["kind"] == "payment");
+            var row = page.Items.Single(i => Kind(i) == "payment");
             Assert.Equal("reconcile", Assert.Single(row.Actions));
             return new AdminChange(row.Id, row.Revision, "Checked provider evidence", Guid.NewGuid(),
                 new() { ["remedy"] = evidence });
@@ -67,8 +94,7 @@ public partial class PostgresMarketplaceTests
         Assert.Equal(0, await db.ScalarAsync("SELECT sum(cash)::bigint FROM market_journal"));
         Assert.Equal(0, await RefundNotices(db));
         Assert.Equal(2, await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='reconcile-dispute'"));
-        Assert.DoesNotContain((await service.ListAsync("sub-operator", "marketplace")).Items,
-            i => i.Values["kind"] == "refund-request");
+        Assert.DoesNotContain((await service.ListAsync("sub-operator", "marketplace", view: "records")).Items, i => Kind(i) == "payment");
         await buyer.Client.PostJsonAsync(path, null, HttpStatusCode.NotFound);
         // Replacing a failed credit with a different one of the same value invalidates the old evidence.
         stub.RefundId = "re_replacement";

@@ -40,6 +40,9 @@ public sealed record ChargeState(string Id, string Currency, long Amount, long R
 
     /// <summary>The country of the billing address given to Stripe, to compare with what the buyer said. It isn't stored.</summary>
     public string? BuyerCountry { get; init; }
+
+    /// <summary>Until when Stripe takes our answer to a dispute. Null without one, and once it is answered.</summary>
+    public DateTimeOffset? DisputeDue { get; init; }
 }
 
 /// <summary>
@@ -289,6 +292,7 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             Text(current, "status") != "succeeded") throw new InvalidDataException("Charge unconfirmed.");
         long disputed = 0, refunded = 0;
         var pending = false;
+        DateTimeOffset? answer = null;
         if (Text(current,"id") != charge) throw new InvalidDataException("Charge identity mismatch.");
         var balance = current.GetProperty("balance_transaction");
         if (balance.ValueKind != JsonValueKind.Object || Text(balance,"id") == null ||
@@ -309,6 +313,13 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             var amount = item.GetProperty("amount").GetInt64();
             if (amount <= 0) throw new InvalidDataException("Invalid dispute amount.");
             pending |= status != "lost";
+            if (status is "needs_response" or "warning_needs_response")
+            {
+                var due = item.TryGetProperty("evidence_details", out var details) && details.ValueKind == JsonValueKind.Object &&
+                    details.TryGetProperty("due_by", out var by) && by.ValueKind == JsonValueKind.Number
+                    ? DateTimeOffset.FromUnixTimeSeconds(by.GetInt64()) : observedAt.AddDays(7);
+                if (answer == null || due < answer) answer = due;
+            }
             // The dispute may be denominated in the balance currency. Convert against this
             // charge's original settlement, never a current FX quote or an unrelated currency.
             var denomination = Text(item, "currency");
@@ -348,7 +359,8 @@ public sealed partial class MarketplaceStripe(IHttpClientFactory clients, IOptio
             Text(balance,"id"), Text(balance,"currency"), balance.GetProperty("amount").GetInt64(),
             balance.GetProperty("fee").GetInt64(), balance.TryGetProperty("exchange_rate", out var rate) &&
                 rate.ValueKind == JsonValueKind.Number ? rate.GetDecimal() : null,
-            adjustments, observedAt, disputed == 0 ? null : CatalogProposal.Digest(evidence));
+            adjustments, observedAt, disputed == 0 ? null : CatalogProposal.Digest(evidence))
+            { DisputeDue = answer };
     }
 
     /// <summary>

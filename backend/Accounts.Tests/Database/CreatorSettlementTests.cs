@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Accounts.Application.Administration;
 using Accounts.Application.Commerce;
 using Accounts.Tests.TestSupport;
@@ -25,29 +26,17 @@ public partial class PostgresMarketplaceTests
         await db.ScalarAsync("UPDATE market_payments SET release_at=now()-interval '1 day',retry_at=now()");
         Assert.False(await Settle(setup));
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/transfers");
-        await CreatorTest.Review(setup,"window","policy","0");
+        await CreatorTest.Review(setup,"terms","policy","window=0");
         var path = $"{Market}/orders/{stub.Order}/refund-request";
         await seller.Client.PostJsonAsync(path,null,HttpStatusCode.NotFound);
         await buyer.Client.PostJsonAsync(path,null,HttpStatusCode.Accepted);
         await buyer.Client.PostJsonAsync(path,null,HttpStatusCode.Accepted);
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='refund-request'"));
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE guaranteed_refund AND review"));
-        var initial = (await buyer.Client.GetJsonAsync(Market+"/purchases")).EnumerateArray().Single().GetProperty("support");
-        Assert.True(initial.GetProperty("can_add_details").GetBoolean());
-        var details = new { reason = "details", message = "The final stage fails to load.", revision = initial.GetProperty("revision").GetInt32() };
-        var supportPath = $"{Market}/orders/{stub.Order}/support";
-        await buyer.Client.PostJsonAsync(supportPath, details, HttpStatusCode.Accepted);
-        var updated = (await buyer.Client.GetJsonAsync(Market+"/purchases")).EnumerateArray().Single().GetProperty("support");
-        Assert.Equal(initial.Str("due_at"), updated.Str("due_at"));
-        Assert.False(updated.GetProperty("can_add_details").GetBoolean());
-        await buyer.Client.PostJsonAsync(supportPath,
-            new { details.reason, details.message, revision = updated.GetProperty("revision").GetInt32() }, HttpStatusCode.Conflict);
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
-        var page = await service.ListAsync("sub-operator","marketplace");
-        var payment = page.Items.Single(i=>i.Values["kind"]=="payment");
+        var payment = Assert.Single((await service.ListAsync("sub-operator","marketplace")).Items);
         Assert.Equal("refund",Assert.Single(payment.Actions));
-        Assert.Empty(page.Items.Single(i=>i.Values["kind"]=="refund-request").Actions);
         var refund = new AdminChange(payment.Id,payment.Revision,"Full refund within policy",Guid.NewGuid());
         (await service.SendAsync("sub-operator","marketplace.refund",refund)).EnsureSuccessStatusCode();
         var review = (await service.ListAsync("sub-finance","marketplace")).Items.Single(i=>i.Actions.Contains("approve"));
@@ -87,12 +76,12 @@ public partial class PostgresMarketplaceTests
               AND paid_at<now()-interval '19 days' AND refund_requested_at IS NOT NULL
             """));
         Assert.Equal(1,await db.ScalarAsync("SELECT count(*) FROM market_audit WHERE action='refund-reopened'"));
-        var queue = await service.ListAsync("sub-operator","marketplace");
-        Assert.Empty(queue.Items.Single(i=>i.Values["kind"]=="refund-request").Actions);
-        Assert.Equal("refund",Assert.Single(queue.Items.Single(i=>i.Values["kind"]=="payment").Actions));
+        var again = Assert.Single((await service.ListAsync("sub-operator","marketplace")).Items);
+        Assert.Equal("refund",Assert.Single(again.Actions));
+        Assert.Contains("The refund didn’t go through, so it waits again",again.Values["happened"]);
         var receipt = (await buyer.Client.GetJsonAsync(Market+"/purchases")).EnumerateArray().Single();
         Assert.Equal("reopened",receipt.Str("refund_status"));
-        Assert.Equal("refund",receipt.GetProperty("support").Str("reason"));
+        Assert.Equal(JsonValueKind.Null,receipt.GetProperty("support").ValueKind);
         Assert.True(receipt.GetProperty("refund_guaranteed").GetBoolean());
         Assert.Single(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
     }
@@ -166,7 +155,7 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         var page = await service.ListAsync("sub-operator", "marketplace");
-        Assert.DoesNotContain(page.Items, i => i.Values["kind"] == "refund-request");
+        Assert.Empty(page.Items);
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/refunds" && c.Body.Length > 0);
         Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM market_payments WHERE NOT entitled AND NOT review AND payable=0"));
     }
@@ -182,16 +171,16 @@ public partial class PostgresMarketplaceTests
         var service = new ProviderRequests(setup.Factory);
         await service.ManifestAsync("sub-operator");
         await CreatorTest.Review(setup, "suspend", await seller.AccountIdAsync(), "Seller requested closure.");
-        Assert.DoesNotContain((await service.ListAsync("sub-operator","balances")).Items,i => i.Actions.Contains("qualify"));
+        Assert.DoesNotContain((await service.ListAsync("sub-operator","marketplace")).Items,i => i.Actions.Contains("qualify"));
         await db.ScalarAsync("UPDATE market_payments SET release_at=now()-interval '1 day',retry_at=now()");
         Assert.False(await Settle(setup));
-        var balance = Assert.Single((await service.ListAsync("sub-operator","balances")).Items,i => i.Actions.Contains("qualify"));
+        var balance = Assert.Single((await service.ListAsync("sub-operator","marketplace")).Items,i => i.Actions.Contains("qualify"));
         var proposal = new AdminChange(balance.Id,balance.Revision,"Final share after closure",Guid.NewGuid());
-        (await service.SendAsync("sub-operator","balances.qualify",proposal)).EnsureSuccessStatusCode();
+        (await service.SendAsync("sub-operator","marketplace.qualify",proposal)).EnsureSuccessStatusCode();
         Assert.False(await Settle(setup));
-        var row = (await service.ListAsync("sub-finance","balances")).Items.Single(i => i.Actions.Contains("approve"));
+        var row = (await service.ListAsync("sub-finance","marketplace")).Items.Single(i => i.Actions.Contains("approve"));
         var approval = new AdminChange(row.Id,row.Revision,"Confirmed closure",Guid.NewGuid());
-        (await service.SendAsync("sub-finance","balances.approve",approval)).EnsureSuccessStatusCode();
+        (await service.SendAsync("sub-finance","marketplace.approve",approval)).EnsureSuccessStatusCode();
         Assert.True(await Settle(setup));
         Assert.Equal(1712, await db.ScalarAsync("SELECT transferred FROM market_payments"));
     }

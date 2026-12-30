@@ -58,22 +58,16 @@ public sealed partial class MarketStore
             """,ct,actor,reference,reason) is long;
 
     /// <summary>Everything the worker can't settle by itself, oldest first.</summary>
-    public async Task<JsonElement> Queue(CancellationToken ct, bool readiness = false,
-        string[]? charges = null, string? target = null, string? reference = null)
+    public async Task<JsonElement> Queue(CancellationToken ct)
     {
-        // A title page supplies charge IDs. Rechecks have only the console's opaque
-        // ID, the digest of the compact kind/reference JSON in MarketplaceResource.Id.
-        // Apply both selectors before the ordinary queue's oldest-first bound.
-        var pending = await Query($$"""
-            {{RefundRequests}}
-            SELECT coalesce(jsonb_agg(CASE WHEN $1 THEN to_jsonb(q)
-                ELSE to_jsonb(q)-'ready'-'retry_after' END),'[]'::jsonb)::text FROM (
+        var pending = await Query($"""
+            {RefundRequests}
+            SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb)::text FROM (
               SELECT * FROM (
-              SELECT 'event' AS kind,event_id AS reference,order_id,attempts,received_at AS since,NULL::jsonb AS payment,
-                  retry_at <= now() AS ready, retry_at AS retry_after
+              SELECT 'event' AS kind,event_id AS reference,order_id,attempts,received_at AS since,NULL::jsonb AS payment
                 FROM market_inbox WHERE processed_at IS NULL AND attempts>=20
               UNION ALL
-              SELECT 'movement',m.id::text,p.order_id,0,m.created_at,NULL,m.retry_at <= now(),m.retry_at FROM market_moves m
+              SELECT 'movement',m.id::text,p.order_id,0,m.created_at,NULL FROM market_moves m
                 JOIN market_payments p ON p.charge=m.charge WHERE m.review AND m.provider_id IS NULL
               UNION ALL
               SELECT 'payment',p.charge,p.order_id,0,coalesce(p.review_since,p.checked_at),jsonb_build_object(
@@ -85,25 +79,20 @@ public sealed partial class MarketStore
                     WHEN p.refunded>0 AND p.disputed>0 THEN 'refund-and-dispute'
                     WHEN p.disputed>0 THEN 'partial-dispute' ELSE 'partial-refund' END,
                   'currency',p.currency,'gross',p.gross,'refunded',p.refunded,'disputed',p.disputed,
-                  'confirmedRemedy',p.remedy_total,'creatorShare',p.payable,'transferred',p.transferred,'writtenOff',p.written_off,'revision',p.revision),
-                  p.review AND NOT p.pending AND NOT p.refund_uncertain AND NOT EXISTS
-                    (SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL), NULL
+                  'confirmedRemedy',p.remedy_total,'creatorShare',p.payable,'transferred',p.transferred,'writtenOff',p.written_off,'revision',p.revision)
                 FROM market_payments p JOIN market_orders o ON o.id=p.order_id WHERE p.review OR p.pending OR p.refund_uncertain
               UNION ALL
-              SELECT 'checkout',id::text,id,0,created_at,NULL,true,NULL FROM market_orders
+              SELECT 'checkout',id::text,id,0,created_at,NULL FROM market_orders
                 WHERE NOT closed AND session_id IS NULL AND created_at<=now()-interval '20 hours'
               UNION ALL
-              SELECT 'seller',owner_id,NULL,0,created_at,NULL,false,NULL FROM market_sellers
+              SELECT 'seller',owner_id,NULL,0,created_at,NULL FROM market_sellers
                 WHERE stripe_id IS NULL AND created_at<=now()-interval '20 hours'
               UNION ALL
-              SELECT 'refund-request',reference,order_id,0,created_at,NULL,NOT guaranteed AND NOT pending,NULL FROM requests
+              SELECT 'refund-request',reference,order_id,0,created_at,NULL FROM requests
               ) items
-              WHERE ($2::text[] IS NULL OR kind='payment' AND reference=ANY($2))
-                AND ($3::text IS NULL OR encode(sha256(convert_to(
-                  '{"kind":'||to_json(kind)::text||',"reference":'||to_json(reference)::text||'}','UTF8')),'hex')=$3)
-              ORDER BY (reference=$4 OR order_id::text=$4) DESC NULLS LAST,since LIMIT 200
+              ORDER BY since LIMIT 200
             ) q
-            """,ct,readiness,charges,target,reference);
+            """,ct);
         return JsonSerializer.Deserialize<JsonElement>((string)pending!);
     }
 
@@ -116,7 +105,8 @@ public sealed partial class MarketStore
         await using var cmd = Sql(db,"""
             SELECT order_id,gross,refunded,revision,pending OR refund_uncertain,
               EXISTS(SELECT FROM market_moves m WHERE m.charge=p.charge AND m.provider_id IS NULL),disputed
-            FROM market_payments p WHERE charge=$1 AND review
+            FROM market_payments p WHERE charge=$1 AND (review
+              OR EXISTS(SELECT FROM market_support_cases c WHERE c.order_id=p.order_id AND c.due_at IS NOT NULL))
             """,charge);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct))

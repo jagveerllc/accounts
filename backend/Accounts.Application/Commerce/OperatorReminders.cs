@@ -15,7 +15,7 @@ namespace Accounts.Application.Commerce;
 
 /// <summary>
 /// Emails each operator of the creator marketplace once a day while something waits for them in Administration, and again
-/// within an hour when an order case or a payment on hold came in since, because those have a deadline. A tax task counts from
+/// within an hour when a payment to decide or answer came in since, because those have a deadline. A tax task counts from
 /// <see cref="Notice"/> before it is due. Run with the maintenance, so the first one of a day comes soon after the work.
 /// </summary>
 /// <returns>How many emails were queued.</returns>
@@ -53,7 +53,7 @@ public sealed class RemindOperatorsCommandHandler(
             if (await db.NotificationEmails.AnyAsync(e => e.Product == ReportCase.EveryProduct && e.IdempotencyKey == key, cancellationToken))
                 continue;
             var content = new AppEmailContent("Your marketplace has work for you",
-                "You get this at most once a day while something waits, and at most once an hour when an order case or a payment on hold comes in.",
+                "You get this at most once a day while something waits, and at most once an hour when a payment to decide or answer comes in.",
                 items, support.Value.ConsoleOrigin is { } console ? new AppEmailAction("Open Administration", console) : null);
             db.NotificationEmails.Add(NotificationEmail.FromApp(
                 NotificationKind.AppNotice, ReportCase.EveryProduct, operatorId, key, JsonSerializer.Serialize(content), now));
@@ -66,13 +66,11 @@ public sealed class RemindOperatorsCommandHandler(
     private static IEnumerable<AppEmailItem> Items(AdministrationGrant grant, MarketplaceWaiting waiting, List<TaxPeriod> taxes)
     {
         static string Count(int count, string one, string many) => count == 1 ? "1 " + one : count + " " + many;
-        if (grant.Allows("remedies.read") && waiting.Cases > 0)
-            yield return new(Count(waiting.Cases, "order case", "order cases"), waiting.CaseDue is { } due
-                ? "The first one is due " + due.ToString("d MMMM, HH:mm", CultureInfo.InvariantCulture) + " UTC." : null, null);
         if (grant.Allows("marketplace.read") && waiting.Payments > 0)
-            yield return new(Count(waiting.Payments, "payment on hold", "payments on hold"), null, null);
+            yield return new(Count(waiting.Payments, "payment to decide or answer", "payments to decide or answer"), waiting.Due is { } due
+                ? "The first one is due " + due.ToString("d MMMM, HH:mm", CultureInfo.InvariantCulture) + " UTC." : null, null);
         if (grant.Allows("marketplace.read") && waiting.Unsettled > 0)
-            yield return new(Count(waiting.Unsettled, "transfer or order without an answer from Stripe", "transfers or orders without an answer from Stripe"), null, null);
+            yield return new(Count(waiting.Unsettled, "checkout or message without an answer from Stripe", "checkouts or messages without an answer from Stripe"), null, null);
         if (grant.Allows("marketplace.read") && waiting.Short > 0)
             yield return new(Count(waiting.Short, "creator’s share", "creators’ shares") + " couldn’t be sent",
                 "Your Stripe balance is too low. Add funds in Stripe’s Dashboard. The transfers are tried again every three hours.", null);

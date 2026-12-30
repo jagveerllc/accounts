@@ -29,7 +29,7 @@ public sealed class LiveMarketplaceTests
         bool Valid() => approval.Permitted(admin, market, app);
         Assert.True(Valid());
         var definition = MarketplaceResource.Describe(approval);
-        Assert.Equal(["retry", "approve", "reject"], definition.Actions.Select(a => a.Id));
+        Assert.Equal(["close", "reply", "qualify", "absorb", "retry", "approve", "reject"], definition.Actions.Select(a => a.Id));
         Assert.NotEqual(MarketplaceResource.Definition, definition);
         approval.ApprovalId = "CHG-83";
         Assert.NotEqual(definition.Description, MarketplaceResource.Describe(approval).Description);
@@ -157,7 +157,7 @@ public sealed class LiveMarketplaceTests
         Assert.DoesNotContain("CHG-82", config.GetRawText());
         var api = new ProviderRequests(active.Factory);
         Assert.Contains("Payments and refunds (live)", await api.ManifestAsync(clerk.Sub));
-        var item = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => i.Values["kind"] == "event");
+        var item = (await api.ListAsync(clerk.Sub, "marketplace")).Items.Single(i => i.Values["name"] == "A message from Stripe");
         Assert.Empty(item.Actions);
         var retry = new AdminChange(item.Id, item.Revision, "Investigated", Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(clerk.Sub, "marketplace.retry", retry)).StatusCode);
