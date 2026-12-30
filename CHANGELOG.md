@@ -15,6 +15,9 @@ GitHub Release). The annotated tag's message is the release's summary below.
 - `artifactType` of a listing has to be a type of the product. `GET /api/config` has `marketplace` for each product that people sell in.
 - A seller's page links to every app in which they can set a price. Purchases and the page before a checkout no longer call everything a "title".
 - The calls between an app and Accounts about selling are in the shared packages 0.1.10, for both sides.
+- A renewal counts as paid only when its own invoice is. A late message about a finished checkout could mark an unpaid renewal as paid.
+- An invite link that was renewed or revoked a moment ago no longer lets somebody join.
+- Somebody whom a notice from Support reaches in several ways, directly and through their Teams, gets it once.
 
 ## 0.44.1 (2026-12-30)
 
