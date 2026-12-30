@@ -249,6 +249,26 @@ public sealed partial class MarketStore(IOptions<DatabaseOptions> database, IOpt
             """,ct,subject,product,resource) is true;
     }
 
+    /// <summary>The most that <see cref="OwnedAsync"/> names.</summary>
+    public const int MaxOwned = 500;
+
+    /// <summary>
+    /// The resources of a product that <see cref="EntitledAsync"/> grants this person now, the latest purchase first. A
+    /// renewal of a membership keeps its place.
+    /// </summary>
+    public async Task<string[]> OwnedAsync(string product, string subject, CancellationToken ct)
+    {
+        if (Suspended(product)) return [];
+        return (string[])(await Query($"""
+            SELECT coalesce(array_agg(owned.resource ORDER BY owned.bought DESC,owned.resource),ARRAY[]::text[]) FROM (
+              SELECT o.resource,min(p.paid_at) AS bought
+              FROM market_payments p JOIN market_orders o ON p.order_id=o.id JOIN "Accounts" a ON a."Id"=o.buyer
+              WHERE a."Sub"=$1 AND a."DeletedAt" IS NULL AND o.product=$2
+                AND o.kind<>'tip' AND p.entitled AND (p.valid_until IS NULL OR p.valid_until>now())
+              GROUP BY o.resource ORDER BY bought DESC,o.resource LIMIT {MaxOwned}) owned
+            """, ct, subject, product))!;
+    }
+
     /// <summary>Which orders to read: everybody's for an operator, what a person sold, or what they bought.</summary>
     public enum OrderList { Everyone, Sales, Purchases, Memberships, Order }
 

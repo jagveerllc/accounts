@@ -29,13 +29,8 @@ public static class CreatorListingEndpoints
             {
                 if (string.IsNullOrWhiteSpace(subject) || subject.Length > 255)
                     throw DomainException.Invalid("validation", "Supply a valid account subject.");
-                if (catalog.HasInstanceBindings)
-                {
-                    var account = await db.Accounts.AsNoTracking().Where(a => a.Sub == subject && a.DeletedAt == null)
-                        .Select(a => a.Id).SingleOrDefaultAsync(ct);
-                    if (account == null || !(await InstanceMembership.AdmittedAsync(db, catalog, account, ct)).Contains(product))
-                        return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
-                }
+                if (!await MarketplaceEndpoints.AdmittedAsync(db, catalog, product, subject, ct))
+                    return Results.Ok(new { granted = false, offers = Array.Empty<MarketplacePrice>() });
                 granted = await store.EntitledAsync(product, request.Resource, subject, ct);
                 // Nobody buys their own title. They see its price like everyone else, and no quote is made.
                 if (await store.SellsAsync(product, request.Resource, subject, ct))

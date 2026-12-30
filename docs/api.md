@@ -352,6 +352,9 @@ Products ask `POST /v1/commerce/access` `{accountSub, product, resource}` with t
 `{offers: [{resource, label, kind, amount, currency}]}`: what the product sells now, for the price next to it. `kind` is `sale`,
 `monthly` or `yearly`, tips aren't in it, and prices are before tax. It names no person and doesn't open a checkout.
 
+`POST /v1/commerce/purchases` `{accountSub, product}` answers `{resources: [...]}`: every resource of the product that `access` grants the person
+now, for a list of what they bought. The latest purchase comes first, and there are at most 500. It doesn't open a checkout either.
+
 `POST /v1/commerce/sales` `{accountSub, workspaceId, product, resource, days}` answers what a creator sold of one title and the tips
 for it, for the product to show next to its statistics: `{sales: [{kind, currency, period, allTime}]}`, both `{count, returned, net,
 share}`. `count` is payments and `returned` how many of them went back, wholly or in part. `net` is before tax and `share` what the
