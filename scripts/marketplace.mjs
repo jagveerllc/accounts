@@ -21,6 +21,7 @@ function entries(obj) {
 
 export function configureMarketplace(files, policy) {
   const input = files['installation.json'];
+  const { Products, ProductDescriptors } = files['catalog.json'];
   const creatorFields = Object.hasOwn(policy, 'CreatorMarketplace')
     ? ' CreatorMarketplace CreatorTerms CreatorTermsUrl CreatorProducts' : '';
   const pinned = creatorFields && Object.hasOwn(policy, 'ExpectedCreatorPolicy');
@@ -52,7 +53,6 @@ export function configureMarketplace(files, policy) {
       !url.username && !url.password && !url.hash && !url.search, 'creator agreement');
     requireField(Array.isArray(products) && new Set(products).size === products.length &&
       products.every(p => id(p) && Object.hasOwn(input.instances, p)), 'creator products');
-    const { Products, ProductDescriptors } = files['catalog.json'];
     requireField(!enabled || products.every(p => ProductDescriptors[Products[p].ProductId].marketplace),
       'creator products: the product descriptor says what people can sell (marketplace.items)');
     if (pinned) {
@@ -95,6 +95,13 @@ export function configureMarketplace(files, policy) {
   }
   requireField(!policy.Enabled || (!policy.PlatformAccount.endsWith('REPLACE') &&
     !policy.PublishableKey.endsWith('REPLACE')), 'example credentials');
+  // Accounts asks these apps before each checkout, and doesn't start without the address and the key for it.
+  const asked = new Set([
+    ...(policy.CreatorMarketplace ? policy.CreatorProducts : []),
+    ...Object.values(policy.Offers).filter(o => o.Enabled && o.Kind !== 'tip' &&
+      ProductDescriptors[Products[o.Product].ProductId].marketplace).map(o => o.Product),
+  ]);
+  if (policy.AcceptOrders && asked.size) files['operations.json'].deliveryChecks = [...asked].sort();
   files['accounts.values.json'].config.extraAppSettings.Marketplace = policy;
   files['appsettings.extra.json'].Marketplace = policy;
   if (policy.Enabled) files['compose.json'].services.web.environment.CSP_MARKETPLACE = 'on';

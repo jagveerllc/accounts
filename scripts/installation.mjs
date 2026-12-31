@@ -247,6 +247,8 @@ async function main(argv) {
   for (const [id, workload] of Object.entries(files['operations.json'].helmOnly)) {
     console.warn(id + ': ' + workload.capability + ' requires Kubernetes. Generated Compose disables this workload.');
   }
+  for (const id of files['operations.json'].deliveryChecks ?? [])
+    console.warn(id + ': Accounts needs Marketplace__DeliveryChecks__' + id + '__Url and __Secret in its environment before it starts.');
   if (command === 'check') return console.log('Valid installation for ' + idsOf(input).join(', '));
   // Require a fresh destination. Do not overlay a previous release or secret files.
   mkdirSync(dest, { mode: 0o700 });

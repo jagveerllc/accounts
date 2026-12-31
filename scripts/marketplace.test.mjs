@@ -108,3 +108,21 @@ test('creator applications require a selected installation, an approved route an
   for (const patch of [{ Terms: 'wrong' }, { HoldDays: 5 }, { MinimumCents: 50.5 }, { BasisPoints: 6000 }])
     assert.throws(() => configureMarketplace(files, { ...policy, ExpectedCreatorPolicy: { ...pin, ...patch } }), /creator policy/);
 });
+
+test('names every app that Accounts has to ask before a checkout', () => {
+  const asked = (id, change) => {
+    const { files, policy } = candidate(id);
+    Object.assign(policy, { Enabled: true, AcceptOrders: true, PlatformAccount: 'acct_demo', PublishableKey: 'pk_test_demo' });
+    for (const route of policy.Routes) Object.assign(route, { Approved: true, Evidence: 'tested' });
+    files['installation.json'].instances[id].config = { commerce: { resources: { one: 'story_one' } } };
+    change(policy);
+    return configureMarketplace(files, policy)['operations.json'].deliveryChecks;
+  };
+  assert.deepEqual(asked('ayrport', p => p.Offers.story.Enabled = true), ['ayrport']);
+  assert.deepEqual(asked('ayrport', p => p.Offers.membership.Enabled = true), ['ayrport']);
+  assert.deepEqual(asked('ayrport', p => Object.assign(p, { CreatorMarketplace: true, CreatorProducts: ['ayrport'] })), ['ayrport']);
+  // A tip gives nothing to deliver, Chaox has no works to sell, and without orders nobody is asked.
+  assert.equal(asked('ayrport', p => p.Offers.support.Enabled = true), undefined);
+  assert.equal(asked('chaox', p => p.Offers.story.Enabled = true), undefined);
+  assert.equal(asked('ayrport', p => { p.Offers.story.Enabled = true; p.AcceptOrders = false; }), undefined);
+});
