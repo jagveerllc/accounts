@@ -25,8 +25,6 @@ function deployment(input, app) {
     productId, origin, port, services, images, release: physical, namespace: physical,
     values: id + '.values.json', database: physical.replaceAll('-', '_'),
     username: physical.replaceAll('-', '_'), secret: physical + '-runtime',
-    ...(app.config.catalog && { enabledKinds: app.config.catalog.enabledKinds }),
-    ...(app.config.stories && { stories: app.config.stories }),
     ...(worker && { workerNamespace: physicalName(input.installationId, id + ':jobs') }),
     ...(gameDomain && { gameDomain }),
     buckets: [storage?.bucket, storage?.releaseBucket].filter(Boolean),

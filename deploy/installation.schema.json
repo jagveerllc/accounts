@@ -555,50 +555,6 @@
               }
             }
           }
-        },
-        "catalog": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabledKinds"
-          ],
-          "properties": {
-            "enabledKinds": {
-              "type": "array",
-              "items": {
-                "enum": [
-                  "game",
-                  "story",
-                  "poem",
-                  "image",
-                  "track"
-                ]
-              },
-              "minItems": 1,
-              "uniqueItems": true
-            }
-          }
-        },
-        "stories": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "uploads": {
-              "type": "boolean"
-            },
-            "reading": {
-              "type": "boolean"
-            },
-            "discovery": {
-              "type": "boolean"
-            },
-            "excerpts": {
-              "type": "boolean"
-            },
-            "disableWarmup": {
-              "type": "boolean"
-            }
-          }
         }
       }
     },

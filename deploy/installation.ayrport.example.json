@@ -47,127 +47,16 @@
     }
   },
   "instances": {
-    "story-library": {
-      "productId": "ayrport",
-      "origin": "https://story-library.example.org",
-      "port": 18401,
-      "config": {
-        "instance": {
-          "name": "Story Library"
-        },
-        "catalog": {
-          "enabledKinds": [
-            "story"
-          ]
-        },
-        "navigation": {
-          "landingPage": "stories"
-        },
-        "features": {
-          "processing": true
-        },
-        "stories": {
-          "uploads": true,
-          "reading": true,
-          "discovery": true,
-          "excerpts": true
-        }
-      },
-      "gameDomain": "story-library.example.net",
-      "storage": {
-        "provider": "gcs",
-        "bucket": "story-library-uploads",
-        "releaseBucket": "story-library-releases"
-      }
-    },
-    "poetry-journal": {
-      "productId": "ayrport",
-      "origin": "https://poetry-journal.example.org",
-      "port": 18402,
-      "config": {
-        "instance": {
-          "name": "Poetry Journal"
-        },
-        "catalog": {
-          "enabledKinds": [
-            "poem"
-          ]
-        },
-        "navigation": {
-          "landingPage": "poetry"
-        },
-        "features": {
-          "processing": false
-        }
-      }
-    },
-    "visual-gallery": {
-      "productId": "ayrport",
-      "origin": "https://visual-gallery.example.org",
-      "port": 18403,
-      "config": {
-        "instance": {
-          "name": "Visual Gallery"
-        },
-        "catalog": {
-          "enabledKinds": [
-            "image"
-          ]
-        },
-        "navigation": {
-          "landingPage": "graphics"
-        },
-        "features": {
-          "processing": true
-        }
-      },
-      "storage": {
-        "provider": "gcs",
-        "bucket": "visual-gallery-uploads",
-        "releaseBucket": "visual-gallery-releases"
-      }
-    },
-    "radio": {
-      "productId": "ayrport",
-      "origin": "https://radio.example.org",
-      "port": 18404,
-      "config": {
-        "instance": {
-          "name": "Listening Room"
-        },
-        "catalog": {
-          "enabledKinds": [
-            "track"
-          ]
-        },
-        "navigation": {
-          "landingPage": "music"
-        },
-        "features": {
-          "processing": true
-        }
-      },
-      "storage": {
-        "provider": "gcs",
-        "bucket": "radio-uploads",
-        "releaseBucket": "radio-releases"
-      }
-    },
     "arcade": {
       "productId": "ayrport",
       "origin": "https://arcade.example.org",
-      "port": 18405,
+      "port": 18401,
       "config": {
         "instance": {
           "name": "Arcade"
         },
-        "catalog": {
-          "enabledKinds": [
-            "game"
-          ]
-        },
         "navigation": {
-          "landingPage": "games"
+          "landingPage": "explore"
         },
         "features": {
           "processing": true
@@ -180,64 +69,50 @@
         "releaseBucket": "arcade-releases"
       }
     },
-    "mixed": {
+    "story-library": {
       "productId": "ayrport",
-      "origin": "https://mixed.example.org",
-      "port": 18406,
+      "origin": "https://story-library.example.org",
+      "port": 18402,
       "config": {
         "instance": {
-          "name": "Arts Club"
-        },
-        "catalog": {
-          "enabledKinds": [
-            "game",
-            "story",
-            "poem",
-            "image",
-            "track"
-          ]
+          "name": "Story Library"
         },
         "navigation": {
           "landingPage": "collections"
         },
         "features": {
           "processing": true
-        },
-        "stories": {
-          "uploads": true,
-          "reading": true,
-          "discovery": true,
-          "excerpts": true
         }
       },
-      "gameDomain": "mixed.example.net",
+      "gameDomain": "story-library.example.net",
       "storage": {
         "provider": "gcs",
-        "bucket": "mixed-uploads",
-        "releaseBucket": "mixed-releases"
+        "bucket": "story-library-uploads",
+        "releaseBucket": "story-library-releases"
       }
     },
     "private-community": {
       "productId": "ayrport",
       "origin": "https://private-community.example.org",
-      "port": 18407,
+      "port": 18403,
       "config": {
         "instance": {
-          "name": "Private Journal",
+          "name": "Private Community",
           "admission": "invite"
         },
-        "catalog": {
-          "enabledKinds": [
-            "poem"
-          ]
-        },
         "navigation": {
-          "landingPage": "poetry"
+          "landingPage": "artifacts"
         },
         "features": {
-          "processing": false,
+          "processing": true,
           "publicAccess": false
         }
+      },
+      "gameDomain": "private-community.example.net",
+      "storage": {
+        "provider": "gcs",
+        "bucket": "private-community-uploads",
+        "releaseBucket": "private-community-releases"
       },
       "listed": false
     }

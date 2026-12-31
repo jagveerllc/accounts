@@ -71,8 +71,6 @@ export function addProduct(stack, target, values, profile) {
   }
   if (profile.topology === 'catalog') {
     vars.Database__MaxPoolSize = '4';
-    flatten(config.catalog, 'Catalog', vars);
-    flatten(config.stories, 'Stories', vars);
     // Only serve existing objects in Compose. Never process untrusted games
     // in an API container, even when Kubernetes processor jobs are configured.
     if (values.gameContent?.enabled) {
@@ -80,10 +78,7 @@ export function addProduct(stack, target, values, profile) {
         GameDelivery__Scheme: 'https', GameDelivery__AppOrigin: origin });
       web.environment.GAME_DELIVERY_ROOT_DOMAIN = target.gameDomain;
     }
-    if (images.processor) {
-      vars.Features__Processing = 'false';
-      if (config.stories?.uploads) vars.Stories__Uploads = 'false';
-    }
+    if (images.processor) vars.Features__Processing = 'false';
   }
   if (profile.topology === 'execution') {
     // The process executor shares its container with user code. Server

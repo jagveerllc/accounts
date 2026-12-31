@@ -19,7 +19,7 @@ it. To try the code on your own machine, use the development stack in the [READM
 Copy [installation.example.json](../deploy/installation.example.json) to a private directory outside the checkout. The
 [schema](../deploy/installation.schema.json) lists every field.
 [installation.ayrport.example.json](../deploy/installation.ayrport.example.json) shows one release of Ayrport running
-as seven different catalogs.
+as three separate sites, one of them by invitation.
 
 | Field | What it is |
 |---|---|

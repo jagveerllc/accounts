@@ -249,7 +249,7 @@ test('duplicate JSON members cannot replace settings before validation', () => {
   assert.deepEqual(parseDocument('{"first":[{"id":1},{"id":2}],"second":"}"}'),{first:[{id:1},{id:2}],second:'}'});
 });
 
-test('a plain Ayrport omits catalog, game domain and worker by default', () => {
+test('a plain Ayrport omits the game domain and the worker by default', () => {
   const files = build(pair('ayrport'));
   const values = files['second.values.json'];
   assert.equal(values.config.features.delivery, true);
@@ -373,82 +373,55 @@ test('shared settings must be safe for Accounts even if every product overrides 
 
 const presets = () => read('installation.ayrport.example.json');
 
-test('seven Ayrports from one release keep isolated services and ordered catalogs', () => {
+test('three Ayrports from one release keep isolated services', () => {
   const input = presets();
   const files = build(input);
   const rows = Object.values(files['deployment.json'].instances);
-  assert.equal(rows.length, 7);
-  for (const field of ['database','namespace','workerNamespace','secret','gameDomain']) {
-    const names = rows.map(row => row[field]).filter(Boolean);
-    assert.equal(new Set(names).size, names.length);
-  }
+  assert.equal(rows.length, 3);
+  for (const field of ['database','namespace','workerNamespace','secret','gameDomain'])
+    assert.equal(new Set(rows.map(row => row[field])).size, rows.length, field);
   const compose = files['compose.json'].services;
   for (const row of rows) {
     const values = files[row.values];
-    const config = values.config;
     const env = compose[row.release + '-api'].environment;
-    const kinds = config.catalog.enabledKinds;
-    assert.deepEqual(kinds, row.enabledKinds);
-    assert.deepEqual(kinds.map((_, n) => env['Catalog__EnabledKinds__' + n]), kinds);
-    assert.equal(env.Navigation__LandingPage, config.navigation.landingPage);
-    assert.equal(Boolean(values.gameContent), kinds.some(kind => ['game','story'].includes(kind)));
-    const filesRequired = kinds.some(kind => kind !== 'poem');
-    assert.equal(row.services.includes('processor'), filesRequired);
-    assert.equal(row.services.includes('storage'), filesRequired);
-    assert.equal(row.buckets.length, filesRequired ? 2 : 0);
+    assert.equal(env.Navigation__LandingPage, values.config.navigation.landingPage);
+    assert.equal(values.gameContent.rootDomain, row.gameDomain);
+    assert.equal(env.GameDelivery__RootDomain, row.gameDomain);
+    assert.ok(row.services.includes('processor') && row.services.includes('storage'));
+    assert.equal(row.buckets.length, 2);
     assert.equal(env.Features__Processing, 'false');
-    if (filesRequired) {
-      assert.equal(values.processor.serviceAccount.namespace, row.workerNamespace);
-      assert.equal(values.processor.image, row.images.processor);
-      assert.equal(files['operations.json'].helmOnly[config.instance.id].capability, 'processing');
-    }
-    if (kinds.includes('story')) {
-      assert.equal(config.stories.uploads, true);
-      assert.equal(env.Stories__Uploads, 'false');
-      assert.equal(env.Stories__Reading, 'true');
-      assert.equal(env.GameDelivery__RootDomain, row.gameDomain);
-    }
+    assert.equal(values.processor.serviceAccount.namespace, row.workerNamespace);
+    assert.equal(values.processor.image, row.images.processor);
+    assert.equal(files['operations.json'].helmOnly[values.config.instance.id].capability, 'processing');
   }
   assert.equal(files['private-community.values.json'].config.features.publicAccess, false);
   assert.equal(files['catalog.json'].Products['private-community'].Listed, false);
 });
 
-test('reject broken story delivery, a hidden landing page, unsupported kinds and incomplete service locks', () => {
+test('reject broken delivery, a hidden landing page, settings Ayrport no longer has and incomplete service locks', () => {
   for (const edit of [
     (a, p) => delete p.releases.ayrport.processor,
     a => delete a.gameDomain,
     a => a.gameDomain = 'example.org',
     a => delete a.storage,
     a => a.storage.releaseBucket = a.storage.bucket,
-    a => a.config.features.processing = false,
-    a => a.config.stories.reading = false,
-    a => a.config.stories.uploads = 'false',
-    a => a.config.navigation.hidden = ['stories'],
-    a => a.config.catalog.enabledKinds = [],
-    a => a.config.catalog.enabledKinds = ['story','story'],
-    a => a.config.catalog.enabledKinds = ['unknown'],
-    a => a.config.catalog.enabledKinds = ['poem'],
-    (a, p) => p.config.catalog = {enabledKinds:['poem']},
+    a => a.config.navigation.hidden = ['explore'],
+    a => a.config.catalog = {enabledKinds:['game']},
+    a => a.config.stories = {reading:true},
   ]) {
     const input = presets();
-    edit(input.instances['story-library'], input);
+    edit(input.instances.arcade, input);
     assert.throws(() => build(input), String(edit));
   }
-  const input = pair('arxtic');
-  input.instances.second.config = {catalog:{enabledKinds:['game']}};
-  assert.throws(() => validate(input), /catalog deployment/);
 });
 
-test('read-only stories keep a launch host and storage without a processing worker', () => {
+test('an Ayrport that only shows its titles keeps a launch host and storage without a processing worker', () => {
   const input = presets();
-  const library = input.instances['story-library'];
-  library.config.stories.uploads = false;
-  library.config.features = {publishing:false,processing:false};
-  const files = build(input);
-  assert.equal(files['story-library.values.json'].gameContent.rootDomain, library.gameDomain);
-  assert.equal(files['story-library.values.json'].processor, undefined);
-  delete library.gameDomain;
-  assert.throws(() => build(input), /gameDomain/);
+  input.instances.arcade.config.features = {publishing:false,processing:false};
+  const values = build(input)['arcade.values.json'];
+  assert.equal(values.gameContent.rootDomain, input.instances.arcade.gameDomain);
+  assert.equal(values.config.storage.releaseBucket, 'arcade-releases');
+  assert.equal(values.processor, undefined);
 });
 
 test('the installer, the realm scripts and the identity chart refuse the same instance names', () => {

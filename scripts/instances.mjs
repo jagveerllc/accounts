@@ -114,28 +114,6 @@ export function resolveInstance(input, id, profiles = bundled) {
     config, services: [...services].sort(), physical: physicalName(input.installationId, id) };
 }
 
-function checkCatalog({id, profile, storage, gameDomain, config}) {
-  const {catalog, stories = {}, features} = config;
-  const require = (ok, message) => check(ok, id + ': ' + message);
-  if (!catalog && !config.stories) return;
-  require(profile.topology === 'catalog', 'config.catalog and config.stories require a catalog deployment profile');
-  const kinds = catalog?.enabledKinds ?? ['game','story'];
-  const enabled = kind => kinds.includes(kind);
-  const activeStory = stories.uploads || stories.reading || stories.discovery || stories.excerpts;
-  require(!activeStory || enabled('story'), 'config.stories requires story in config.catalog.enabledKinds');
-  require(!enabled('story') || !catalog || stories.reading || stories.uploads,
-    'Enable config.stories.reading or config.stories.uploads for story');
-  require(!(stories.discovery || stories.excerpts) || stories.reading,
-    'config.stories.discovery and excerpts require config.stories.reading');
-  require(!stories.uploads || features.publishing, 'config.stories.uploads requires config.features.publishing');
-  const web = (catalog && enabled('game')) || stories.reading || stories.uploads;
-  const media = enabled('image') || enabled('track');
-  const uploads = stories.uploads || (features.publishing && ((catalog && enabled('game')) || media));
-  require(!web || gameDomain, 'Set gameDomain for isolated game and story launches');
-  require(!(web || media) || storage?.provider === 'gcs', 'Set storage.provider to gcs and declare both private buckets');
-  require(!uploads || features.processing, 'Set config.features.processing for uploads or disable publishing');
-}
-
 function validatePublicSettings({branding, links, navigation, instance = {}}) {
   for (const key of ['logo','favicon','socialImage']) if (branding?.[key]) {
     check(branding[key].startsWith('/'), 'Use same-origin branding assets');
@@ -191,7 +169,6 @@ export function validateRegistry(input, profiles = bundled) {
   for (const link of Object.values(input.links)) url(link);
   // Accounts reads installation-wide brand and locale even when every app overrides them.
   if (input.config) validatePublicSettings(input.config);
-  check(!input.config?.stories && !input.config?.catalog, 'Set config.catalog and config.stories on each catalog instance');
   check(Object.keys(input.releases).every(id => Object.hasOwn(profiles, id)), 'Unknown release product');
   check(!input.config?.commerce?.resources, 'Set protected resources separately on each instance');
   for (const id of ids) {
@@ -211,7 +188,6 @@ export function validateRegistry(input, profiles = bundled) {
     check(instance.admission === 'open' || config.operator?.subjects?.length || input.operators.length,
       'Restricted instance requires an operator');
     validatePublicSettings(config);
-    checkCatalog(app);
     if (navigation?.customLinks) check(navigation.customLinks.length <= 32, 'Too many navigation links');
     // Only the app knows its pages: it leaves out a name it doesn't have.
     check(!navigation?.landingPage || !navigation.hidden?.includes(navigation.landingPage),
@@ -242,7 +218,8 @@ export function validateRegistry(input, profiles = bundled) {
       check(catalog && storage?.provider === 'gcs', 'Game delivery requires catalog GCS');
       wildcards.push(gameDomain);
     }
-    if (features.processing) check(catalog && storage?.provider === 'gcs', 'Processing requires catalog GCS');
+    // What is uploaded opens on addresses of its own.
+    if (features.processing) check(catalog && storage?.provider === 'gcs' && gameDomain, id + ': Processing requires gameDomain and catalog GCS');
   }
   for (const [index, domain] of wildcards.entries()) {
     const forbidden = host => host === domain || host.endsWith('.' + domain);
