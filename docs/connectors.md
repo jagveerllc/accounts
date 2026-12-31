@@ -178,7 +178,8 @@ apps shows it as paused. The connection stops (`active:false`) only when no prod
 | `caxadia.drafts` | Save unpublished article drafts |
 | `caxadia.post` | Publish posts and replies directly as the selected identity. There is no second approval per post. |
 | `ayrport.read` | Browse the catalog and workspace details. Studio data and statistics require editor access to the title. |
-| `ayrport.write` | Create and edit games, stories, poems, graphics and tracks, upload their files, read what is in the workspace's own titles and edit release notes with `publish_games`. New titles are private drafts. |
+| `ayrport.write` | Create and edit multimedia titles, upload release files and edit release notes with `publish_games`. New titles are private drafts. |
+| `ayrport.project` | Read and change private project source and asset references, and prepare previews. Also select `ayrport.read` and `ayrport.write`. Requires editor access and `publish_games`. Saving source never publishes it. |
 | `ayrport.publish` | Change the audience or live listing, activate or roll back validated releases, publish or unpublish with `publish_games`. A moderator can take the title offline. This permission cannot lift a hold. |
 | `xygnal.read` | Read products, opportunities and results, with permitted evidence and source health. Contact details stay private. |
 | `xygnal.triage` | Add signals and review opportunities |

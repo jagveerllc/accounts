@@ -100,7 +100,7 @@
       {
         "scope": "ayrport.project",
         "label": "Read and change private Studio projects",
-        "detail": "Allows access to draft source and assets with editing permission. Saving a project does not publish it.",
+        "detail": "Also select Create and edit multimedia artifacts. Together these permissions let an editor read and change private draft source and asset references. Saving a project does not publish it.",
         "feature": "publish_games"
       },
       {

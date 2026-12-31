@@ -23,7 +23,7 @@ Accounts has the seller's application and review, prices, checkout, tax, receipt
    | `sellAt` | The app's page where people publish their work and set its price. The page of a seller in Accounts links to it. |
    | `items[].type` | The app's own word for a type of work: a lowercase identifier. Listings, receipts and links keep it, so never rename or remove one that was sold: what is on sale would lose its page and its tax code. |
    | `items[].name` | What people call it, on receipts and in the review: "Story". |
-   | `items[].page` | The app's page of one, with `{id}` for its ID. Purchases, emails and the review link to it. Leave it out for something without a page. |
+   | `items[].page` | The app's page of one, with `{id}` for its ID. Purchases, emails and the review link to it. It shows the active page. To review a replacement, verify the exact pending resource and version using the app’s authenticated review procedure. Keep it unapproved if that version cannot be inspected safely. Leave this field out for something without a page. |
    | `items[].taxCode` | [Stripe's product tax code](https://docs.stripe.com/tax/tax-codes). Without it Stripe uses the general one for digital goods (`txcd_10000000`), which can be wrong for your state. |
 
 2. In the app, use the shared packages: `AddCreatorSales` and `MapCreatorSales` for the delivery check and `CommerceClient` for the calls below. Their guide has the whole list. An app without them can follow this page.
