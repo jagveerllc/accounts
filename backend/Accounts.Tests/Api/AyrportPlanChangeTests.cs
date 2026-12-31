@@ -57,6 +57,42 @@ public sealed class AyrportPlanChangeTests
         limits.GetProperty("upload_bytes_mb").GetInt32().Should().Be(256);
     }
 
+    /// <summary>
+    /// Ayrport's plans include no usage of their own, so its AI takes from what a workspace has for every app. In a Team
+    /// without a plan that is what the person who asks has, and a Team with Ayrport's plan needs credit or on-demand usage.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null, "5.000000")]
+    [InlineData(false, "ayrport", "5.000000")]
+    [InlineData(false, "all-apps", "30.000000")]
+    [InlineData(true, null, "0.000000")]
+    [InlineData(true, "ayrport", "0.000000")]
+    [InlineData(true, "all-apps", "25.000000")]
+    public async Task Its_AI_counts_against_the_usage_a_workspace_has_anyway(bool team, string? plan, string included)
+    {
+        await using var setup = BillingSetup.Create();
+        var owner = new TestUser(setup.Factory, "Owner");
+        var workspace = team ? (await owner.CreateTeamAsync("Studio", "studio")).Str("id")
+            : (await owner.MeAsync()).GetProperty("workspaces")[0].Str("id");
+        if (plan is not null) await setup.SubscribeAsync(owner, workspace, plan, team ? "team" : "pro");
+        (await owner.Client.GetJsonAsync($"/api/workspaces/{workspace}/usage")).GetProperty("pool").Str("availableUsd").Should().Be(included);
+
+        var service = Ayrport(setup.Factory);
+        var question = new { workspaceId = workspace, product = "ayrport", accountSub = owner.Sub, meter = "ai_tokens", quantity = 10_000, idempotencyKey = "studio-1" };
+        if (team && plan == "ayrport")
+        {
+            (await service.PostJsonAsync("/v1/usage/reservations", question, HttpStatusCode.PaymentRequired)).Code().Should().Be("usage-limit");
+            return;
+        }
+        var hold = await service.PostJsonAsync("/v1/usage/reservations", question, HttpStatusCode.Created);
+        (await service.PostJsonAsync($"/v1/usage/reservations/{hold.Str("reservationId")}/commit", new { quantity = 2_000 }, HttpStatusCode.OK))
+            .Str("chargedUsd").Should().Be("0.003300");
+        var payer = team && plan is null ? (await owner.MeAsync()).GetProperty("workspaces").EnumerateArray()
+            .Single(own => own.Str("kind") == "personal").Str("id") : workspace;
+        (await owner.Client.GetJsonAsync($"/api/workspaces/{payer}/usage")).GetProperty("recent").EnumerateArray().Single()
+            .Str("meter").Should().Be("ayrport.ai_tokens");
+    }
+
     [Theory]
     [InlineData("ayrport", "pro")]
     [InlineData("all-apps", "pro")]

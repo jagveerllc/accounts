@@ -115,7 +115,7 @@ workspaces_json() {
       role: (["owner", "admin", "member", "viewer"][$i % 4]),
       products: {($product): {tier: "team", limits: {members: 25}, features: (if $product == "caxadia"
         then ["agent_members", "ai", "long_form", "paid_badge", "team_publishing"]
-        elif $product == "ayrport" then ["publish_games"] else ["cloud", "plugins"] end)}}
+        elif $product == "ayrport" then ["ai", "publish_games"] else ["cloud", "plugins"] end)}}
     }]'
 }
 

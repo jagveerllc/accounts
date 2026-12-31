@@ -60,8 +60,8 @@ public sealed class FreePublishingTests
             (await owner.Client.GetJsonAsync($"/api/workspaces/{workspace}/entitlements")).GetProperty("products")
                 .EnumerateArray().Single(p => p.Str("product") == "ayrport").GetProperty("features")
                 .EnumerateArray().Select(f => f.GetString()!).ToArray();
-        (await FeaturesAsync(personal)).Should().Equal("publish_games");
-        (await FeaturesAsync(team)).Should().Equal("publish_games");
+        (await FeaturesAsync(personal)).Should().Equal("ai", "publish_games");
+        (await FeaturesAsync(team)).Should().Equal("ai", "publish_games");
     }
 
     [Fact]

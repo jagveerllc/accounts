@@ -257,8 +257,8 @@ always for its own app:
 
 | API | Used by | What |
 |---|---|---|
-| Usage (`/v1/usage`) | Arxtic, Biostox, Caxadia, Chaox, Xygnal | Reserve, extend, commit and release; after-the-fact records; idempotency keys per product |
-| Workspaces and people (`/v1/workspaces`, `/v1/accounts`) | Arxtic, Biostox, Caxadia, Chaox, Xygnal | Check workspace state, including Team deletions. Caxadia also reads a person's memberships |
+| Usage (`/v1/usage`) | every product | Reserve, extend, commit and release; after-the-fact records; idempotency keys per product |
+| Workspaces and people (`/v1/workspaces`, `/v1/accounts`) | every product | Check workspace state, including Team deletions. Caxadia also reads a person's memberships, and Ayrport whether the plan includes its AI |
 | Agents (`/v1/workspaces/{id}/agents`) | Caxadia | Create, change and remove the product's own agents, where the plan includes `agent_members`. Member agents count toward seats |
 | Entitlement (`/v1/entitlements`) | Ayrport | Per request: a person's workspaces and roles, whether a workspace may serve now and its limits, and the serving-loss feed |
 | [MCP grant introspection](connectors.md) (`/v1/oauth/introspect`) | every product with connectors enabled | Validate the grant and read its one current workspace membership |
@@ -272,7 +272,7 @@ How each product follows the control plane:
 | Product | Workspaces and roles | Entitlements | Usage |
 |---|---|---|---|
 | Arxtic, Biostox, Caxadia, Chaox, Xygnal | the claim, and the workspace service API for people who aren't there (API keys, assistants, agents) | the same | the usage API |
-| Ayrport | the entitlement API on every check | the entitlement API | none: it counts its own |
+| Ayrport | the entitlement API on every check | the entitlement API, and the workspace service API for `ai` | the usage API for the AI in Studio; storage and downloads it counts itself |
 
 Every product finds the control plane with the same settings, `Accounts:*`, from the shared packages.
 

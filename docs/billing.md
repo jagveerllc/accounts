@@ -1,7 +1,7 @@
 # Billing (Stripe)
 
 Only the control plane talks to Stripe (saas-design.md 12.7). The apps read plans from the
-`workspaces` claim and report metered usage to `/v1/usage`. Ayrport asks `/v1/entitlements` instead. Settings are in
+`workspaces` claim and report metered usage to `/v1/usage`. Ayrport asks `/v1/entitlements` for its plans instead. Settings are in
 [configuration.md](configuration.md#billing-stripe); endpoints in [api.md](api.md#billing-api).
 
 ## How it works

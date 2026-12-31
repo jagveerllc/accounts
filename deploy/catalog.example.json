@@ -313,12 +313,13 @@
       }
     },
     "ayrport": {
-      "_note": "All games are free to play. Every tier grants publish_games, which the entitlement API requires for canServe. Ayrport reads only the limits games, published_games, upload_bytes_mb, retained_bytes_mb and monthly_delivery_mb (members is the control plane's). Publishing/storage/delivery limits are provisional. Ayrport standalone prices match Arxtic, Biostox and Chaox ($20/$30 monthly, $200/$300 yearly); approve quotas before deployment.",
+      "_note": "All games are free to play. Every tier grants publish_games, which the entitlement API requires for canServe. ai is the AI in Studio, whose meter ai_tokens counts against the usage a workspace already has: Ayrport's plans include none of their own. Ayrport reads only the limits games, published_games, upload_bytes_mb, retained_bytes_mb and monthly_delivery_mb (members is the control plane's). Publishing/storage/delivery limits are provisional. Ayrport standalone prices match Arxtic, Biostox and Chaox ($20/$30 monthly, $200/$300 yearly); approve quotas before deployment.",
       "Name": "Ayrport",
       "FreeEnabled": true,
       "Tiers": {
         "free": {
           "Features": [
+            "ai",
             "publish_games"
           ],
           "Limits": {
@@ -332,6 +333,7 @@
         },
         "pro": {
           "Features": [
+            "ai",
             "publish_games"
           ],
           "Limits": {
@@ -345,6 +347,7 @@
         },
         "team": {
           "Features": [
+            "ai",
             "publish_games"
           ],
           "Limits": {
@@ -358,6 +361,7 @@
         },
         "enterprise": {
           "Features": [
+            "ai",
             "publish_games"
           ],
           "Limits": {
@@ -370,7 +374,13 @@
           }
         }
       },
-      "Meters": {}
+      "Meters": {
+        "ayrport.ai_tokens": {
+          "Unit": "token",
+          "UnitPriceUsd": 1.65e-06,
+          "Description": "AI tokens (input and output)"
+        }
+      }
     },
     "xygnal": {
       "_note": "Xygnal uses ai for research and matching and agents for API keys and the MCP server. products, sources, contacts, events and messages are caps. source_interval_hours is the shortest time between checks of a source, 1 to 720 hours, and is required on every tier. The meters are ai_tokens and grounding_queries (Google Search queries), charged to the workspace's usage.",

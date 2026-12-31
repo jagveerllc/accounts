@@ -390,11 +390,12 @@ The standard example and the compatibility registry describe these six products.
 | Biostox | `ai`, `agents` | `members` | `ai_tokens` |
 | Caxadia | `ai`, `paid_badge`, `long_form`, `team_publishing`, `agent_members` | `members`, `spaces`, `storage_mb`, `monthly_delivery_mb` | `ai_tokens` |
 | Chaox | `ai`, `cloud` | `members`, `simulations`, `concurrent_cloud_runs`, `max_run_minutes`, `run_retention_days`, `max_sweep_runs`, `storage_mb`, `monthly_delivery_mb` | `ai_tokens`, `cloud_cpu_seconds` |
-| Ayrport | `publish_games` | `games`, `published_games`, `upload_bytes_mb`, `retained_bytes_mb`, `monthly_delivery_mb`, `members` | none (Ayrport counts its own usage) |
+| Ayrport | `ai`, `publish_games` | `games`, `published_games`, `upload_bytes_mb`, `retained_bytes_mb`, `monthly_delivery_mb`, `members` | `ai_tokens` |
 | Xygnal | `ai`, `agents` | `products`, `sources`, `contacts`, `events`, `messages`, `source_interval_hours`, `members` | `ai_tokens`, `grounding_queries` |
 
-Ayrport reads no features and no claim: it asks the entitlement API ([api.md](api.md#entitlement-api-v1entitlements))
-on every check. `publish_games` is what makes `canServe` true there. Every tier of the example grants it.
+Ayrport reads no claim: it asks the entitlement API ([api.md](api.md#entitlement-api-v1entitlements))
+on every check. `publish_games` is what makes `canServe` true there. Every tier of the example grants it. `ai` is the AI in its
+Studio, which counts against the usage that a workspace already has: the example's Ayrport plans add none.
 Each Free Personal or Team workspace can publish 100 titles, upload up to 256 MiB at once, store 5 GiB and
 deliver 5 GiB of play traffic a month. Ayrport enforces its five limits itself (`null` is unlimited, except `upload_bytes_mb`, at most
 256); `members` is the control plane's, as for every product. The example's quotas are provisional: set approved ones

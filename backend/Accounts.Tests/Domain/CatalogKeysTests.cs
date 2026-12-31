@@ -35,12 +35,12 @@ public class CatalogKeysTests
             ["members", "simulations", "concurrent_cloud_runs", "max_run_minutes", "run_retention_days", "max_sweep_runs",
              "storage_mb", "monthly_delivery_mb"],
             ["ai_tokens", "cloud_cpu_seconds"]),
-        // ayrport docs/workspaces.md ("Accounts", "Limits"): publish_games is the capability the entitlement API
+        // ayrport docs/workspaces.md ("Accounts", "Limits", "Usage"): publish_games is the capability the entitlement API
         // checks; Ayrport reads the limits, and members is the control plane's own.
         ["ayrport"] = new(
-            ["publish_games"],
+            ["ai", "publish_games"],
             ["games", "published_games", "upload_bytes_mb", "retained_bytes_mb", "monthly_delivery_mb", "members"],
-            []),
+            ["ai_tokens"]),
         // xygnal docs/workspaces.md
         ["xygnal"] = new(
             ["ai", "agents"],
