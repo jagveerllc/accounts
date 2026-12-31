@@ -1800,9 +1800,7 @@ try {
         updated.json.activeReleaseId !== upload.releaseId || updated.json.isPublished) {
       return { step: 'audience', response: updated };
     }
-    const expected = { revision: updated.json.metadataRevision, liveRevision: updated.json.liveMetadataRevision,
-      audience, activeReleaseId: upload.releaseId };
-    const published = await sp(user, 'PUT', route + '/publication', { published: true, expected });
+    const published = await sp(user, 'PUT', route + '/publication', { published: true, stateToken: updated.json.stateToken });
     if (published.status !== 200) return { step: 'publish', response: published };
     return { work: published.json, upload };
   }
@@ -1913,7 +1911,7 @@ try {
     state.sp.personalWork = published.work;
     const launch = await sp(d, 'POST', `/works/${published.work?.id}/launch`, {});
     check('She launches it, on an origin of its own under games.ayrport.localhost', launch.status === 200 &&
-      /^http:\/\/g-l[0-9a-f]+\.games\.ayrport\.localhost:\d+\//.test(launch.json?.url ?? ''), problem(launch));
+      /^http:\/\/g-l[0-9a-f]+\.games\.ayrport\.localhost:\d+\//.test(launch.json?.address ?? ''), problem(launch));
     const outsider = await http('GET', `${AYRPORT}/api/works/${published.work?.id}`);
     check('Signed out, the invitation-only game returns 404', outsider.status === 404, `${outsider.status}`);
     await page.goto(`${AYRPORT}/artifacts/${published.work?.id}`);
