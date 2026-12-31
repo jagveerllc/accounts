@@ -33,9 +33,15 @@ export const guides = {
     },
     {
       scope: 'ayrport.write',
-      label: 'Create and edit games, stories, poems, graphics and tracks',
+      label: 'Create and edit multimedia artifacts',
       detail:
-        "Reads what is in your titles, also the files of your games, to change them. New titles are private drafts. For an owner of the workspace it can name a draft's price, and nothing goes on sale before the owner publishes it. Uploads count toward your workspace storage limits.",
+        'Can read files in saved versions of your multimedia artifacts. Reading or editing private Studio source also requires the Studio projects permission. New titles are private drafts. Workspace owners can set a draft’s price. Nothing goes on sale until the owner publishes it. Uploads count toward your workspace storage limits.',
+    },
+    {
+      scope: 'ayrport.project',
+      label: 'Read and change private Studio projects',
+      detail:
+        'Also select Create and edit multimedia artifacts. Together these permissions let an editor read and change private draft source and asset references. Saving a project does not publish it.',
     },
     {
       scope: 'ayrport.publish',

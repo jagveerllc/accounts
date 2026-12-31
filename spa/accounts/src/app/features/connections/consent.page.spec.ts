@@ -23,7 +23,7 @@ function request(product: keyof typeof guides = 'chaox'): ConnectionRequest {
     ],
     biostox: ['biostox.read', 'biostox.follow', 'biostox.views', 'offline_access'],
     xygnal: ['xygnal.read', 'xygnal.triage', 'xygnal.drafts', 'xygnal.outcomes', 'offline_access'],
-    ayrport: ['ayrport.read', 'ayrport.write', 'ayrport.publish'],
+    ayrport: ['ayrport.read', 'ayrport.write', 'ayrport.project', 'ayrport.publish'],
   }[product];
   return {
     clientName: 'Claude',
