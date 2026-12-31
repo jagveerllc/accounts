@@ -29,3 +29,8 @@ notices. That includes Keycloak and the SecLists password list, whose license
 is identity/password-blacklists/LICENSE.SecLists. The shared packages are
 built from https://github.com/jagveerllc/packages, under this license. In the
 images, the license and this notice are in /usr/share/doc/accounts.
+
+The web app's npm dependencies keep their own licenses. The production build
+lists them in 3rdpartylicenses.txt, which the web app serves at that address.
+Its fonts are under the SIL Open Font License 1.1, and each family's license
+text is at /fonts/licenses/<family>/LICENSE.

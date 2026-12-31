@@ -155,7 +155,8 @@ check_compose_smoke() {
     curl -fsS http://localhost:8300/api/config | tee /tmp/config.json; echo
     python3 -I -c "import json, sys; c = json.load(open(\"/tmp/config.json\"));
 sys.exit(0 if c[\"signIn\"][\"clientId\"] == \"account-center\" and sorted(p[\"key\"] for p in c[\"settings\"][\"products\"]) == [\"arxtic\", \"ayrport\", \"biostox\", \"caxadia\", \"chaox\", \"xygnal\"] else \"unexpected /api/config\")"
-    curl -fsS http://localhost:8300/ | grep -q "<app-root"'
+    curl -fsS http://localhost:8300/ | grep -q "<app-root"
+    curl -fsS http://localhost:8300/3rdpartylicenses.txt | grep "^License: " >/dev/null'
   # Sign-in through Keycloak, team and invitation, the workspaces claim in fresh tokens, the usage API,
   # and axe on every page in both themes.
   cb_host_run "$CB_PLAYWRIGHT_IMAGE" "set -euo pipefail

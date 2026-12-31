@@ -4,6 +4,10 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## Unreleased
+
+- The web app serves the licenses of its npm dependencies at `/3rdpartylicenses.txt`. Whoever passes on its image passes them on too.
+
 ## 0.47.0 (2026-12-31)
 
 Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deploy Ayrport 0.60.0 right after it**, in
