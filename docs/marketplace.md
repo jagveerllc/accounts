@@ -47,6 +47,15 @@ For example, set `Marketplace__DeliveryChecks__ayrport__Url` to the protected Ay
 
 Accounts requires a recent product permit for that buyer and resource before contacting the product. It rechecks delivery before opening or resuming checkout, including direct requests using an offer ID. Operator checks carry the buyer's subject, the exact configured resource key, kind `sale` and version `operator-v1`. The product checks the current contents of that resource. A rejection, an eight-second timeout or a mismatched receipt stops checkout. The offer's billing interval remains unchanged. Creator listings use their reviewed version. Operator tips, automatic renewals and workspace subscriptions are unaffected.
 
+Accounts 0.46.0 and Ayrport 0.60.0 belong together. Upgrade an installation that sells in Ayrport in this order:
+
+1. Turn `AcceptOrders` off.
+2. Upgrade Accounts, with the delivery check configured.
+3. Upgrade Ayrport.
+4. Open a purchase from Accounts, then turn `AcceptOrders` on again.
+
+An older Ayrport refuses the check for operator offers and doesn't have the pages that Accounts links to. What people have bought keeps its access in between.
+
 A check cannot cancel an already open Stripe session. If the product becomes unavailable afterward, pause the offer, reconcile in-flight orders and restore access or refund the buyer.
 
 ## Money and geography

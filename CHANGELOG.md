@@ -4,6 +4,26 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.46.0 (2026-12-31)
+
+Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deploy Ayrport 0.60.0 right after it**, in
+[this order](docs/marketplace.md#check-product-delivery) where people can buy something.
+
+- **Every title of Ayrport has its page at `/artifacts/{id}`.** Purchases, the way back from a checkout and the review of a listing link there. An older Ayrport
+  doesn't have that page.
+- **An operator's own offers are checked like those of creators.** Right before a checkout opens or goes on, Accounts asks Ayrport whether it can deliver
+  what is sold. Before, only what creators sell was asked for, and a title that was taken offline could still be paid for within 15 minutes.
+- **To do** where `AcceptOrders` is on and Ayrport has an enabled offer of kind `sale`, `monthly` or `yearly`: set `Marketplace:DeliveryChecks:<instance>` with its
+  `Url` and `Secret`. Without it Accounts doesn't start. `installation.mjs --marketplace` names each app that needs it. An operator's tips and other apps need nothing.
+- **An assistant needs a permission of its own for private projects in Studio**: `ayrport.project`, together with `ayrport.write`. Connections that exist go on without it.
+  Connect the assistant again to give it.
+- **To do** with an explicit `ProductDescriptors` map in the catalog: take over `marketplace` and `connectorScopes` from Ayrport's `deploy/product.json`.
+- **To do** with an installation file: remove `config.catalog` and `config.stories` from each Ayrport, which has no such choice any more. One with
+  `config.features.processing` needs a `gameDomain`. `config.features.authoring` turns Studio's own tools on or off.
+- A buyer whose title can't be delivered reads that, where the page sent them back to the app or spoke of a new price. The code is `409 product-check-failed`.
+  `403 product-check-required` still means that the app has to be opened first.
+- An app can pause a listing without repeating the type of the work.
+
 ## 0.45.0 (2026-12-30)
 
 - **Any app can have a creator marketplace.** Applications, listings, prices, checkout, tax, receipts, refunds and payouts know no app any more. What people

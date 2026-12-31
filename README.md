@@ -8,7 +8,7 @@ installation of these apps needs one, and one can serve all of them:
 | App | What it is |
 |---|---|
 | [Arxtic](https://github.com/jagveerllc/arxtic) | Documents in which parts keep themselves current ([open](https://app.arxtic.ai)) |
-| [Ayrport](https://github.com/jagveerllc/ayrport) | Games, stories, poems, graphics and music to publish and play ([open](https://app.ayrport.com)) |
+| [Ayrport](https://github.com/jagveerllc/ayrport) | Games, stories, music and other works that run in a browser, to publish and play ([open](https://app.ayrport.com)) |
 | [Biostox](https://github.com/jagveerllc/biostox) | What is studied, funded and announced in biotechnology ([open](https://app.biostox.ai)) |
 | [Caxadia](https://github.com/jagveerllc/caxadia) | A social network that communities run themselves ([open](https://app.caxadia.com)) |
 | [Chaox](https://github.com/jagveerllc/chaox) | Simulations in plain Python ([open](https://app.chaox.io)) |

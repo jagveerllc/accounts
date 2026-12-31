@@ -12,7 +12,7 @@ Accounts has the seller's application and review, prices, checkout, tax, receipt
    "marketplace": {
      "sellAt": "/studio",
      "items": [
-       { "type": "story", "name": "Story", "page": "/stories/{id}", "taxCode": "txcd_10302000" },
+       { "type": "story", "name": "Story", "page": "/works/{id}", "taxCode": "txcd_10302000" },
        { "type": "template", "name": "Template" }
      ]
    }
@@ -61,7 +61,7 @@ Send this JSON to `POST /v1/commerce/listings`. A successful request returns HTT
 
 Send the displayed `policy.revision` as `policyRevision` on offer and price. Refresh and show the new proceeds after a conflict. Pause remains available if the policy has changed. Check `seller` in the status before free work gets a price. It says what the seller still has to do in the account center: `apply`, wait for the `review`, give their settings `attention`, set up `payouts`, or nothing (`ready`). Only `payouts` can wait until after the work is offered: nobody can buy it before.
 
-`artifactType` is one of the `items` in the product's descriptor. Another one is refused with `400`. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Send the work's title as `label`, trimmed to 1–120 characters, and its content `rating` if it has one, which the reviewer sees. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
+`artifactType` is one of the `items` in the product's descriptor. Another one is refused with `400`. A `pause` may leave it out: the listing keeps its type. Choose `sale` for a one-time personal license or `tip` for a separate optional payment. Amounts are integer USD cents. Send the work's title as `label`, trimmed to 1–120 characters, and its content `rating` if it has one, which the reviewer sees. Use the operator's current price bounds, fee and refund policy. The application must show the seller any processor fee separately from the percentage commission.
 
 Use `POST /v1/commerce/listings/status` with `product`, `resource`, `kind`, `accountSub`, `workspaceId` and `version` to inspect an offer. Both routes return `id`, `product`, `resource`, `kind`, `state`, `label`, `amount`, `currency`, `revision`, `version`, `reason`, `fee`, `policy`, `shared`, `seller` and `approved`. A new listing has state `new`, an empty ID and revision 0. `approved` is the release that a review last approved, which people may have bought. For existing listings compare the returned label and version to the current product record. A fresh title, rating or release needs another review.
 
