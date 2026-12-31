@@ -4,6 +4,12 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
+## 0.46.0 (2026-12-31)
+
+- **New accounts can be asked to confirm their age and to agree to the terms**, on a page after the first sign-in, with a password or with Google. It is off
+  until the installation has `realm.terms` in the identity chart, or `minimumAge` in its [installation file](docs/self-hosting.md). Declining leads back
+  to the app without a sign-in. Accounts from before aren't asked. [What it keeps](identity/README.md#age-and-terms).
+
 ## 0.45.0 (2026-12-30)
 
 - **Any app can have a creator marketplace.** Applications, listings, prices, checkout, tax, receipts, refunds and payouts know no app any more. What people

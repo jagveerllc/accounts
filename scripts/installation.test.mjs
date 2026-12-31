@@ -467,6 +467,22 @@ test('the installer, the realm scripts and the identity chart refuse the same in
   assert.deepEqual(names(file('charts/identity/templates/_helpers.tpl').match(/\$reserved := list (.+) }}/)[1]), installer);
 });
 
+test('a minimum age asks new accounts to agree to the terms, however it is installed', () => {
+  const input = example();
+  const asked = value => {
+    const files = build(value);
+    const { environment } = Object.values(files['compose.json'].services).find(s => s.environment?.REALM_DISPLAY_NAME);
+    return { values: files['identity.values.json'].realm.terms, compose: environment.TERMS_ENABLED && environment };
+  };
+  assert.deepEqual(asked(input), { values: undefined, compose: undefined });
+  const { values, compose } = asked({ ...input, minimumAge: 16 });
+  assert.deepEqual(values, { termsUrl: input.links.terms, privacyUrl: input.links.privacy, minimumAge: 16 });
+  assert.equal(compose.TERMS_URL, input.links.terms);
+  assert.equal(compose.PRIVACY_URL, input.links.privacy);
+  assert.equal(compose.MINIMUM_AGE, '16');
+  assert.throws(() => validate({ ...input, minimumAge: '18' }), /minimumAge/);
+});
+
 test('optional independent Administration and Support deployment carries no app or provider secrets', () => {
   const input = example();
   assert.equal(build(input)['administration.values.json'], undefined);

@@ -168,6 +168,10 @@ services:
       # jagveer_google-client-secret.
       GOOGLE_ENABLED: ${GOOGLE_ENABLED:-false}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client-id}
+      # The page about age and terms after a new account's first sign-in. The smoke tests turn it on and off again.
+      TERMS_ENABLED: ${TERMS_ENABLED:-false}
+      TERMS_URL: https://example.org/terms
+      PRIVACY_URL: https://example.org/privacy
       # Mailpit with SMTP auth; the password is the vault file
       # jagveer_smtp-password.
       SMTP_HOST: identity-mailpit

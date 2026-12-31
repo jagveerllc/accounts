@@ -269,6 +269,9 @@ checksum/config: {{ list .Values.keycloak .Values.database (include "identity.ho
 {{- if and $v.realm.google.enabled (not $v.realm.google.clientId) }}
 {{- fail "realm.google.enabled requires realm.google.clientId" }}
 {{- end }}
+{{- if ne (empty $v.realm.terms.termsUrl) (empty $v.realm.terms.privacyUrl) }}
+{{- fail "realm.terms needs both termsUrl and privacyUrl, or neither" }}
+{{- end }}
 {{- if or (not $v.realm.smtp.host) (not $v.realm.smtp.from) }}
 {{- fail "configCli.enabled requires realm.smtp.host and realm.smtp.from" }}
 {{- end }}

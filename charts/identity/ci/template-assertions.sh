@@ -134,6 +134,13 @@ for path in '/' '/auth/callback\"]' '/auth/*' '/$(env:SMTP_HOST)'; do
 done
 expect_refused "Google needs a client ID" "realm.google.enabled requires realm.google.clientId" \
   "${defaults[@]}" --set realm.google.clientId= --skip-schema-validation
+expect_refused "the page about terms needs both addresses" "realm.terms needs both termsUrl and privacyUrl" \
+  "${defaults[@]}" --set realm.terms.termsUrl=https://example.com/terms
+# shellcheck disable=SC2016 # as above
+for url in 'http://example.com/terms' 'https://example.com/\"onclick' 'https://example.com/$(env:SMTP_HOST)'; do
+  expect_refused "the terms are at a plain HTTPS address ($url)" "termsUrl" \
+    "${defaults[@]}" --set realm.terms.privacyUrl=https://example.com/privacy --set-json "realm.terms.termsUrl=\"$url\""
+done
 expect_refused "SMTP needs a host and sender" "realm.smtp.host and realm.smtp.from" \
   "${defaults[@]}" --set realm.smtp.host= --skip-schema-validation
 expect_refused "the vault needs the realm Secret even without the config Job" "realm.existingSecret (Keycloak's vault" \
@@ -228,6 +235,12 @@ expect_lacks "and leaves Support's off" "$console" "SUPPORT_"
 expect_has "Support's address turns its client on" "$(env_of "$(rendered "${defaults[@]}" --show-only templates/config-cli-job.yaml \
   --set realm.administration.supportUrl=https://support.example.com)" SUPPORT_POST_LOGOUT_REDIRECT_URIS)" \
   'value: "https://support.example.com/"'
+expect_lacks "nobody is asked about age and terms without their addresses" "$job" "TERMS_" "MINIMUM_AGE"
+terms=$(rendered "${defaults[@]}" --show-only templates/config-cli-job.yaml \
+  --set realm.terms.termsUrl=https://example.com/terms/ --set realm.terms.privacyUrl=https://example.com/privacy/)
+expect_has "with them, new accounts are" "$(env_of "$terms" TERMS_ENABLED)$(env_of "$terms" TERMS_URL)$(env_of "$terms" PRIVACY_URL)" \
+  'value: "true"' 'value: "https://example.com/terms/"' 'value: "https://example.com/privacy/"'
+expect_has "from 18, unless the installation says otherwise" "$(env_of "$terms" MINIMUM_AGE)" 'value: "18"'
 expect_has "redirect URIs derived from app URLs" "$(env_of "$job" CHAOX_REDIRECT_URIS)" \
   'value: "[\"https://app.chaox.example.com/auth/callback\"]"'
 expect_has "post-logout redirects derived from app URLs" "$(env_of "$job" CHAOX_POST_LOGOUT_REDIRECT_URIS)" \

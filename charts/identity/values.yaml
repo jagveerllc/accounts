@@ -211,6 +211,12 @@ realm:
     # which Keycloak reads from its vault (never stored in the realm).
     enabled: true
     clientId: ""
+  # A page after a new account's first sign-in: "I am at least 18, and I agree to the Terms of Service and the Privacy Policy."
+  # Off without the two addresses. Accounts from before aren't asked.
+  terms:
+    termsUrl: "" # e.g. https://example.com/terms
+    privacyUrl: "" # e.g. https://example.com/privacy
+    minimumAge: 18
   smtp:
     host: ""
     port: 587

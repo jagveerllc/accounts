@@ -468,6 +468,26 @@
             }
           }
         },
+        "terms": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The page about age and terms after a new account's first sign-in. Off without the two addresses.",
+          "properties": {
+            "termsUrl": {
+              "type": "string",
+              "pattern": "^(https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?)?$"
+            },
+            "privacyUrl": {
+              "type": "string",
+              "pattern": "^(https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?)?$"
+            },
+            "minimumAge": {
+              "type": "integer",
+              "minimum": 13,
+              "maximum": 99
+            }
+          }
+        },
         "smtp": {
           "type": "object",
           "additionalProperties": false,

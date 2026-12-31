@@ -24,6 +24,9 @@
 #      app each time, whatever session they have; Support's tokens name nobody;
 #   f. Google's sign-in, with a second realm in Google's place, asks for the code
 #      of an authenticator app when the account has one, and only then;
+#   g. the page about age and terms, turned on for this and off again (with
+#      RERUN_CONFIG_CLI): new accounts agree once, with a password and with
+#      Google, and accounts from before aren't asked;
 #   plus the common-password list, admin rights (accounts-admin can't map
 #   roles; no human holds a realm-management role), the audit trail and the
 #   realm settings.
@@ -516,8 +519,6 @@ if [[ -n "$KEYCLOAK_ADMIN_CLIENT_ID" ]]; then
 
   echo "# Google's sign-in"
   # Google itself can't be asked from a test. A second realm takes its place, with the flow that the realm gives Google.
-  master_login
-  stand_in=stand-in-$(openssl rand -hex 4)
   # mchange METHOD PATH [JSON]: a change below /admin/realms.
   mchange() {
     curl -fsS -o /dev/null -X "$1" -H "Authorization: Bearer $master_token" -H 'Content-Type: application/json' \
@@ -528,25 +529,31 @@ if [[ -n "$KEYCLOAK_ADMIN_CLIENT_ID" ]]; then
     curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $master_token" "$(admin_api)/identity-provider/instances/$stand_in"
     curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $master_token" "$KEYCLOAK_URL/admin/realms/$stand_in"
   }
-  plain="$stand_in-plain@example.com"
-  with_app="$stand_in-app@example.com"
+  # add_stand_in: the second realm with two people, and the way in through it.
+  add_stand_in() {
+    master_login
+    stand_in=stand-in-$(openssl rand -hex 4)
+    plain="$stand_in-plain@example.com"
+    with_app="$stand_in-app@example.com"
+    mchange POST "" "$(jq -n --arg realm "$stand_in" --arg plain "$plain" --arg app "$with_app" \
+      --arg callback "$KEYCLOAK_URL/realms/$REALM/broker/$stand_in/endpoint*" '
+      def person: {username: ., email: ., emailVerified: true, enabled: true, firstName: "Smoke", lastName: "Test",
+        credentials: [{type: "password", value: "smoke-test-password", temporary: false}]};
+      {realm: $realm, enabled: true, sslRequired: "none", users: [$plain, $app | person],
+        clients: [{clientId: "jagveer", secret: "smoke-stand-in-secret", standardFlowEnabled: true, redirectUris: [$callback]}]}')"
+    # Keycloak calls itself for the tokens, on its own port in the container.
+    mchange POST "/$REALM/identity-provider/instances" "$(mget /identity-provider/instances | jq --arg alias "$stand_in" \
+      --arg front "$KEYCLOAK_URL/realms/$stand_in/protocol/openid-connect" \
+      --arg back "http://localhost:8080/realms/$stand_in/protocol/openid-connect" '
+      .[] | select(.alias == "google")
+        | {alias: $alias, providerId: "oidc", enabled: true, trustEmail, firstBrokerLoginFlowAlias, postBrokerLoginFlowAlias,
+          config: {clientId: "jagveer", clientSecret: "smoke-stand-in-secret", clientAuthMethod: "client_secret_post",
+            authorizationUrl: ($front + "/auth"), tokenUrl: ($back + "/token"), userInfoUrl: ($back + "/userinfo"),
+            jwksUrl: ($back + "/certs"), useJwksUrl: "true", validateSignature: "true",
+            defaultScope: "openid profile email", syncMode: "IMPORT"}}')"
+  }
+  add_stand_in
   secret=$(openssl rand -hex 10)
-  mchange POST "" "$(jq -n --arg realm "$stand_in" --arg plain "$plain" --arg app "$with_app" \
-    --arg callback "$KEYCLOAK_URL/realms/$REALM/broker/$stand_in/endpoint*" '
-    def person: {username: ., email: ., emailVerified: true, enabled: true, firstName: "Smoke", lastName: "Test",
-      credentials: [{type: "password", value: "smoke-test-password", temporary: false}]};
-    {realm: $realm, enabled: true, sslRequired: "none", users: [$plain, $app | person],
-      clients: [{clientId: "jagveer", secret: "smoke-stand-in-secret", standardFlowEnabled: true, redirectUris: [$callback]}]}')"
-  # Keycloak calls itself for the tokens, on its own port in the container.
-  mchange POST "/$REALM/identity-provider/instances" "$(mget /identity-provider/instances | jq --arg alias "$stand_in" \
-    --arg front "$KEYCLOAK_URL/realms/$stand_in/protocol/openid-connect" \
-    --arg back "http://localhost:8080/realms/$stand_in/protocol/openid-connect" '
-    .[] | select(.alias == "google")
-      | {alias: $alias, providerId: "oidc", enabled: true, trustEmail, firstBrokerLoginFlowAlias, postBrokerLoginFlowAlias,
-        config: {clientId: "jagveer", clientSecret: "smoke-stand-in-secret", clientAuthMethod: "client_secret_post",
-          authorizationUrl: ($front + "/auth"), tokenUrl: ($back + "/token"), userInfoUrl: ($back + "/userinfo"),
-          jwksUrl: ($back + "/certs"), useJwksUrl: "true", validateSignature: "true",
-          defaultScope: "openid profile email", syncMode: "IMPORT"}}')"
   # One of the two has an account with an authenticator app already.
   mchange POST "/$REALM/users" "$(jq -n --arg email "$with_app" --arg secret "$secret" '
     {username: $email, email: $email, emailVerified: true, enabled: true, firstName: "Smoke", lastName: "Test",
@@ -683,6 +690,80 @@ if [[ -n "$KEYCLOAK_ADMIN_CLIENT_ID" ]]; then
       diff <(jq . <<<"$before") <(jq . <<<"$after") | head -40 | sed 's/^/      /'
     fi
     check "the user's workspaces_* attributes are untouched" "$(attributes_of "$user_id")" ". == $expected"
+
+    echo "# g. Age and terms"
+    # As an installation turns it on: the file is the same, only the variables change.
+    if TERMS_ENABLED=true eval "${RERUN_CONFIG_CLI//IMPORT_CACHE_ENABLED=false/IMPORT_CACHE_ENABLED=true}" >/dev/null 2>&1; then
+      ok "the page about terms was turned on"
+    else
+      not_ok "the page about terms was turned on"
+    fi
+    # sign_in EMAIL: signs in to Chaox with the password in a new browser; prints what follows.
+    sign_in() {
+      pkce_start chaox "$APP_REDIRECT_URI"
+      browser_follow "$(browser_post "$(html_form_action "$(browser_get "$AUTH_URL")" kc-form-login)" \
+        "username=$1" "password=smoke-test-password" "credentialId=")"
+    }
+    # terms_action PAGE: the address that the page about terms sends its answer to.
+    terms_action() {
+      grep -q 'template: terms.ftl' <<<"$1" || return 1
+      grep -o '<form[^>]*action="[^"]*"' <<<"$1" | head -1 | sed -e 's/.*action="//' -e 's/"$//' -e 's/&amp;/\&/g'
+    }
+    result=$(mktemp)
+    sign_in "$email" >"$result"
+    check "terms: an account from before isn't asked" "$(jq -Rs . <"$result")" \
+      "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+    rm -f "$COOKIE_JAR"
+    newcomer="smoke-new-$(openssl rand -hex 4)@example.com"
+    newcomer_id=$(create_user "$newcomer")
+    created_users+=("$newcomer_id")
+    sign_in "$newcomer" >"$result"
+    check "terms: a new account is asked, with the age and both links" "$(jq -Rs . <"$result")" \
+      'contains("I am at least 18") and contains("href=\"https://example.org/terms\"") and contains("href=\"https://example.org/privacy\"")'
+    if action=$(terms_action "$(<"$result")"); then
+      check "terms: declining leads back to the app without a sign-in" \
+        "$(jq -Rs . <<<"$(browser_follow "$(browser_post "$action" "cancel=Decline")")")" \
+        "startswith(\"$APP_REDIRECT_URI\") and contains(\"error=access_denied\") and (contains(\"code=\") | not)"
+    fi
+    rm -f "$COOKIE_JAR"
+    sign_in "$newcomer" >"$result"
+    if action=$(terms_action "$(<"$result")"); then
+      ok "terms: the next sign-in asks again"
+      check "terms: agreeing signs in" "$(jq -Rs . <<<"$(browser_follow "$(browser_post "$action" "accept=Accept")")")" \
+        "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+    else
+      not_ok "terms: the next sign-in asks again"
+    fi
+    rm -f "$COOKIE_JAR"
+    # The control plane writes the workspaces afterwards: the time of the agreement stays.
+    admin_token=$(client_credentials_token accounts-admin "$ACCOUNTS_ADMIN_CLIENT_SECRET")
+    curl -fsS -o /dev/null -X PUT -H "Authorization: Bearer $admin_token" -H 'Content-Type: application/json' \
+      -d "$(user_json "$newcomer_id" | jq -c 'del(.requiredActions) | .attributes.workspaces_chaox = ["[]"]')" "$(admin_api)/users/$newcomer_id"
+    check "terms: the account keeps the time of the agreement" "$(user_json "$newcomer_id")" \
+      '.requiredActions == [] and (.attributes.terms_and_conditions[0] | tonumber) > 1700000000 and .attributes.workspaces_chaox == ["[]"]'
+    sign_in "$newcomer" >"$result"
+    check "terms: whoever agreed isn't asked again" "$(jq -Rs . <"$result")" \
+      "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+    rm -f "$COOKIE_JAR"
+    add_stand_in
+    stand_in_sign_in "$plain" >"$result"
+    plain_id=$(mget "/users?exact=true&email=$(uri "$plain")" | jq -r '.[0].id // empty')
+    [[ -n "$plain_id" ]] && created_users+=("$plain_id")
+    if action=$(terms_action "$(<"$result")"); then
+      check "terms: with Google a new account is asked too, and agreeing signs in" \
+        "$(jq -Rs . <<<"$(browser_follow "$(browser_post "$action" "accept=Accept")")")" \
+        "startswith(\"$APP_REDIRECT_URI\") and contains(\"code=\")"
+    else
+      not_ok "terms: with Google a new account is asked too"
+    fi
+    rm -f "$COOKIE_JAR" "$result"
+    remove_stand_in
+    stand_in=
+    if (eval "$RERUN_CONFIG_CLI") >/dev/null 2>&1 && [[ "$(snapshot)" == "$before" ]]; then
+      ok "terms: turned off again, the realm is as before"
+    else
+      not_ok "terms: turned off again, the realm is as before"
+    fi
   fi
 fi
 

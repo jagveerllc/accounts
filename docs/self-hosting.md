@@ -26,6 +26,7 @@ as seven different catalogs.
 | `installationId` | Names this installation in Stripe. Never change it. |
 | `accountOrigin`, `identityOrigin` | The HTTPS addresses of Accounts and of sign-in. |
 | `links` | Your home, support, privacy and terms pages. `source` is only for code you changed ([below](#offer-the-source)). |
+| `minimumAge` | Asks people after their first sign-in to confirm that they are at least this old, and to agree to your terms and privacy pages. Without it nobody is asked. Accounts from before aren't asked either. |
 | `images`, `releases` | The registry, and the digest of every image. Tags aren't enough. |
 | `smtp`, `mail` | How Accounts and Keycloak send email. The apps send theirs through Accounts. |
 | `bugReports` | The address that gets what people write in "Report a bug", from every app. Without it nobody sees that. |
