@@ -430,6 +430,7 @@ function ayrportGame(marker) {
     { name: 'ayrport-game.json', data: file('examples/web-game/ayrport-game.json') },
     { name: 'index.html', data: index },
     { name: 'game.mjs', data: file('examples/web-game/game.mjs') },
+    { name: 'gamelet.mjs', data: file('examples/web-game/gamelet.mjs') },
     { name: 'style.css', data: file('examples/web-game/style.css') },
     { name: 'ayrport.v2.js', data: file('sdk/javascript/ayrport.v2.js') },
   ]);
@@ -1756,14 +1757,14 @@ try {
     return refreshToken(page, apps.ayrport);
   }
   const sp = async (user, method, apiPath, body) => http(method, `${AYRPORT}/api${apiPath}`, { token: await ayrportToken(user), body });
-  /** Publish the sample to the chosen audience, using the listing version returned after processing. */
+  /** Publish the sample to the chosen audience: activate the processed version, then use the listing as it is after that. */
   async function publishAyrportGame(user, workspaceId, base, audience) {
     const created = await sp(user, 'POST', `/workspaces/${workspaceId}/games`, { slug: `${base}-${run}`, title: `${base} ${run}`, description: 'An end-to-end test game.' });
     if (created.status !== 201) return { step: 'create', response: created };
     const game = created.json;
     const posted = await fetch(`${AYRPORT}/api/workspaces/${workspaceId}/games/${game.id}/uploads`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${await ayrportToken(user)}`, 'Content-Type': 'application/zip' },
+      headers: { Authorization: `Bearer ${await ayrportToken(user)}`, 'Content-Type': 'application/zip', 'Ayrport-Release-Schema': '3' },
       body: ayrportGame(`${base}-${run}`),
     });
     let upload = await posted.json().catch(() => null);
@@ -1774,6 +1775,8 @@ try {
     }, 120000, 1000);
     if (upload?.status !== 'Ready') return { step: 'processing', response: { status: 0, text: JSON.stringify(upload) } };
     const route = `/workspaces/${workspaceId}/games/${game.id}`;
+    const activated = await sp(user, 'PUT', `${route}/active-release`, { releaseId: upload.releaseId });
+    if (activated.status !== 200) return { step: 'activate', response: activated };
     const current = await sp(user, 'GET', route);
     if (current.status !== 200 || !current.json?.stateToken || current.json.isPublished ||
         !upload.releaseId || current.json.activeReleaseId !== upload.releaseId) {
@@ -1810,8 +1813,8 @@ try {
   // `canServe: false` with `limits: {}`; no token is 401, `caxadia-service` 403, another product 403
   // `product-mismatch`, none 400 `product-required`. Pro · Ayrport (Checkout and webhooks as in 5): right away, with
   // the same token and no claim, `availability` serves through the period end with Pro's limits. She creates a game,
-  // uploads Ayrport's sample, which its processor checks, publishes it for invited players using the current listing
-  // token and exact build, then launches it on its own origin. Signed-out requests return 404
+  // uploads Ayrport's sample, which its processor checks, activates that version, publishes it for invited players using
+  // the current listing token and exact build, then launches it on its own origin. Signed-out requests return 404
   await scenario('12. Ayrport: a new account, its publishing right asked live, Pro · Ayrport, a game published', async () => {
     const d = await newUser(dee);
     state.sp = { user: d };
