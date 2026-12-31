@@ -13,16 +13,16 @@
 // Environment (defaults match compose.saas.yaml): ACCOUNTS_URL, ACCOUNTS_API_URL, ARXTIC_URL, BIOSTOX_URL,
 // CHAOX_URL, CAXADIA_URL, AYRPORT_URL, XYGNAL_URL, KEYCLOAK_URL, MAILPIT_URL, MODEL_URL, ARXTIC_MODEL_URL,
 // STRIPE_STATE_URL, STRIPE_WEBHOOK_SECRET, E2E_PROJECT (the compose project, for pausing the control plane in
-// scenarios 1 and 8; E2E_PAUSE=0 skips that), AYRPORT_DIR (Ayrport's checkout, for its sample game), E2E_ONLY
+// scenarios 1 and 8; E2E_PAUSE=0 skips that), E2E_ONLY
 // (scenario numbers to run, e.g. "12,13"; the others build on each other, 12 and 13 only on themselves, 14 to 17 on
 // nothing), E2E_OUT, PLAYWRIGHT_CORE, CHROME.
 import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 import {
   claims, clientToken, completeCheckout, deliverCheckoutEvents, deliverWebhook, http, sleep, stripeEvent, waitFor,
 } from '../stack/lib.mjs';
@@ -38,8 +38,6 @@ const CHAOX = process.env.CHAOX_URL ?? 'http://localhost:18630';
 const CAXADIA = process.env.CAXADIA_URL ?? 'http://localhost:18660';
 const AYRPORT = process.env.AYRPORT_URL ?? 'http://localhost:18640';
 const XYGNAL = process.env.XYGNAL_URL ?? 'http://localhost:18670';
-// Ayrport's checkout, as compose builds it (AYRPORT_DIR, next to this repository by default): its sample game.
-const AYRPORT_DIR = process.env.AYRPORT_DIR ?? fileURLToPath(new URL('../../ayrport/', import.meta.url));
 const KC = process.env.KEYCLOAK_URL ?? 'http://localhost:18680';
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:18625';
 const MODEL = process.env.MODEL_URL ?? 'http://localhost:18690';
@@ -379,20 +377,20 @@ async function servingLosses(after) {
   }
 }
 
-/** A ZIP of `entries` ({name, data}), deflated: the game packages Ayrport takes. */
+/** A ZIP of these entries: `stored` ones as they are, the others compressed with Deflate. */
 function zip(entries) {
   const parts = [];
   const directory = [];
   let offset = 0;
-  for (const { name, data } of entries) {
+  for (const { name, data, stored } of entries) {
     const bytes = Buffer.from(data);
     const fileName = Buffer.from(name, 'utf8');
-    const packed = deflateRawSync(bytes);
+    const packed = stored ? bytes : deflateRawSync(bytes);
     const header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0);
     header.writeUInt16LE(20, 4);
-    header.writeUInt16LE(0x0800, 6); // UTF-8 names
-    header.writeUInt16LE(8, 8); // deflate
+    header.writeUInt16LE(stored ? 0 : 8, 8);
+    header.writeUInt16LE(0x21, 12); // 1980-01-01
     header.writeUInt32LE(crc32(bytes), 14);
     header.writeUInt32LE(packed.length, 18);
     header.writeUInt32LE(bytes.length, 22);
@@ -400,13 +398,7 @@ function zip(entries) {
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(8, 10);
-    central.writeUInt32LE(crc32(bytes), 16);
-    central.writeUInt32LE(packed.length, 20);
-    central.writeUInt32LE(bytes.length, 24);
-    central.writeUInt16LE(fileName.length, 28);
+    header.copy(central, 6, 4, 30); // what both have, in the same order
     central.writeUInt32LE(offset, 42);
     parts.push(header, fileName, packed);
     directory.push(central, fileName);
@@ -422,17 +414,41 @@ function zip(entries) {
   return Buffer.concat([...parts, centralBytes, end]);
 }
 
-/** Ayrport's sample game (examples/web-game, the files its package.py packs) with `marker` on its <main>. */
-function ayrportSample(marker) {
-  const file = (name) => fs.readFileSync(path.join(AYRPORT_DIR, name));
-  const index = file('examples/web-game/index.html').toString('utf8').replace('<main>', `<main data-build="${marker}">`);
+/** A picture of one grey, for the cover that every work has. */
+function png(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, check]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bits of a pixel, which is one grey
+  const rows = Buffer.alloc((width + 1) * height, 0x60);
+  for (let row = 0; row < height; row++) rows[row * (width + 1)] = 0; // no filter
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A small work as an .ayr file, the only thing Ayrport takes: one page that shows its title, and a cover. */
+function ayrFile(title) {
+  const files = [
+    { path: 'index.html', type: 'text/html', data: Buffer.from(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><main><h1>${title}</h1></main></html>`) },
+    { path: 'media/cover.png', type: 'image/png', data: png(1280, 720) },
+  ];
+  const contents = {
+    format: '0.9', id: randomUUID(), version: '1.0.0', title, description: 'A work of the end-to-end test.', language: 'en',
+    creators: [{ name: 'The end-to-end test' }], cover: { file: 'media/cover.png', alt: 'A plain grey picture' }, action: 'play', categories: ['game'],
+    entry: 'index.html', content: { audience: 'everyone', notes: [] },
+    accessibility: { features: ['none'], hazards: ['none'], controls: ['fullKeyboardControl', 'fullMouseControl', 'fullTouchControl'] },
+    files: files.map(({ path: name, type, data }) => ({ path: name, type, size: data.length, sha256: createHash('sha256').update(data).digest('hex') })),
+  };
   return zip([
-    { name: 'ayrport-game.json', data: file('examples/web-game/ayrport-game.json') },
-    { name: 'index.html', data: index },
-    { name: 'game.mjs', data: file('examples/web-game/game.mjs') },
-    { name: 'gamelet.mjs', data: file('examples/web-game/gamelet.mjs') },
-    { name: 'style.css', data: file('examples/web-game/style.css') },
-    { name: 'ayrport.v2.js', data: file('sdk/javascript/ayrport.v2.js') },
+    { name: 'mimetype', data: 'application/vnd.ayrport.ayr+zip', stored: true },
+    { name: 'ayr.json', data: JSON.stringify(contents), stored: true },
+    ...files.map(({ path: name, type, data }) => ({ name, data, stored: type === 'image/png' })),
   ]);
 }
 
@@ -1757,24 +1773,21 @@ try {
     return refreshToken(page, apps.ayrport);
   }
   const sp = async (user, method, apiPath, body) => http(method, `${AYRPORT}/api${apiPath}`, { token: await ayrportToken(user), body });
-  /** Publish the sample to the chosen audience: activate the processed version, then use the listing as it is after that. */
+  /** Uploads a work, which makes its title, and publishes it to this audience: use the version, then the listing as it is after that. */
   async function publishAyrportWork(user, workspaceId, base, audience) {
-    const created = await sp(user, 'POST', `/workspaces/${workspaceId}/works`, { slug: `${base}-${run}`, title: `${base} ${run}`, description: 'An end-to-end test work.' });
-    if (created.status !== 201) return { step: 'create', response: created };
-    const work = created.json;
-    const posted = await fetch(`${AYRPORT}/api/workspaces/${workspaceId}/works/${work.id}/uploads`, {
+    const posted = await fetch(`${AYRPORT}/api/workspaces/${workspaceId}/uploads`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${await ayrportToken(user)}`, 'Content-Type': 'application/zip', 'Ayrport-Release-Schema': '3' },
-      body: ayrportSample(`${base}-${run}`),
+      headers: { Authorization: `Bearer ${await ayrportToken(user)}`, 'Content-Type': 'application/vnd.ayrport.ayr+zip' },
+      body: ayrFile(`${base} ${run}`),
     });
     let upload = await posted.json().catch(() => null);
     if (!posted.ok || !upload?.id) return { step: 'upload', response: { status: posted.status, text: JSON.stringify(upload) } };
     upload = await waitFor(async () => {
-      const read = (await sp(user, 'GET', `/workspaces/${workspaceId}/works/${work.id}/uploads/${upload.id}`)).json;
+      const read = (await sp(user, 'GET', `/workspaces/${workspaceId}/uploads/${upload.id}`)).json;
       return read && !['Pending', 'Processing'].includes(read.status) ? read : null;
     }, 120000, 1000);
     if (upload?.status !== 'Ready') return { step: 'processing', response: { status: 0, text: JSON.stringify(upload) } };
-    const route = `/workspaces/${workspaceId}/works/${work.id}`;
+    const route = `/workspaces/${workspaceId}/works/${upload.workId}`;
     const activated = await sp(user, 'PUT', `${route}/active-release`, { releaseId: upload.releaseId });
     if (activated.status !== 200) return { step: 'activate', response: activated };
     const current = await sp(user, 'GET', route);
@@ -1782,8 +1795,7 @@ try {
         !upload.releaseId || current.json.activeReleaseId !== upload.releaseId) {
       return { step: 'validated listing', response: current };
     }
-    const { title, description, stateToken } = current.json;
-    const updated = await sp(user, 'PUT', route, { title, description, stateToken, audience });
+    const updated = await sp(user, 'PUT', route, { stateToken: current.json.stateToken, audience });
     if (updated.status !== 200 || updated.json?.audience !== audience ||
         updated.json.activeReleaseId !== upload.releaseId || updated.json.isPublished) {
       return { step: 'audience', response: updated };
@@ -1812,9 +1824,10 @@ try {
   // with Free's limits and no end, `resolve` as owner); an unknown workspace is 404 `workspace-not-found` and
   // `canServe: false` with `limits: {}`; no token is 401, `caxadia-service` 403, another product 403
   // `product-mismatch`, none 400 `product-required`. Pro · Ayrport (Checkout and webhooks as in 5): right away, with
-  // the same token and no claim, `availability` serves through the period end with Pro's limits. She creates a game,
-  // uploads Ayrport's sample, which its processor checks, activates that version, publishes it for invited players using
-  // the current listing token and exact build, then launches it on its own origin. Signed-out requests return 404
+  // the same token and no claim, `availability` serves through the period end with Pro's limits. She uploads a
+  // small .ayr file, which Ayrport's processor checks and makes a title of, uses that version, publishes it for invited
+  // players with the current listing token and exact build, launches it on its own origin, and plays it on the page that a
+  // receipt links to. Signed-out requests return 404
   await scenario('12. Ayrport: a new account, its publishing right asked live, Pro · Ayrport, a game published', async () => {
     const d = await newUser(dee);
     state.sp = { user: d };
@@ -1893,16 +1906,21 @@ try {
 
     await checkStudioLimits(d, personal.id, pro);
     const published = await publishAyrportWork(d, personal.id, 'pro-game', 'People');
-    check('Dee publishes a Personal game for invited players with the validated sample active',
+    check('Dee publishes a Personal game for invited players with the checked version active',
       published.work?.isPublished === true && published.work.audience === 'People' && published.work.activeReleaseId === published.upload.releaseId,
       published.work ? JSON.stringify({ isPublished: published.work.isPublished, audience: published.work.audience }) :
         `${published.step}: ${problem(published.response)}`);
     state.sp.personalWork = published.work;
-    const launch = await sp(d, 'POST', `/works/${published.work?.id}/launch`);
+    const launch = await sp(d, 'POST', `/works/${published.work?.id}/launch`, {});
     check('She launches it, on an origin of its own under games.ayrport.localhost', launch.status === 200 &&
-      /^http:\/\/g-l[0-9a-f]+\.games\.ayrport\.localhost:\d+\//.test(launch.json?.embedUrl ?? ''), problem(launch));
+      /^http:\/\/g-l[0-9a-f]+\.games\.ayrport\.localhost:\d+\//.test(launch.json?.url ?? ''), problem(launch));
     const outsider = await http('GET', `${AYRPORT}/api/works/${published.work?.id}`);
     check('Signed out, the invitation-only game returns 404', outsider.status === 404, `${outsider.status}`);
+    await page.goto(`${AYRPORT}/artifacts/${published.work?.id}`);
+    await page.getByRole('link', { name: 'Play', exact: true }).click({ timeout: 15000 }).catch(() => undefined);
+    const heading = page.frameLocator('iframe[src*=".games.ayrport.localhost"]').getByRole('heading', { name: `pro-game ${run}` });
+    check('The address of a receipt opens its page, and it plays there', await heading.waitFor({ timeout: 30000 }).then(() => true, () => false), page.url());
+    await shot(page, '12-ayrport-work');
     await page.goto(`${AYRPORT}/w/${personal.slug}`);
     await page.waitForLoadState('networkidle').catch(() => undefined);
     await shot(page, '12-ayrport-pro');
@@ -1970,7 +1988,7 @@ try {
     check('Availability answers the team as deleted: canServe false, no paidThrough, limits {}', gone?.canServe === false &&
       gone.workspaceState === 'deleted' && gone.paidThrough === null && gone.validUntil === null && Object.keys(gone.limits ?? { x: 1 }).length === 0, JSON.stringify(gone));
     const list = (await sp(d, 'GET', '/workspaces')).json;
-    const launchTeam = await sp(d, 'POST', `/works/${teamWork.work?.id}/launch`);
+    const launchTeam = await sp(d, 'POST', `/works/${teamWork.work?.id}/launch`, {});
     check('Ayrport no longer lists the team, and its game doesn\'t launch (404)', Array.isArray(list) && !list.some((w) => w.id === team.id) &&
       launchTeam.status === 404, `${JSON.stringify(list?.map?.((w) => w.slug))}; ${launchTeam.status}`);
     const teamUnpublished = await waitFor(async () => (isPublishedInDb(teamWork.work?.id) === 'f' ? true : null), 30000, 2000);
@@ -1979,7 +1997,7 @@ try {
       dbAnswer === null ? 'not checked: no docker' : `IsPublished ${dbAnswer}`);
 
     // The period end passes: serving stops at that instant, and the loss is in the feed at the period end.
-    const before = await sp(d, 'POST', `/works/${personalWork.id}/launch`);
+    const before = await sp(d, 'POST', `/works/${personalWork.id}/launch`, {});
     check('Before the period end the Pro game still launches', before.status === 200, problem(before));
     await sleep(Math.max(0, end * 1000 - Date.now()) + 2000);
     const lapsed = await availability(personal.id);
@@ -1994,7 +2012,7 @@ try {
       const work = (await sp(d, 'GET', `/workspaces/${personal.id}/works/${personalWork.id}`)).json;
       return work?.isPublished === false ? work : null;
     }, 30000, 2000);
-    const launchLapsed = await sp(d, 'POST', `/works/${personalWork.id}/launch`);
+    const launchLapsed = await sp(d, 'POST', `/works/${personalWork.id}/launch`, {});
     check('Ayrport\'s feed consumer unpublishes the game (the studio shows it unpublished), and it doesn\'t launch',
       offline?.isPublished === false && launchLapsed.status === 404, `${offline?.isPublished}; ${launchLapsed.status}`);
     const again = (await servingLosses(start)).events.filter((e) => [personal.id, team.id].includes(e.workspaceId));

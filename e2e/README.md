@@ -47,8 +47,8 @@ Add `-v` to `down` only to discard all data in this test stack.
 - Scenarios 12 and 13 (Ayrport) register their own user, so `E2E_ONLY=12,13` runs them alone, against a stack that
   needs only the control plane, Keycloak, Mailpit, stripe-mock and Ayrport:
   `docker compose -f e2e/compose.saas.yaml up -d --build --wait mailpit stripe-state accounts-web ayrport-frontend`.
-  Scenario 13 waits for a period end 30 s ahead. The game they publish is Ayrport's sample (`examples/web-game` in
-  its checkout).
+  Scenario 13 waits for a period end 30 s ahead. The game they publish is a small `.ayr` file that the
+  test makes itself.
 - To check both deletion paths independently of scenarios 1–13, use `E2E_ONLY=14,15`.
 - Scenario 14 (account deletion) registers its own two users too, so `E2E_ONLY=14` runs it alone, against the whole
   stack (every product erases the account). It waits for the products to read the account-deletion feed (once a
