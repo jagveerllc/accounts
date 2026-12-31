@@ -73,7 +73,7 @@ alike (`run.mjs` takes the URLs: `ACCOUNTS_URL`, `ARXTIC_URL`, ...):
 | http://localhost:18620 | Biostox | `BIOSTOX_PORT` |
 | http://localhost:18630 | Chaox | `CHAOX_PORT` |
 | http://localhost:18660 | Caxadia | `CAXADIA_PORT` |
-| http://localhost:18640 | Ayrport; games on `http://g-l<launch id>.games.ayrport.localhost:18640` | `AYRPORT_PORT` |
+| http://localhost:18640 | Ayrport; works on `http://g-l<launch id>.games.ayrport.localhost:18640` | `AYRPORT_PORT` |
 | http://localhost:18670 | Xygnal | `XYGNAL_PORT` |
 | http://localhost:18680 | Keycloak (admin console: `admin` / `admin`) | `KEYCLOAK_PORT` |
 | http://localhost:18625 | Mailpit: every email Keycloak and the control plane send | `MAILPIT_PORT` |
@@ -97,7 +97,7 @@ alike (`run.mjs` takes the URLs: `ACCOUNTS_URL`, `ARXTIC_URL`, ...):
 | `biostox-backend`, `biostox-worker`, `biostox-frontend` | Biostox |
 | `chaox-backend`, `chaox-frontend`, `chaox-cloudrunner`, `minio`, `minio-init` | Chaox `main` as its `compose.yaml` runs it: the standalone cloudrunner (subprocesses, one run at a time; not a sandbox) and recordings in MinIO |
 | `caxadia-backend`, `caxadia-frontend` | Caxadia (jobs and media in its backend) |
-| `ayrport-backend`, `ayrport-frontend` | Ayrport, uploads processed locally (the processor as a child process) into a volume, and every game origin served through the frontend's nginx |
+| `ayrport-backend`, `ayrport-frontend` | Ayrport, uploads processed locally (the processor as a child process) into a volume, and the origin of every work served through the frontend's nginx |
 | `xygnal-backend`, `xygnal-frontend` | Xygnal (its workers in the backend) |
 
 ### The catalog

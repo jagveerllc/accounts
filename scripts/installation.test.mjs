@@ -192,7 +192,7 @@ test('bad inputs fail before render, including hidden landing routes and normali
     p => { p.releases.ayrport.backend = 'tag'; }, p => { delete p.images.digests; }, p => { p.images.version = 'latest'; },
     p => { p.instances.second.origin = 'https://name:secret@example.net'; },
     p => { p.instances.second.origin = 'https://other.example.org/path'; },
-    p => { p.instances.second.gameDomain = 'example.org'; p.instances.second.storage =
+    p => { p.instances.second.workDomain = 'example.org'; p.instances.second.storage =
       {provider:'gcs',bucket:'upload',releaseBucket:'published'}; },
     p => { p.config.branding.logo = '//example.org/logo'; }, p => { p.config.branding.theme = 'x'; },
     p => { p.config.instance.timeZone = 'not-a-zone'; }, p => { p.config.analytics = {}; },
@@ -249,35 +249,35 @@ test('duplicate JSON members cannot replace settings before validation', () => {
   assert.deepEqual(parseDocument('{"first":[{"id":1},{"id":2}],"second":"}"}'),{first:[{id:1},{id:2}],second:'}'});
 });
 
-test('a plain Ayrport omits the game domain and the worker by default', () => {
+test('a plain Ayrport omits the work domain and the worker by default', () => {
   const files = build(pair('ayrport'));
   const values = files['second.values.json'];
   assert.equal(values.config.features.delivery, true);
   assert.equal(values.config.features.publishing, true);
   assert.equal(values.config.features.processing, false);
-  assert.equal(values.gameContent, undefined);
+  assert.equal(values.workContent, undefined);
   assert.equal(values.processor, undefined);
 });
 
-test('suspending paid Ayrport delivery retains the protected mapping and reserves its inactive game domain', () => {
+test('suspending paid Ayrport delivery retains the protected mapping and reserves its inactive work domain', () => {
   const input = pair('ayrport');
   const app = input.instances.second;
-  app.gameDomain = 'untrusted.example.net';
+  app.workDomain = 'untrusted.example.net';
   app.storage = { provider: 'gcs', bucket: 'uploads', releaseBucket: 'published' };
-  const resources = { 'a0000000-1111-2222-3333-000000000000': 'buy-game' };
+  const resources = { 'a0000000-1111-2222-3333-000000000000': 'buy-work' };
   app.config = { commerce: { resources } };
-  assert.equal(build(input)['second.values.json'].gameContent.rootDomain, app.gameDomain);
+  assert.equal(build(input)['second.values.json'].workContent.rootDomain, app.workDomain);
   app.config.commerce.state = 'suspended';
   const files = build(input);
   const values = files['second.values.json'];
-  assert.equal(values.gameContent, undefined);
+  assert.equal(values.workContent, undefined);
   assert.equal(values.config.features.delivery, false);
   assert.deepEqual(values.config.commerce.resources, resources);
   const target = files['deployment.json'].instances.second;
-  assert.equal(target.gameDomain, app.gameDomain);
+  assert.equal(target.workDomain, app.workDomain);
   for (const component of ['web','api']) {
     const env = files['compose.json'].services[target.release + '-' + component].environment;
-    assert.ok(!JSON.stringify(env).includes(app.gameDomain));
+    assert.ok(!JSON.stringify(env).includes(app.workDomain));
   }
   input.instances.ayrport.origin = 'https://other.untrusted.example.net';
   assert.throws(() => build(input), /domain overlap/);
@@ -378,15 +378,18 @@ test('three Ayrports from one release keep isolated services', () => {
   const files = build(input);
   const rows = Object.values(files['deployment.json'].instances);
   assert.equal(rows.length, 3);
-  for (const field of ['database','namespace','workerNamespace','secret','gameDomain'])
+  for (const field of ['database','namespace','workerNamespace','secret','workDomain'])
     assert.equal(new Set(rows.map(row => row[field])).size, rows.length, field);
   const compose = files['compose.json'].services;
   for (const row of rows) {
     const values = files[row.values];
     const env = compose[row.release + '-api'].environment;
     assert.equal(env.Navigation__LandingPage, values.config.navigation.landingPage);
-    assert.equal(values.gameContent.rootDomain, row.gameDomain);
-    assert.equal(env.GameDelivery__RootDomain, row.gameDomain);
+    assert.equal(values.workContent.rootDomain, row.workDomain);
+    assert.equal(env.WorkDelivery__RootDomain, row.workDomain);
+    const web = compose[row.release + '-web'].environment;
+    assert.equal(web.WORK_DELIVERY_ROOT_DOMAIN, row.workDomain);
+    assert.equal(web.CSP_WORK_SRC, 'https://*.' + row.workDomain);
     assert.ok(row.services.includes('processor') && row.services.includes('storage'));
     assert.equal(row.buckets.length, 2);
     assert.equal(env.Features__Processing, 'false');
@@ -401,8 +404,8 @@ test('three Ayrports from one release keep isolated services', () => {
 test('reject broken delivery, a hidden landing page, settings Ayrport no longer has and incomplete service locks', () => {
   for (const edit of [
     (a, p) => delete p.releases.ayrport.processor,
-    a => delete a.gameDomain,
-    a => a.gameDomain = 'example.org',
+    a => delete a.workDomain,
+    a => a.workDomain = 'example.org',
     a => delete a.storage,
     a => a.storage.releaseBucket = a.storage.bucket,
     a => a.config.navigation.hidden = ['explore'],
@@ -419,7 +422,7 @@ test('an Ayrport that only shows its titles keeps a launch host and storage with
   const input = presets();
   input.instances.arcade.config.features = {publishing:false,processing:false};
   const values = build(input)['arcade.values.json'];
-  assert.equal(values.gameContent.rootDomain, input.instances.arcade.gameDomain);
+  assert.equal(values.workContent.rootDomain, input.instances.arcade.workDomain);
   assert.equal(values.config.storage.releaseBucket, 'arcade-releases');
   assert.equal(values.processor, undefined);
 });

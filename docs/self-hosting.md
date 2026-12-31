@@ -147,7 +147,8 @@ A pod that is told to stop goes on answering for 60 seconds (`shutdownDelaySecon
 that long to notice. Behind an ingress controller in the cluster 20 seconds are enough.
 
 Chaox's server runs and Ayrport's processing of uploads run other people's code, so they need Kubernetes: a namespace of
-their own, a sandboxed runtime and strict network policies. Give uploaded games a separate domain.
+their own, a sandboxed runtime and strict network policies. Give what people upload to Ayrport a domain
+of its own (`workDomain` of the instance).
 
 ## Single server
 

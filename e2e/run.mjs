@@ -423,7 +423,7 @@ function zip(entries) {
 }
 
 /** Ayrport's sample game (examples/web-game, the files its package.py packs) with `marker` on its <main>. */
-function ayrportGame(marker) {
+function ayrportSample(marker) {
   const file = (name) => fs.readFileSync(path.join(AYRPORT_DIR, name));
   const index = file('examples/web-game/index.html').toString('utf8').replace('<main>', `<main data-build="${marker}">`);
   return zip([
@@ -1758,23 +1758,23 @@ try {
   }
   const sp = async (user, method, apiPath, body) => http(method, `${AYRPORT}/api${apiPath}`, { token: await ayrportToken(user), body });
   /** Publish the sample to the chosen audience: activate the processed version, then use the listing as it is after that. */
-  async function publishAyrportGame(user, workspaceId, base, audience) {
-    const created = await sp(user, 'POST', `/workspaces/${workspaceId}/games`, { slug: `${base}-${run}`, title: `${base} ${run}`, description: 'An end-to-end test game.' });
+  async function publishAyrportWork(user, workspaceId, base, audience) {
+    const created = await sp(user, 'POST', `/workspaces/${workspaceId}/works`, { slug: `${base}-${run}`, title: `${base} ${run}`, description: 'An end-to-end test work.' });
     if (created.status !== 201) return { step: 'create', response: created };
-    const game = created.json;
-    const posted = await fetch(`${AYRPORT}/api/workspaces/${workspaceId}/games/${game.id}/uploads`, {
+    const work = created.json;
+    const posted = await fetch(`${AYRPORT}/api/workspaces/${workspaceId}/works/${work.id}/uploads`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${await ayrportToken(user)}`, 'Content-Type': 'application/zip', 'Ayrport-Release-Schema': '3' },
-      body: ayrportGame(`${base}-${run}`),
+      body: ayrportSample(`${base}-${run}`),
     });
     let upload = await posted.json().catch(() => null);
     if (!posted.ok || !upload?.id) return { step: 'upload', response: { status: posted.status, text: JSON.stringify(upload) } };
     upload = await waitFor(async () => {
-      const read = (await sp(user, 'GET', `/workspaces/${workspaceId}/games/${game.id}/uploads/${upload.id}`)).json;
+      const read = (await sp(user, 'GET', `/workspaces/${workspaceId}/works/${work.id}/uploads/${upload.id}`)).json;
       return read && !['Pending', 'Processing'].includes(read.status) ? read : null;
     }, 120000, 1000);
     if (upload?.status !== 'Ready') return { step: 'processing', response: { status: 0, text: JSON.stringify(upload) } };
-    const route = `/workspaces/${workspaceId}/games/${game.id}`;
+    const route = `/workspaces/${workspaceId}/works/${work.id}`;
     const activated = await sp(user, 'PUT', `${route}/active-release`, { releaseId: upload.releaseId });
     if (activated.status !== 200) return { step: 'activate', response: activated };
     const current = await sp(user, 'GET', route);
@@ -1792,7 +1792,7 @@ try {
       audience, activeReleaseId: upload.releaseId };
     const published = await sp(user, 'PUT', route + '/publication', { published: true, expected });
     if (published.status !== 200) return { step: 'publish', response: published };
-    return { game: published.json, upload };
+    return { work: published.json, upload };
   }
   const studioLimits = ['games', 'published_games', 'retained_bytes_mb', 'upload_bytes_mb', 'monthly_delivery_mb'];
   const hasStudioLimits = (state, tier) => studioLimits.every((key) => state.limits?.[key] === limitsFor('ayrport', tier)[key]);
@@ -1804,7 +1804,7 @@ try {
   /** Free's right to publish has no end. */
   const servesOnFree = (state) => state?.canServe === true && state.permanent === true && state.grantSource === 'free' &&
     state.validUntil === null && hasStudioLimits(state, 'free');
-  const isPublishedInDb = (gameId) => ayrportSql(`select "IsPublished" from "Games" where "Id" = '${gameId}'`);
+  const isPublishedInDb = (workId) => ayrportSql(`select "IsPublished" from "Works" where "Id" = '${workId}'`);
 
   // Dee registers from Ayrport's sign-in page (Keycloak's form, verified through Mailpit) and comes back signed
   // in. Ayrport lists her Personal workspace from the control plane once the account is provisioned: Owner,
@@ -1892,16 +1892,16 @@ try {
       now?.canPublish === true && Date.parse(now.paidThrough) === Date.parse(periodEnd), JSON.stringify(now));
 
     await checkStudioLimits(d, personal.id, pro);
-    const published = await publishAyrportGame(d, personal.id, 'pro-game', 'People');
+    const published = await publishAyrportWork(d, personal.id, 'pro-game', 'People');
     check('Dee publishes a Personal game for invited players with the validated sample active',
-      published.game?.isPublished === true && published.game.audience === 'People' && published.game.activeReleaseId === published.upload.releaseId,
-      published.game ? JSON.stringify({ isPublished: published.game.isPublished, audience: published.game.audience }) :
+      published.work?.isPublished === true && published.work.audience === 'People' && published.work.activeReleaseId === published.upload.releaseId,
+      published.work ? JSON.stringify({ isPublished: published.work.isPublished, audience: published.work.audience }) :
         `${published.step}: ${problem(published.response)}`);
-    state.sp.personalGame = published.game;
-    const launch = await sp(d, 'POST', `/games/${published.game?.id}/launch`);
+    state.sp.personalWork = published.work;
+    const launch = await sp(d, 'POST', `/works/${published.work?.id}/launch`);
     check('She launches it, on an origin of its own under games.ayrport.localhost', launch.status === 200 &&
       /^http:\/\/g-l[0-9a-f]+\.games\.ayrport\.localhost:\d+\//.test(launch.json?.embedUrl ?? ''), problem(launch));
-    const outsider = await http('GET', `${AYRPORT}/api/games/${published.game?.id}`);
+    const outsider = await http('GET', `${AYRPORT}/api/works/${published.work?.id}`);
     check('Signed out, the invitation-only game returns 404', outsider.status === 404, `${outsider.status}`);
     await page.goto(`${AYRPORT}/w/${personal.slug}`);
     await page.waitForLoadState('networkidle').catch(() => undefined);
@@ -1918,8 +1918,8 @@ try {
   // effective exactly at the period end (after the team's), and Ayrport unpublishes the game: it no longer launches
   // until she publishes it again. Reading the feed again adds nothing
   await scenario('13. Ayrport: serving losses: a cancelled plan at its period end, a deleted team', async () => {
-    if (!state.sp?.personalGame) throw new Error('scenario 12 didn\'t finish');
-    const { user: d, personal, personalGame, subscriptionId } = state.sp;
+    if (!state.sp?.personalWork) throw new Error('scenario 12 didn\'t finish');
+    const { user: d, personal, personalWork, subscriptionId } = state.sp;
     const { cursor: start } = await servingLosses(0);
 
     // A team with Team · Ayrport and a game of its own.
@@ -1938,9 +1938,9 @@ try {
       hasStudioLimits(teamAvailability, 'team'),
       JSON.stringify(teamAvailability));
     await checkStudioLimits(d, team.id, teamAvailability);
-    const teamGame = await publishAyrportGame(d, team.id, 'team-game', 'Team');
-    check('Dee publishes a game for team members', teamGame.game?.isPublished === true && teamGame.game.audience === 'Team',
-      teamGame.game ? '' : `${teamGame.step}: ${problem(teamGame.response)}`);
+    const teamWork = await publishAyrportWork(d, team.id, 'team-game', 'Team');
+    check('Dee publishes a game for team members', teamWork.work?.isPublished === true && teamWork.work.audience === 'Team',
+      teamWork.work ? '' : `${teamWork.step}: ${problem(teamWork.response)}`);
 
     // Pro is cancelled to its period end, and the period end comes (stripe-state moves it 30 s ahead, as a test
     // clock would, and Stripe sends the update).
@@ -1970,16 +1970,16 @@ try {
     check('Availability answers the team as deleted: canServe false, no paidThrough, limits {}', gone?.canServe === false &&
       gone.workspaceState === 'deleted' && gone.paidThrough === null && gone.validUntil === null && Object.keys(gone.limits ?? { x: 1 }).length === 0, JSON.stringify(gone));
     const list = (await sp(d, 'GET', '/workspaces')).json;
-    const launchTeam = await sp(d, 'POST', `/games/${teamGame.game?.id}/launch`);
+    const launchTeam = await sp(d, 'POST', `/works/${teamWork.work?.id}/launch`);
     check('Ayrport no longer lists the team, and its game doesn\'t launch (404)', Array.isArray(list) && !list.some((w) => w.id === team.id) &&
       launchTeam.status === 404, `${JSON.stringify(list?.map?.((w) => w.slug))}; ${launchTeam.status}`);
-    const teamUnpublished = await waitFor(async () => (isPublishedInDb(teamGame.game?.id) === 'f' ? true : null), 30000, 2000);
-    const dbAnswer = isPublishedInDb(teamGame.game?.id);
+    const teamUnpublished = await waitFor(async () => (isPublishedInDb(teamWork.work?.id) === 'f' ? true : null), 30000, 2000);
+    const dbAnswer = isPublishedInDb(teamWork.work?.id);
     check('Ayrport\'s feed consumer unpublishes the deleted team\'s game', teamUnpublished === true || dbAnswer === null,
       dbAnswer === null ? 'not checked: no docker' : `IsPublished ${dbAnswer}`);
 
     // The period end passes: serving stops at that instant, and the loss is in the feed at the period end.
-    const before = await sp(d, 'POST', `/games/${personalGame.id}/launch`);
+    const before = await sp(d, 'POST', `/works/${personalWork.id}/launch`);
     check('Before the period end the Pro game still launches', before.status === 200, problem(before));
     await sleep(Math.max(0, end * 1000 - Date.now()) + 2000);
     const lapsed = await availability(personal.id);
@@ -1991,10 +1991,10 @@ try {
     check('The feed has one serving_lost event for the Personal workspace, effective at the period end', personalLoss?.length === 1 &&
       Date.parse(personalLoss[0].effectiveAt) === end * 1000 && personalLoss[0].id > teamLoss[0]?.id, JSON.stringify(personalLoss));
     const offline = await waitFor(async () => {
-      const game = (await sp(d, 'GET', `/workspaces/${personal.id}/games/${personalGame.id}`)).json;
-      return game?.isPublished === false ? game : null;
+      const work = (await sp(d, 'GET', `/workspaces/${personal.id}/works/${personalWork.id}`)).json;
+      return work?.isPublished === false ? work : null;
     }, 30000, 2000);
-    const launchLapsed = await sp(d, 'POST', `/games/${personalGame.id}/launch`);
+    const launchLapsed = await sp(d, 'POST', `/works/${personalWork.id}/launch`);
     check('Ayrport\'s feed consumer unpublishes the game (the studio shows it unpublished), and it doesn\'t launch',
       offline?.isPublished === false && launchLapsed.status === 404, `${offline?.isPublished}; ${launchLapsed.status}`);
     const again = (await servingLosses(start)).events.filter((e) => [personal.id, team.id].includes(e.workspaceId));

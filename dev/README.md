@@ -101,7 +101,7 @@ uses 4205). An agent removed in the account center stops within ten minutes, or 
 
 **Ayrport on the host** (`make up DEV_APP=ayrport`) runs its API on http://localhost:5084 (`HOST_AYRPORT_API_PORT`,
 where its SPA's `proxy.conf.json` sends `/api`; `make host-api` runs it without its launch profile) and its SPA on
-http://localhost:4200. Storage and processing are local, in the checkout's git-ignored `data/`, and game origins are
+http://localhost:4200. Storage and processing are local, in the checkout's git-ignored `data/`, and works are on
 `http://g-l<launch id>.games.ayrport.localhost:5084` (use a Chromium browser, which resolves `*.localhost`).
 
 **Xygnal on the host** (`make up DEV_APP=xygnal`) runs its API with its worker on http://localhost:5080 and its SPA on
@@ -141,7 +141,7 @@ A variable in your environment or on the make command line wins. `make urls` pri
 | http://localhost:17620 | Biostox | `BIOSTOX_PORT` |
 | http://localhost:17630 | Chaox | `CHAOX_PORT` |
 | http://localhost:17660 | Caxadia | `CAXADIA_PORT` |
-| http://localhost:17640 | Ayrport; games on `http://g-l<launch id>.games.ayrport.localhost:17640` | `AYRPORT_PORT` |
+| http://localhost:17640 | Ayrport; works on `http://g-l<launch id>.games.ayrport.localhost:17640` | `AYRPORT_PORT` |
 | http://localhost:17670 | Xygnal | `XYGNAL_PORT` |
 | http://localhost:17600 | Account center (account.jagveer.com; `/api` goes to the control plane) | `ACCOUNTS_PORT` |
 | http://localhost:5080, :4200 | `DEV_APP`'s API (`dotnet watch`) and SPA (`ng serve`) on the host; Caxadia's API is on :5085, Ayrport's on :5084 | `HOST_API_PORT` (`HOST_CAXADIA_API_PORT`, `HOST_AYRPORT_API_PORT`), `HOST_SPA_PORT` |

@@ -71,12 +71,13 @@ export function addProduct(stack, target, values, profile) {
   }
   if (profile.topology === 'catalog') {
     vars.Database__MaxPoolSize = '4';
-    // Only serve existing objects in Compose. Never process untrusted games
+    // Only serve existing objects in Compose. Never process untrusted works
     // in an API container, even when Kubernetes processor jobs are configured.
-    if (values.gameContent?.enabled) {
-      Object.assign(vars, { GameDelivery__Enabled: 'true', GameDelivery__RootDomain: target.gameDomain,
-        GameDelivery__Scheme: 'https', GameDelivery__AppOrigin: origin });
-      web.environment.GAME_DELIVERY_ROOT_DOMAIN = target.gameDomain;
+    if (values.workContent?.enabled) {
+      Object.assign(vars, { WorkDelivery__Enabled: 'true', WorkDelivery__RootDomain: target.workDomain,
+        WorkDelivery__Scheme: 'https', WorkDelivery__AppOrigin: origin });
+      // Without the second, the app's own policy lets it open no work.
+      Object.assign(web.environment, { WORK_DELIVERY_ROOT_DOMAIN: target.workDomain, CSP_WORK_SRC: 'https://*.' + target.workDomain });
     }
     if (images.processor) vars.Features__Processing = 'false';
   }

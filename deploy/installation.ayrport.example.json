@@ -62,7 +62,7 @@
           "processing": true
         }
       },
-      "gameDomain": "arcade.example.net",
+      "workDomain": "arcade.example.net",
       "storage": {
         "provider": "gcs",
         "bucket": "arcade-uploads",
@@ -84,7 +84,7 @@
           "processing": true
         }
       },
-      "gameDomain": "story-library.example.net",
+      "workDomain": "story-library.example.net",
       "storage": {
         "provider": "gcs",
         "bucket": "story-library-uploads",
@@ -108,7 +108,7 @@
           "publicAccess": false
         }
       },
-      "gameDomain": "private-community.example.net",
+      "workDomain": "private-community.example.net",
       "storage": {
         "provider": "gcs",
         "bucket": "private-community-uploads",

@@ -6,7 +6,7 @@
 // - caxadia: Chat is off. xygnal: web research and connected delivery are off, as in the stack.
 // - ayrport: local storage and processing in the checkout's data/ (git-ignored), on port 5084 (its SPA's
 //   proxy.conf.json); run without its launch profile (make host-api does).
-//   Games are served from http://g-l<launch id>.games.ayrport.localhost:5084.
+//   Works are served from http://g-l<launch id>.games.ayrport.localhost:5084.
 // - accounts: the control plane with its background workers (claim sync, Keycloak events, reservation expiry,
 //   billing), against stripe-state, Mailpit and Keycloak's Admin API on localhost.
 //
@@ -101,11 +101,11 @@ const appEnvs = {
     Storage__Mode: 'local',
     Storage__Root: path.join(appDir, 'data'),
     Processing__Mode: 'local',
-    GameDelivery__Enabled: 'true',
-    GameDelivery__RootDomain: 'games.ayrport.localhost',
-    GameDelivery__Scheme: 'http',
-    GameDelivery__Port: config.ports.HOST_AYRPORT_API_PORT,
-    GameDelivery__AppOrigin: config.hostSpa,
+    WorkDelivery__Enabled: 'true',
+    WorkDelivery__RootDomain: 'games.ayrport.localhost',
+    WorkDelivery__Scheme: 'http',
+    WorkDelivery__Port: config.ports.HOST_AYRPORT_API_PORT,
+    WorkDelivery__AppOrigin: config.hostSpa,
   }),
   xygnal: () => ({
     ...appEnv('xygnal'), App__Role: 'all',

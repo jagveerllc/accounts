@@ -178,7 +178,7 @@ export function validateRegistry(input, profiles = bundled) {
     const { profile } = app;
     const catalog = profile.topology === 'catalog';
     const execution = profile.topology === 'execution';
-    const { config, storage, gameDomain } = app;
+    const { config, storage, workDomain } = app;
     const { instance, features, commerce, navigation } = config;
     check(url(app.origin).origin === app.origin, 'Invalid instance origin');
     failDuplicate(physical, app.physical, 'physical resource name');
@@ -214,17 +214,17 @@ export function validateRegistry(input, profiles = bundled) {
       check(!storage || Object.keys(storage).length === 1, 'Unexpected local storage settings');
       check(!execution || release.objstore, 'Lock the bucket initializer image');
     }
-    if (gameDomain) {
-      check(catalog && storage?.provider === 'gcs', 'Game delivery requires catalog GCS');
-      wildcards.push(gameDomain);
+    if (workDomain) {
+      check(catalog && storage?.provider === 'gcs', 'Work delivery requires catalog GCS');
+      wildcards.push(workDomain);
     }
     // What is uploaded opens on addresses of its own.
-    if (features.processing) check(catalog && storage?.provider === 'gcs' && gameDomain, id + ': Processing requires gameDomain and catalog GCS');
+    if (features.processing) check(catalog && storage?.provider === 'gcs' && workDomain, id + ': Processing requires workDomain and catalog GCS');
   }
   for (const [index, domain] of wildcards.entries()) {
     const forbidden = host => host === domain || host.endsWith('.' + domain);
     check(![...origins].some(o => forbidden(new URL(o).hostname)) &&
-      !wildcards.some((d,i) => index !== i && forbidden(d)), 'Untrusted game domain overlap');
+      !wildcards.some((d,i) => index !== i && forbidden(d)), 'Untrusted work domain overlap');
   }
   for (const [key, bundle] of Object.entries(input.bundles ?? {})) {
     uniqueId(profiles, key);

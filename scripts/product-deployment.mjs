@@ -16,7 +16,7 @@ const workloads = (app, lock) => {
 };
 
 function deployment(input, app) {
-  const { id, physical, productId, origin, port, services, storage, gameDomain } = app;
+  const { id, physical, productId, origin, port, services, storage, workDomain } = app;
   const images = {};
   for (const [component, digest] of Object.entries(workloads(app, input.releases[productId])))
     images[component] = input.images.registry + '/images/' + productId + '-' + component + '@' + digest;
@@ -26,13 +26,13 @@ function deployment(input, app) {
     values: id + '.values.json', database: physical.replaceAll('-', '_'),
     username: physical.replaceAll('-', '_'), secret: physical + '-runtime',
     ...(worker && { workerNamespace: physicalName(input.installationId, id + ':jobs') }),
-    ...(gameDomain && { gameDomain }),
+    ...(workDomain && { workDomain }),
     buckets: [storage?.bucket, storage?.releaseBucket].filter(Boolean),
   };
 }
 
 function productValues(input, app, target) {
-  const { productId, origin, storage, gameDomain } = app;
+  const { productId, origin, storage, workDomain } = app;
   const catalog = app.profile.topology === 'catalog';
   const { source: _, ...links } = input.links;
   // Accounts applies these from its catalog: who gets in, what is for sale and who runs the instance.
@@ -79,8 +79,8 @@ function productValues(input, app, target) {
       values.processor = { enabled: true, image: target.images.processor,
         serviceAccount: { namespace: target.workerNamespace, name: target.release + '-processor' } };
     }
-    if (gameDomain && config.features.delivery)
-      values.gameContent = { enabled: true, rootDomain: gameDomain, appOrigin: origin };
+    if (workDomain && config.features.delivery)
+      values.workContent = { enabled: true, rootDomain: workDomain, appOrigin: origin };
   } else if (storage?.provider === 's3') {
     config.storage = { provider: 's3', s3: { bucket: storage.bucket, serviceUrl: storage.endpoint,
       region: storage.region ?? 'us-east-1', forcePathStyle: true } };

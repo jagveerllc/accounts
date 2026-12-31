@@ -23,8 +23,10 @@ Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deplo
 - **To do** to offer it: add `ai` to the `Features` of Ayrport's tiers in the catalog, and `ayrport.ai_tokens` with its price to its `Meters`.
 - **To do** with an explicit `ProductDescriptors` map in the catalog: take over `features`, `meters`, `meterUnits`, `marketplace` and `connectorScopes` from Ayrport's
   `deploy/product.json`.
-- **To do** with an installation file: remove `config.catalog` and `config.stories` from each Ayrport, which has no such choice any more. One with
-  `config.features.processing` needs a `gameDomain`. `config.features.authoring` turns Studio's own tools on or off.
+- **To do** with an installation file: remove `config.catalog` and `config.stories` from each Ayrport, which has no such choice any more, and write
+  `workDomain` for `gameDomain`, because Ayrport says "work" for whatever people publish now. One with `config.features.processing` needs it.
+  `config.features.authoring` turns Studio's own tools on or off.
+- The Compose file that `installation.mjs` writes tells Ayrport's web app where works come from. Without it, the app's own policy blocked every one of them.
 - A buyer whose title can't be delivered reads that, where the page sent them back to the app or spoke of a new price. The code is `409 product-check-failed`.
   `403 product-check-required` still means that the app has to be opened first.
 - An app can pause a listing without repeating the type of the work.

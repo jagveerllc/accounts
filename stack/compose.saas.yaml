@@ -59,7 +59,7 @@
 #   builder.
 # - caxadia-*: background jobs run in the backend (Jobs:Enabled). Chat is off. Media are stored in its database
 #   (Storage:Provider=database).
-# - ayrport-*: uploads are processed locally into the ayrport-data volume; games are served from their own origins,
+# - ayrport-*: uploads are processed locally into the ayrport-data volume; works are served from their own origins,
 #   http://g-l<launch id>.games.ayrport.localhost:${AYRPORT_PORT}, through the frontend (a Chromium browser resolves
 #   *.localhost).
 # - xygnal-*: the worker runs in the backend (App:Role=all). Web research (Gemini) and connected delivery are off.
@@ -244,7 +244,7 @@ x-ayrport-build: &ayrport-build
   context: ${AYRPORT_DIR:-../../ayrport}
 
 # Ayrport's settings (its docs/configuration.md). Development is what allows local storage and processing, and http
-# game origins.
+# work origins.
 x-ayrport-environment: &ayrport-environment
   <<: [*forwarded, *accounts-client]
   ASPNETCORE_ENVIRONMENT: Development
@@ -261,11 +261,11 @@ x-ayrport-environment: &ayrport-environment
   Storage__Mode: local
   Storage__Root: /app/data
   Processing__Mode: local
-  GameDelivery__Enabled: "true"
-  GameDelivery__RootDomain: games.ayrport.localhost
-  GameDelivery__Scheme: http
-  GameDelivery__Port: ${AYRPORT_PORT:-18640}
-  GameDelivery__AppOrigin: http://localhost:${AYRPORT_PORT:-18640}
+  WorkDelivery__Enabled: "true"
+  WorkDelivery__RootDomain: games.ayrport.localhost
+  WorkDelivery__Scheme: http
+  WorkDelivery__Port: ${AYRPORT_PORT:-18640}
+  WorkDelivery__AppOrigin: http://localhost:${AYRPORT_PORT:-18640}
 
 x-xygnal-build: &xygnal-build
   context: ${XYGNAL_DIR:-../../xygnal}
@@ -888,10 +888,10 @@ services:
     pull_policy: build
     environment:
       API_UPSTREAM: http://ayrport-backend:8080
-      # Every game origin (g-l<launch id>.games.ayrport.localhost) reaches the backend through this nginx.
-      GAME_DELIVERY_ROOT_DOMAIN: games.ayrport.localhost
+      # Every work's origin (g-l<launch id>.games.ayrport.localhost) reaches the backend through this nginx.
+      WORK_DELIVERY_ROOT_DOMAIN: games.ayrport.localhost
       CSP_CONNECT_SRC: http://localhost:${KEYCLOAK_PORT:-18680} http://localhost:${ACCOUNTS_PORT:-18600}
-      CSP_FRAME_SRC: http://*.games.ayrport.localhost:${AYRPORT_PORT:-18640}
+      CSP_WORK_SRC: http://*.games.ayrport.localhost:${AYRPORT_PORT:-18640}
       CSP_SCRIPT_SRC: ""
     ports:
       - "127.0.0.1:${AYRPORT_PORT:-18640}:8080"
