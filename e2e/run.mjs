@@ -1916,8 +1916,10 @@ try {
     check('Signed out, the invitation-only game returns 404', outsider.status === 404, `${outsider.status}`);
     await page.goto(`${AYRPORT}/artifacts/${published.work?.id}`);
     await page.getByRole('link', { name: 'Play', exact: true }).click({ timeout: 15000 }).catch(() => undefined);
-    const heading = page.frameLocator('iframe[src*=".games.ayrport.localhost"]').getByRole('heading', { name: `pro-game ${run}` });
-    check('The address of a receipt opens its page, and it plays there', await heading.waitFor({ timeout: 30000 }).then(() => true, () => false), page.url());
+    // The frame's src names no address: Ayrport leads it on from a page of its own.
+    const frame = await waitFor(async () => page.frames().find((f) => new URL(f.url(), AYRPORT).hostname.endsWith('.games.ayrport.localhost')), 30000);
+    const heading = frame?.getByRole('heading', { name: `pro-game ${run}` });
+    check('The address of a receipt opens its page, and it plays there', !!frame && await heading.waitFor({ timeout: 30000 }).then(() => true, () => false), page.url());
     await shot(page, '12-ayrport-work');
     await page.goto(`${AYRPORT}/w/${personal.slug}`);
     await page.waitForLoadState('networkidle').catch(() => undefined);
