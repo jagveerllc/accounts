@@ -104,8 +104,8 @@ function setup(
             marketplace: {
               sellAt: '/studio',
               items: [
-                { type: 'story', name: 'Story', page: '/stories/{id}' },
-                { type: 'poem', name: 'Poem', page: '/poetry/{id}' },
+                { type: 'story', name: 'Story', page: '/artifacts/{id}' },
+                { type: 'poem', name: 'Poem', page: '/artifacts/{id}' },
               ],
             },
           }),
@@ -610,6 +610,20 @@ it('sends the buyer back to the app when it has to check something first', async
   expect(redirect).not.toHaveBeenCalled();
 });
 
+it('says that the app can’t deliver, and does not send the buyer back to it', async () => {
+  const { page, ready, http, redirect, el, settle } = setup();
+  await ready();
+  const checkout = page.checkout(page.offers()[0]);
+  http
+    .expectOne(base + '/checkout')
+    .flush({ code: 'product-check-failed' }, { status: 409, statusText: 'Conflict' });
+  await checkout;
+  await settle();
+  expect(el.textContent).toContain('The app can’t deliver this right now');
+  expect(el.textContent).not.toContain('within 15 minutes');
+  expect(redirect).not.toHaveBeenCalled();
+});
+
 const listed = {
   ...offer,
   id: 'listing-c',
@@ -766,7 +780,7 @@ it('sends the buyer of a price that is no longer current back to the app', async
     resource,
     artifact: 'story',
   });
-  const expected = 'https://read.example.org/stories/' + purchase.id;
+  const expected = 'https://read.example.org/artifacts/' + purchase.id;
   const back = () =>
     [...el.querySelectorAll<HTMLAnchorElement>('a.btn')].find(
       (a) => a.textContent!.trim() === 'Back to Ayrport'
@@ -804,7 +818,7 @@ it('says that something is theirs already instead of offering nothing', async ()
   await ready({ offers: [], purchases: [{ ...book, artifact_type: 'poem', receipt: 'one' }] });
   expect(el.textContent).toContain('You already have Midnight');
   expect(el.querySelector<HTMLAnchorElement>('a.btn-primary')?.href).toBe(
-    'https://read.example.org/poetry/' + purchase.id
+    'https://read.example.org/artifacts/' + purchase.id
   );
 });
 
@@ -865,7 +879,7 @@ it('opens what is still theirs and adds older purchases to the same list', async
   });
   expect(el.querySelectorAll('article a')).toHaveLength(1);
   expect(el.querySelector('article a')?.getAttribute('href')).toBe(
-    'https://read.example.org/poetry/' + purchase.id
+    'https://read.example.org/artifacts/' + purchase.id
   );
   expect(el.textContent).toContain('Poem on Ayrport');
   expect(el.textContent).toContain('You can get a full refund until');

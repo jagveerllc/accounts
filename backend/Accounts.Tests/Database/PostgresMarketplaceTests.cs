@@ -50,7 +50,8 @@ public partial class PostgresMarketplaceTests
         await buyer.MeAsync();
         (await Granted(setup, buyer.Sub)).Should().BeFalse(); // Cached quote from before withdrawal.
         var body = new { offer = "story", revision = 2, attempt = stub.Order };
-        await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.Conflict);
+        var refused = await buyer.Client.PostJsonAsync(Market + "/checkout", body, HttpStatusCode.Conflict);
+        refused.Code().Should().Be("product-check-failed");
         stub.Calls.Should().NotContain(c => c.Path == "/v1/checkout/sessions");
         stub.DeliveryRequests.Single().Should().Be(("sale", "story_one", "operator-v1", buyer.Sub));
 

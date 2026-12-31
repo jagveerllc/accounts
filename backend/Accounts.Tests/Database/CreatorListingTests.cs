@@ -229,7 +229,7 @@ public partial class PostgresMarketplaceTests
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
         stub.CanDeliver = false;
         var blocked = await buyer.Client.PostJsonAsync(Market + "/checkout", Body(price), HttpStatusCode.Conflict);
-        Assert.Equal("product-check-required",blocked.Code());
+        Assert.Equal("product-check-failed",blocked.Code());
         Assert.Equal(0,await db.ScalarAsync("SELECT count(*) FROM market_orders"));
         Assert.DoesNotContain(stub.Calls, c => c.Path == "/v1/checkout/sessions");
         stub.CanDeliver = true;

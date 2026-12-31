@@ -682,6 +682,8 @@ export class MarketplacePage implements OnDestroy {
         return 'Your seller application has to be approved, with the latest terms, before you set up payouts.';
       case 'creator-unavailable':
         return 'This creator can’t take payments right now. You haven’t paid anything.';
+      case 'product-check-failed':
+        return 'The app can’t deliver this right now, so you can’t buy it. You haven’t paid anything.';
       case 'order-exists':
         return 'You have already started to buy this. Look under your purchases first, and try again in a few minutes if it isn’t there.';
       case 'support-changed':
@@ -838,7 +840,7 @@ export class MarketplacePage implements OnDestroy {
   private async changed(offer: MarketplaceOffer, code: string): Promise<void> {
     this.store.set(null);
     await this.load();
-    if (code === 'product-check-required' && !offer.termsVersion) {
+    if (code === 'product-check-required') {
       const app = this.config.products.find((product) => product.key === offer.product);
       this.message.set(
         `${app?.name ?? 'The app'} has to check this first. Open it there again, and buy it within 15 minutes.`

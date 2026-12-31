@@ -38,6 +38,6 @@ public sealed class DeliveryCheck(IHttpClientFactory clients, IOptions<Marketpla
             catch (HttpRequestException) { }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         }
-        throw DomainException.Conflict("product-check-required", "The app can't deliver this right now. Go back to it and open the page again before you pay.");
+        throw DomainException.Conflict("product-check-failed", "The app can't deliver this right now, so you can't buy it. You haven't paid anything.");
     }
 }
