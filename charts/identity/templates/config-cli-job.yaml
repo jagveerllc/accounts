@@ -161,6 +161,18 @@ spec:
               value: {{ $r.google.enabled | quote }}
             - name: GOOGLE_CLIENT_ID
               value: {{ $r.google.clientId | quote }}
+            {{- with $r.terms }}
+            {{- if .termsUrl }}
+            - name: TERMS_ENABLED
+              value: "true"
+            - name: TERMS_URL
+              value: {{ .termsUrl | quote }}
+            - name: PRIVACY_URL
+              value: {{ .privacyUrl | quote }}
+            - name: MINIMUM_AGE
+              value: {{ .minimumAge | quote }}
+            {{- end }}
+            {{- end }}
             - name: SMTP_HOST
               value: {{ $r.smtp.host | quote }}
             - name: SMTP_PORT

@@ -24,6 +24,8 @@ export function compose(input, config, ids, profiles) {
     SMTP_HOST: input.smtp.host, SMTP_PORT: '587', SMTP_FROM: input.smtp.from,
     SMTP_FROM_DISPLAY_NAME: input.name, SMTP_USER: input.smtp.username,
     SMTP_AUTH: 'true', SMTP_STARTTLS: 'true', SMTP_SSL: 'false',
+    ...(input.minimumAge && { TERMS_ENABLED: 'true', TERMS_URL: input.links.terms, PRIVACY_URL: input.links.privacy,
+      MINIMUM_AGE: String(input.minimumAge) }),
   };
   for (const [name, url] of Object.entries({ ...input.products, account_center: input.accountOrigin })) {
     const key = envKey(name);

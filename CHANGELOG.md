@@ -4,7 +4,7 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
-## 0.46.0 (2026-12-31)
+## 0.47.0 (2026-12-31)
 
 Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deploy Ayrport 0.60.0 right after it**, in
 [this order](docs/marketplace.md#check-product-delivery) where people can buy something.
@@ -23,6 +23,12 @@ Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deplo
 - A buyer whose title can't be delivered reads that, where the page sent them back to the app or spoke of a new price. The code is `409 product-check-failed`.
   `403 product-check-required` still means that the app has to be opened first.
 - An app can pause a listing without repeating the type of the work.
+
+## 0.46.0 (2026-12-31)
+
+- **New accounts can be asked to confirm their age and to agree to the terms**, on a page after the first sign-in, with a password or with Google. It is off
+  until the installation has `realm.terms` in the identity chart, or `minimumAge` in its [installation file](docs/self-hosting.md). Declining leads back
+  to the app without a sign-in. Accounts from before aren't asked. [What it keeps](identity/README.md#age-and-terms).
 
 ## 0.45.0 (2026-12-30)
 

@@ -160,6 +160,24 @@ requiredActions:
     defaultAction: false
     priority: 60
     config: {}
+  # A page after a new account's first sign-in, with a password or with Google, and only when the installation turns it on. It is
+  # last, after the address is confirmed, so nobody can agree for the owner of an address. Keycloak keeps the time in
+  # the account's terms_and_conditions attribute. Accounts from before aren't asked.
+  - alias: TERMS_AND_CONDITIONS
+    name: Terms and Conditions
+    providerId: TERMS_AND_CONDITIONS
+    enabled: $(env:TERMS_ENABLED:-false)
+    defaultAction: $(env:TERMS_ENABLED:-false)
+    priority: 100
+    config: {}
+
+# What that page says, in every login theme.
+messageBundles:
+  en:
+    termsText: >-
+      <p>I am at least $(env:MINIMUM_AGE:-18), and I agree to the
+      <a href="$(env:TERMS_URL:-)" target="_blank">Terms of Service</a> and the
+      <a href="$(env:PRIVACY_URL:-)" target="_blank">Privacy Policy</a>.</p>
 
 # --- User profile ------------------------------------------------------------
 # Keycloak's default attributes plus one `workspaces_<product>` attribute per

@@ -181,6 +181,11 @@
     "connectors": {
       "type": "boolean"
     },
+    "minimumAge": {
+      "type": "integer",
+      "minimum": 13,
+      "maximum": 99
+    },
     "databaseHost": {
       "type": "string",
       "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"

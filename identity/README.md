@@ -210,7 +210,9 @@ The smoke tests create and delete their own accounts. They check:
   time, whatever session the browser has, and Support's tokens name nobody;
 - Google's sign-in (a second realm takes Google's place) asks for the code when the
   account has an authenticator app, and only then;
-- the realm settings, and that re-applying the realm changes nothing.
+- the realm settings, and that re-applying the realm changes nothing;
+- the page about [age and terms](#age-and-terms), when it is on: with a password and with
+  Google, declining it, agreeing, and not being asked again. Accounts from before aren't asked.
 
 ## The realm
 
@@ -340,6 +342,21 @@ client, which is why a separate script (Keycloak's `kcadm.sh`) applies it.
   for deletion (`POST /api/account/delete`) so workspace ownership and
   billing checks run first and the products can process the deletion.
 
+### Age and terms
+
+An installation can ask everybody who signs up to confirm their age and to agree to its terms:
+`realm.terms` in the chart, `minimumAge` in an [installation file](../docs/self-hosting.md), or the
+variables `TERMS_*`. It is off by default.
+
+- The page comes after the first sign-in, with a password or with Google, in whichever app that was. It says
+  "I am at least 18, and I agree to the Terms of Service and the Privacy Policy", with links to both.
+- Declining leads back to the app without a sign-in, and the next sign-in asks again. The account stays, and its owner
+  can have it deleted.
+- It is Keycloak's required action `TERMS_AND_CONDITIONS`. The account's attribute `terms_and_conditions` has the time of
+  the agreement, in seconds since 1970.
+- Accounts from before aren't asked. An account that an administrator creates is.
+- Changing an address or the age doesn't ask anybody again.
+
 ### Administration
 
 Administration is a separate, optional service: a console for the people who run the installation, and Support, a public
@@ -386,6 +403,9 @@ before keycloak-config-cli runs.
 | `ACCOUNTS_ADMIN_CLIENT_SECRET` | | Secret of `accounts-admin` |
 | `GOOGLE_ENABLED` | `true` | Google sign-in |
 | `GOOGLE_CLIENT_ID` | | The Google OAuth client. Authorized redirect URI: `{KC_HOSTNAME}/realms/jagveer/broker/google/endpoint` |
+| `TERMS_ENABLED` | `false` | Asks for age and agreement after a new account's first sign-in ([Age and terms](#age-and-terms)) |
+| `TERMS_URL`, `PRIVACY_URL` | empty | What people agree to, needed with `true` |
+| `MINIMUM_AGE` | `18` | |
 | `SMTP_HOST`, `SMTP_FROM` | | Mail server and sender address |
 | `SMTP_PORT` | `587` | |
 | `SMTP_FROM_DISPLAY_NAME` | `Jagveer` | |
@@ -463,6 +483,7 @@ realm:
     xygnal: {appUrls: [https://xygnal.example.com]}
     accountCenter: {appUrls: [https://account.example.com]}
   google: {clientId: "....apps.googleusercontent.com"}
+  terms: {termsUrl: https://example.com/terms, privacyUrl: https://example.com/privacy}   # optional
   smtp: {host: smtp.example.com, from: no-reply@example.com, user: apikey}
 httpRoute:
   enabled: true
