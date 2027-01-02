@@ -11,6 +11,7 @@ html:root {
   --jv-surface-3: #3a3a3c;
   --jv-line: #3a3a3c;
   --jv-line-strong: #929296;
+  --jv-line-field: #828286;
   --jv-fg: #fff;
   --jv-fg-2: #d0d0d4;
   --jv-fg-3: #a8a8a8;
@@ -61,7 +62,6 @@ html:root {
 
 .login-pf .pf-v5-c-form-control {
   min-height: 3rem;
-  border-color: #828286;
   border-radius: 0.625rem;
 }
 
@@ -77,7 +77,6 @@ html:root {
 }
 
 .login-pf .pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
-  border-color: #828286;
   border-radius: 0 0.625rem 0.625rem 0;
 }
 

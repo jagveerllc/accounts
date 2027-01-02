@@ -439,7 +439,7 @@ function ayrFile(title) {
     { path: 'media/cover.png', type: 'image/png', data: png(1280, 720) },
   ];
   const contents = {
-    format: '0.9', id: randomUUID(), version: '1.0.0', title, description: 'A work of the end-to-end test.', language: 'en',
+    format: '1.0', id: randomUUID(), version: '1.0.0', title, description: 'A work of the end-to-end test.', language: 'en',
     creators: [{ name: 'The end-to-end test' }], cover: { file: 'media/cover.png', alt: 'A plain grey picture' }, action: 'play', categories: ['game'],
     entry: 'index.html', content: { audience: 'everyone', notes: [] },
     accessibility: { features: ['none'], hazards: ['none'], controls: ['fullKeyboardControl', 'fullMouseControl', 'fullTouchControl'] },

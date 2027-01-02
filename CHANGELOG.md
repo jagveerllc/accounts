@@ -4,11 +4,7 @@ Releases are tags `vX.Y.Z` on `main`; each publishes `accounts-backend`, `accoun
 `accounts` and `identity` charts to a registry that is private for now (`cloudbuild/release.yaml`; no
 GitHub Release). The annotated tag's message is the release's summary below.
 
-## Unreleased
-
-- The web app serves the licenses of its npm dependencies at `/3rdpartylicenses.txt`. Whoever passes on its image passes them on too.
-
-## 0.47.0 (2026-12-31)
+## 0.47.0 (2027-01-02)
 
 Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deploy Ayrport 0.60.0 right after it**, in
 [this order](docs/marketplace.md#check-product-delivery) where people can buy something.
@@ -34,6 +30,8 @@ Ayrport has one kind of title from 0.60.0 on. This release goes with it: **deplo
 - A buyer whose title can't be delivered reads that, where the page sent them back to the app or spoke of a new price. The code is `409 product-check-failed`.
   `403 product-check-required` still means that the app has to be opened first.
 - An app can pause a listing without repeating the type of the work.
+- **Text fields and lists have an edge that one can see**, in the account center and on the sign-in pages: at least 3:1 against what is around them (shared packages 0.1.11).
+- The web app serves the licenses of its npm dependencies at `/3rdpartylicenses.txt`. Whoever passes on its image passes them on too.
 
 ## 0.46.0 (2026-12-31)
 

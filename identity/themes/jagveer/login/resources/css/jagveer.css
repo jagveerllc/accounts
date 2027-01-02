@@ -14,6 +14,7 @@
   --jv-surface-3: #19212d;
   --jv-line: rgb(148 163 184 / 0.14);
   --jv-line-strong: rgb(148 163 184 / 0.28);
+  --jv-line-field: #64728a;
   --jv-fg: #e6ebf2;
   --jv-fg-2: #a9b4c4;
   --jv-fg-3: #7c889b;
@@ -243,7 +244,7 @@ html.login-pf {
 .login-pf .pf-v5-c-form-control {
   --pf-v5-c-form-control--BackgroundColor: var(--jv-surface-2);
   min-height: 2.25rem;
-  border: 1px solid var(--jv-line);
+  border: 1px solid var(--jv-line-field);
   border-radius: 8px;
   background-color: var(--jv-surface-2);
   color: var(--jv-fg);
@@ -256,17 +257,17 @@ html.login-pf {
 }
 
 .login-pf .pf-v5-c-form-control:hover {
-  border-color: var(--jv-line-strong);
+  border-color: var(--jv-fg-4);
 }
 
 .login-pf .pf-v5-c-form-control:focus-within {
-  border-color: var(--jv-accent-line);
+  border-color: var(--jv-accent-fg);
   box-shadow: 0 0 0 3px var(--jv-accent-soft);
 }
 
 .login-pf .pf-v5-c-form-control.pf-m-error,
 .login-pf .pf-v5-c-form-control:has(> [aria-invalid='true']) {
-  border-color: color-mix(in srgb, var(--jv-danger-fg) 50%, transparent);
+  border-color: var(--jv-danger-fg);
 }
 
 .login-pf .pf-v5-c-form-control.pf-m-readonly {
@@ -326,7 +327,7 @@ html.login-pf {
   --pf-v5-c-button--m-control--hover--Color: var(--jv-fg);
   --pf-v5-c-button--m-control--focus--Color: var(--jv-fg);
   min-height: 2.25rem;
-  border: 1px solid var(--jv-line);
+  border: 1px solid var(--jv-line-field);
   border-left: 0;
   border-radius: 0 8px 8px 0;
 }
